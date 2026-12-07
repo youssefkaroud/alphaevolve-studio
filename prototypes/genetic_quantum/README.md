@@ -1,6 +1,6 @@
 # Genetic and QAOA demos
 
-These standard-library experiments are isolated from the Studio task runner. They run locally and have no provider or network integration.
+These standard-library experiments remain standalone and are not the algorithms used by Studio's task-configurable QUBO solver or genetic candidate database. They run locally and have no provider, network, or hardware integration. See the [integration notes](../../docs/quantum-genetic-architecture-brief.md) for the task workflow.
 
 ## Genetic search
 
@@ -22,4 +22,4 @@ python3 -m prototypes.genetic_quantum qaoa-demo --seed 7 --shots 2048
 python3 -m prototypes.genetic_quantum qaoa-sweep --seed 7 --shots 256 --grid-size 12
 ```
 
-All scores are recomputed from the toy task or measured bitstrings. The simulator is classical CPU code. See [`docs/project-status.md`](../../docs/project-status.md) for current results and [`docs/quantum-genetic-architecture-brief.md`](../../docs/quantum-genetic-architecture-brief.md) for the research plan.
+All scores are recomputed from the toy task or measured bitstrings. The simulator is classical CPU code. See [`docs/project-status.md`](../../docs/project-status.md) for current results and [`docs/quantum-genetic-architecture-brief.md`](../../docs/quantum-genetic-architecture-brief.md) for the integrated workflow and its limits.

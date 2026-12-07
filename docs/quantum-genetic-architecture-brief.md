@@ -1,27 +1,51 @@
-# Genetic and quantum research plan
+# Genetic and QAOA search integration
 
-**Status:** research notes, not a shipped product capability or performance claim.
+**Scope:** task-configurable local algorithms in AlphaEvolve Studio. This describes software integration, not a performance or quantum-advantage result.
 
-## Current implementation
+## Candidate-population path
 
-The code is in [`prototypes/genetic_quantum/`](../prototypes/genetic_quantum/). The genetic demo evolves a small MLP on XOR and includes an optional plateau-restart experiment. The quantum demo provides a classical statevector simulator, an exact Max-Cut baseline, and a bounded p=1 angle sweep. There is no QPU adapter.
+A task may set `studio_search.candidate_search.method: genetic`. The terminal runner then installs a Studio database adapter into a **temporary copy** of the separate upstream AlphaEvolve source tree. The adapter:
 
-See [`project-status.md`](project-status.md) for current measurements and limitations.
+1. Stores scored program candidates in a bounded population.
+2. Selects distinct parents by fitness tournaments, preserving configured elites and using tournaments for the remaining survivor slots.
+3. Returns the selected root and alternate parents through the upstream database interface.
+4. Adds an explicit offspring instruction to the existing prompt path. AlphaEvolve's LLM diff operation remains the variation/recombination operator; Studio does not splice or mutate Python source with an AST-level genetic operator.
+5. Registers offspring only after the existing evaluator returns scores.
 
-## Next work
+The adapter is version-sensitive by design: its initial hooks were inspected against the [upstream AlphaEvolve snapshot at `c426949`](https://github.com/google-deepmind/alphaevolve/tree/c42694909d50f92cb01c2d50916f022b1c7e74d1). If import, registry, or prompt hooks change, the patch fails closed. Only the temporary checkout is changed. Candidate code still passes through the existing trusted-scoring and isolation readiness gates. Those gates are currently closed, so the population logic has unit coverage and the patch has been exercised against a synthetic dry-run source fixture, but it has not been run against a live upstream checkout or used for candidate evaluation.
 
-1. **Trusted evaluation:** keep candidate execution blocked until scores are computed outside candidate code and the configured isolation path passes adversarial tests.
-2. **Genetic search:** test on a useful held-out task; compare against random and gradient-based baselines with paired seeds, equal budgets, and recorded failures.
-3. **Quantum:** keep experiments task-specific. Compare end-to-end results against strong classical solvers, including compilation, shots, latency, and cost.
-4. **Hardware:** only consider a QPU adapter after a separate per-run approval, provider and data review, cost limit, cancellation path, and benchmark plan.
+## Discrete solver path
 
-## Operating principles
+A task may configure `studio_search.solver` with a binary quadratic maximization objective:
 
-- The scorer and task constraints stay outside candidate code.
-- Keep candidate lineage, seeds, task version, and resource use reproducible.
-- Keep the web/API workbench offline; model calls remain terminal-only and consent-gated.
-- QPU use requires separate authorization; model-call consent does not cover it.
-- A simulator result is not a hardware result. No advantage claim without repeatable, matched end-to-end evidence.
+\[
+\max_{x_i\in\{0,1\}} \left(\sum_i a_i x_i + \sum_{i<j} b_{ij}x_ix_j\right).
+\]
+
+`python3 studio.py solve TASK` reads that declaration and runs one of three local methods:
+
+- `genetic`: a seeded binary genetic algorithm with tournament parent selection, one-point crossover, bit mutation, and elitist retention.
+- `qaoa`: a p=1 QAOA parameter-grid search and finite-shot sampling using Studio's local statevector simulator.
+- `hybrid`: both methods, returning the best sampled/evolved assignment.
+
+The QAOA implementation is a **classical statevector simulation on CPU**, bounded to 12 variables. It is not a QPU adapter. The parameter sweep is finite and not a generally convergent optimizer. The QUBO encodes whatever constraints the task author supplies; penalty weights and solution feasibility must be checked against the task contract. Genetic QUBO search supports up to 20 variables. Studio reports an exhaustive classical reference automatically through 16 variables; that reference is for small-instance checking, not a scalable baseline.
+
+The local `solve` command reads YAML only. It does not import or execute `program.py`, make model/provider calls, or contact quantum hardware. It is separate from the upstream model-driven run path and does not bypass candidate-execution readiness checks.
+
+## Integration fixture and limits
+
+[`tasks/interval_scheduling_qaoa/`](../tasks/interval_scheduling_qaoa/) sets both paths for one eight-job weighted interval-scheduling instance. Its QUBO gives positive job rewards and a penalty of 10 for each overlapping pair; the largest job reward is 9, so an optimum cannot contain a conflict. An exact dynamic-programming reference in the task evaluator and an exact small-QUBO baseline make this fixture checkable.
+
+The task is an integration fixture, not a matched study of genetic search versus QAOA or a general benchmark. QAOA's measured best sample may be suboptimal, and the exact classical solver can be simpler and faster at this size. No hardware execution, speedup, scaling advantage, or quantum advantage has been demonstrated.
+
+## Safety and research practice
+
+- Preserve task constraints and scoring outside candidate-controlled code; do not use a candidate's self-reported score as trusted evidence.
+- Keep model-driven runs on the terminal wrapper with hidden-key handling and explicit per-run paid-call consent.
+- Candidate execution stays blocked until independent trusted scoring and adversarial isolation are approved.
+- Record task/config version, seed, method, and resource settings when comparing algorithms.
+- For future comparisons, use paired seeds, equal objective-evaluation budgets, strong classical baselines, feasibility checks, and report failures and variance.
+- Any future QPU support requires a distinct opt-in, provider review, data review, cost limit, cancellation path, and hardware-versus-simulator reporting.
 
 ## References
 

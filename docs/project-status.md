@@ -7,16 +7,25 @@ AlphaEvolve Studio is the independent project maintained at [`@youssefkaroud`](h
 ## Included
 
 - Terminal and local web workbenches for task scaffolding, static validation, and request previews.
-- Task templates and offline tests.
-- Isolated genetic-search and QAOA research demos in [`prototypes/genetic_quantum/`](../prototypes/genetic_quantum/).
+- Per-task genetic candidate-population selection in the terminal AlphaEvolve adapter.
+- Local genetic, QAOA, and hybrid solvers for declarative QUBO task configurations.
+- Task templates, offline integration tests, and separate research prototypes.
 
-## Research demos
+## Search integrations
 
-- **Genetic:** a 37-parameter `2-4-4-1` network trained on the four XOR examples. An optional plateau-restart variant is available with a paired-seed benchmark. In a 20-seed smoke test, both variants got all four labels right in 19 runs; the restart variant had a worse mean MSE and a slightly better median. This is mixed, toy-scale evidence—not a general improvement.
-- **Quantum:** a classical statevector simulator, exact Max-Cut baseline, and bounded p=1 angle sweep. On a three-node triangle, a 12×12 sweep gave expected cut 1.96875 versus the classical optimum of 2. No QPU or provider is connected.
+- **Candidate population:** a task can select tournament-based parent selection and elitist replacement. The upstream LLM/diff step remains the offspring proposal operator, and the task's configured evaluator remains the scoring path. The adapter changes only a temporary upstream checkout copy. It is not AST-level program crossover and does not remove the candidate-execution gate.
+- **QUBO solver:** `studio.py solve TASK` runs the task-selected solver without importing or executing `program.py`. Genetic search is classical; QAOA runs on a local classical statevector simulator. QAOA is limited to 12 variables and p=1 in this integration. Small-instance exact classical results are shown for comparison.
+- **Example:** [`tasks/interval_scheduling_qaoa/`](../tasks/interval_scheduling_qaoa/) configures genetic candidate selection and a QAOA solver for the same eight-job weighted scheduling instance. This is an integration check, not a performance or quantum-advantage claim.
+
+## Separate research demos
+
+- **Neuroevolution:** a 37-parameter `2-4-4-1` network trained on four XOR examples. The optional plateau-restart experiment has mixed toy-scale results; it is not established as a general improvement.
+- **Max-Cut:** a classical statevector simulator, exact small-graph baseline, and bounded p=1 angle sweep. No QPU or provider is connected.
 
 ## Execution status
 
-Candidate evaluation is disabled until trusted scoring and adversarial isolation are approved. Model-driven runs remain terminal-only through the hidden-key wrapper and require explicit per-run paid-call consent. The web/API workbench makes no provider calls. Context compaction is previewable and opt-in, with the original request retained as fallback.
+Candidate-program execution is disabled until trusted scoring and adversarial isolation are approved. Genetic candidate search therefore remains staged behind the existing terminal readiness gate. Model-driven runs remain terminal-only through the hidden-key wrapper and require explicit per-run paid-call consent. The web/API workbench makes no provider calls. Context compaction is previewable and opt-in, with the original request retained as fallback.
 
-For setup, tests, and commands, see the [README](../README.md). For the longer research plan, see [`quantum-genetic-architecture-brief.md`](quantum-genetic-architecture-brief.md).
+The local QUBO `solve` command is an offline, declarative solver path; it does not run candidate code and does not bypass the candidate-execution gate. It uses no model provider or quantum hardware.
+
+For setup, tests, and commands, see the [README](../README.md). For implementation limits, see [`quantum-genetic-architecture-brief.md`](quantum-genetic-architecture-brief.md).

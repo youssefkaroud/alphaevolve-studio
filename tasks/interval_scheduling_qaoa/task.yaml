@@ -1,0 +1,50 @@
+name: "interval_scheduling_qaoa"
+
+problem_spec:
+  program_path: "program.py"
+  problem_description: "Improve choose_jobs(jobs) for this fixed weighted interval-scheduling instance. Return a valid set of non-overlapping job indices and maximize total reward. Intervals are half-open, so adjacent jobs are compatible. Keep the protected evaluator unchanged."
+  main_metric_name: "schedule_quality"
+
+budget:
+  num_llm_calls: 40
+  num_coroutines: 1
+
+modules:
+  database: GreedyAndIslandsDatabase
+  prompt_sampler: TemplatePromptSampler
+  llm: GenAILLMClient
+  evaluator: DockerEvaluator
+  logger: LocalLogger
+
+studio_search:
+  candidate_search:
+    method: genetic
+    population_size: 32
+    tournament_size: 3
+    elite_count: 2
+    seed: 17
+  solver:
+    method: qaoa
+    seed: 23
+    shots: 512
+    grid_size: 8
+    problem:
+      name: interval_scheduling_8_jobs
+      variables: [A, B, C, D, E, F, G, H]
+      linear:
+        A: 5
+        B: 6
+        C: 4
+        D: 9
+        E: 7
+        F: 3
+        G: 4
+        H: 5
+      quadratic:
+        - [A, B, -10]
+        - [B, C, -10]
+        - [C, D, -10]
+        - [D, E, -10]
+        - [E, F, -10]
+        - [F, G, -10]
+        - [G, H, -10]

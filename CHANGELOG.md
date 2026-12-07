@@ -2,6 +2,14 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Task-configurable genetic and QUBO search — 2026-12-06
+
+- Added a per-task genetic candidate-population adapter with scored tournament parent selection and elitist replacement. It is installed only in a temporary upstream checkout copy; the existing LLM diff step remains the offspring proposer and the configured evaluator remains the scoring path.
+- Added task-configurable classical genetic, local statevector QAOA p=1, and hybrid solvers for declarative QUBO problems, exposed through `studio.py solve` without executing task code.
+- Added an eight-job interval-scheduling task that configures both integrations and reports an exact small-instance classical reference.
+- Candidate execution readiness, hidden-key model runs, per-run paid-call consent, and the classical-simulation/no-QPU boundary remain unchanged.
+- Verification: 94 unit tests passed; task/template validation passed 7/7; the local QAOA fixture returned objective 23.0 against the exact classical reference 23.0; Python, shell, JavaScript, whitespace, and Markdown-link checks passed. No gated task-candidate evaluation or Docker run occurred; no model-provider API call or paid spend occurred, and no QPU job was submitted.
+
 ## Independent project formalization and genetic/quantum research harness — 2026-12-06
 
 - Defined AlphaEvolve Studio as an independent project and its repository as its official public home, while preserving the explicit Google DeepMind non-affiliation disclaimer. Recorded that rights/provenance approval for the selected standalone publication was confirmed by the project owner.

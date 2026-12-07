@@ -19,6 +19,7 @@ from pathlib import Path
 
 import evaluation_readiness
 from request_optimizer import MAX_FIELD_BYTES, compact_context
+from studio_search.config import CandidateSearchConfig, parse_studio_search
 
 HERE = Path(__file__).resolve().parent
 
@@ -233,6 +234,97 @@ def patch_result_parser(source: Path) -> None:
     source.write_text(text.replace(vulnerable, hardened, 1), encoding="utf-8")
 
 
+def patch_genetic_candidate_search(
+    alpha_evolve_source: Path,
+    components_dir: Path,
+    settings: CandidateSearchConfig,
+) -> None:
+    """Install Studio's tournament-selected population in a temporary runner.
+
+    Only the copied upstream source is changed. The database delegates program
+    generation to AlphaEvolve's existing LLM/diff step and evaluation to its
+    existing evaluator. The initial hooks were inspected against upstream
+    snapshot c426949; unsupported source layouts fail closed.
+    """
+    if settings.method != "genetic":
+        return
+    population_source = HERE / "studio_search" / "genetic_population.py"
+    if not population_source.is_file() or not alpha_evolve_source.is_file():
+        raise SystemExit("Studio genetic candidate-search adapter is missing.")
+    components_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(population_source, components_dir / "studio_genetic_population.py")
+    shim = "\n".join([
+        "from components.studio_genetic_population import GeneticPopulationDatabase as _GeneticPopulationDatabase",
+        "",
+        "",
+        "class GeneticPopulationDatabase(_GeneticPopulationDatabase):",
+        "    def __init__(self, initial_population, main_metric_name):",
+        "        super().__init__(",
+        "            initial_population,",
+        "            main_metric_name,",
+        f"            population_size={settings.population_size},",
+        f"            tournament_size={settings.tournament_size},",
+        f"            elite_count={settings.elite_count},",
+        f"            seed={settings.seed},",
+        "        )",
+    ]) + "\n"
+    shim_path = components_dir / "studio_genetic_database.py"
+    shim_path.write_text(shim, encoding="utf-8")
+
+    text = alpha_evolve_source.read_text(encoding="utf-8")
+    newline = "\n"
+    import_anchor = "from components import prompting" + newline
+    if text.count(import_anchor) != 1:
+        raise SystemExit("Unsupported upstream AlphaEvolve imports; genetic adapter was not installed.")
+    text = text.replace(
+        import_anchor,
+        import_anchor + "from components import studio_genetic_database" + newline,
+        1,
+    )
+
+    database_registry = "\n".join([
+        "_DATABASES = {",
+        "    configuration.DatabaseType.GREEDY: evolution_database.GreedyDatabase,",
+        "    configuration.DatabaseType.GREEDY_AND_ISLANDS: (",
+        "        evolution_database.GreedyAndIslandsDatabase",
+        "    ),",
+        "}",
+    ])
+    genetic_registry = "\n".join([
+        "_DATABASES = {",
+        "    configuration.DatabaseType.GREEDY: studio_genetic_database.GeneticPopulationDatabase,",
+        "    configuration.DatabaseType.GREEDY_AND_ISLANDS: studio_genetic_database.GeneticPopulationDatabase,",
+        "}",
+    ])
+    if text.count(database_registry) != 1:
+        raise SystemExit("Unsupported upstream database registry; genetic adapter was not installed.")
+    text = text.replace(database_registry, genetic_registry, 1)
+
+    prompt_anchor = "\n".join([
+        "    prompt = prompt_sampler.sample_prompt(",
+        "        problem_description,",
+        "        root_individual,",
+        "        previous_individuals,",
+        "    )",
+    ])
+    genetic_prompt = (
+        "\n\nStudio genetic candidate search is enabled. Treat the selected root "
+        "program as the primary parent and the other selected population members "
+        "as alternate parents. Produce an offspring by retaining useful behavior "
+        "from strong parents while introducing a deliberate variation in the "
+        "evolve block. Keep the required diff format and follow the task contract."
+    )
+    prompt_statement = "    prompt += " + repr(genetic_prompt)
+    if text.count(prompt_anchor) != 1:
+        raise SystemExit("Unsupported upstream prompt path; genetic operator note was not installed.")
+    text = text.replace(prompt_anchor, prompt_anchor + newline + prompt_statement, 1)
+    try:
+        compile(text, str(alpha_evolve_source), "exec")
+        compile(shim, str(shim_path), "exec")
+    except SyntaxError as exc:
+        raise SystemExit(f"Studio genetic candidate-search adapter did not compile: {exc}") from exc
+    alpha_evolve_source.write_text(text, encoding="utf-8")
+
 def validate_run_authorization(
     *,
     dry_run: bool,
@@ -303,6 +395,13 @@ def main() -> None:
         raise SystemExit(f"Task must contain program.py and task.yaml: {task}")
     if not (official_src / "run.py").is_file():
         raise SystemExit(f"Official AlphaEvolve src/run.py not found under {repo}")
+    try:
+        from studio import _load_yaml
+
+        task_mapping = _load_yaml(config)
+        search_config = parse_studio_search(task_mapping)
+    except (RuntimeError, ValueError) as exc:
+        raise SystemExit(f"Invalid task configuration: {exc}") from exc
     if args.budget is not None and not 1 <= args.budget <= 500:
         raise SystemExit("--budget must be between 1 and 500.")
     if args.eval_timeout < 1 or args.timeout < 1:
@@ -361,6 +460,17 @@ def main() -> None:
         patch_model(temp_src / "components" / "llm_client.py", args.model)
         patch_evaluator(temp_src / "alpha_evolve.py", args.eval_timeout, args.eval_memory)
         patch_result_parser(temp_src / "components" / "evaluator_client.py")
+        if (
+            not args.eval_only
+            and search_config is not None
+            and search_config.candidate_search is not None
+            and search_config.candidate_search.method == "genetic"
+        ):
+            patch_genetic_candidate_search(
+                temp_src / "alpha_evolve.py",
+                temp_src / "components",
+                search_config.candidate_search,
+            )
         if selected_request_context and not args.eval_only:
             (temp_src / "studio_request_context.txt").write_text(
                 selected_request_context, encoding="utf-8"
@@ -397,6 +507,28 @@ def main() -> None:
             print("Dry run passed; no Docker container or model call was started.")
             budget_label = str(args.budget) if args.budget is not None else "task.yaml default"
             print(f"Model: {args.model}; LLM call budget: {budget_label}; evaluator timeout: {args.eval_timeout}s; memory: {args.eval_memory}")
+            if search_config and search_config.candidate_search:
+                candidate = search_config.candidate_search
+                if candidate.method == "genetic":
+                    print(
+                        "Candidate population: genetic tournament selection "
+                        f"(population={candidate.population_size}, tournament={candidate.tournament_size}, "
+                        f"elites={candidate.elite_count}, seed={candidate.seed})."
+                    )
+                else:
+                    print("Candidate population: upstream database (unchanged).")
+            if search_config and search_config.solver:
+                solver = search_config.solver
+                if solver.method == "qaoa":
+                    backend = "local classical statevector simulation"
+                elif solver.method == "hybrid":
+                    backend = "local classical statevector simulation + genetic search"
+                else:
+                    backend = "classical genetic search"
+                print(
+                    f"Configured task solver: {solver.method} via {backend}; "
+                    f"run it separately with 'python3 studio.py solve {task}'."
+                )
             return
 
         runs = task / "runs"
