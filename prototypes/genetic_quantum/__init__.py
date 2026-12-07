@@ -6,24 +6,32 @@ hardware. The statevector backend is a classical local simulator.
 
 from .neuroevolution import EvolutionConfig, EvolutionResult, run_evolution
 from .quantum import (
+    ExactMaxCutResult,
     HardwareAuthorizationRequired,
     MaxCutGraph,
-    QAOAParameters,
     QAOAEvaluation,
+    QAOAGridSearchResult,
+    QAOAParameters,
     StatevectorSimulator,
     cut_value,
     evaluate_qaoa,
+    exact_max_cut,
+    grid_search_qaoa_p1,
 )
 
 __all__ = [
     "EvolutionConfig",
     "EvolutionResult",
+    "ExactMaxCutResult",
     "HardwareAuthorizationRequired",
     "MaxCutGraph",
-    "QAOAParameters",
     "QAOAEvaluation",
+    "QAOAGridSearchResult",
+    "QAOAParameters",
     "StatevectorSimulator",
     "cut_value",
     "evaluate_qaoa",
+    "exact_max_cut",
+    "grid_search_qaoa_p1",
     "run_evolution",
 ]

@@ -53,6 +53,46 @@ def cut_value(bitstring: str, graph: MaxCutGraph) -> int:
 
 
 @dataclass(frozen=True)
+class ExactMaxCutResult:
+    """Exact classical baseline, enumerating one representative per complement pair."""
+
+    optimal_value: int
+    optimal_bitstrings: tuple[str, ...]
+    assignments_evaluated: int
+
+
+def exact_max_cut(graph: MaxCutGraph) -> ExactMaxCutResult:
+    """Solve a tiny Max-Cut instance by bounded exhaustive classical search.
+
+    Fixing node zero to ``0`` removes complement-equivalent bitstrings. The
+    explicit 20-node cap prevents accidental exponential work on larger inputs.
+    This is a classical reference baseline, not a quantum result.
+    """
+    max_nodes = 20
+    if graph.num_nodes > max_nodes:
+        raise ValueError(f"exact Max-Cut baseline supports at most {max_nodes} nodes")
+
+    suffix_width = graph.num_nodes - 1
+    assignment_count = 1 << suffix_width
+    best_value = -1
+    best_bitstrings: list[str] = []
+    for suffix in range(assignment_count):
+        tail = format(suffix, f"0{suffix_width}b") if suffix_width else ""
+        bitstring = "0" + tail
+        value = cut_value(bitstring, graph)
+        if value > best_value:
+            best_value = value
+            best_bitstrings = [bitstring]
+        elif value == best_value:
+            best_bitstrings.append(bitstring)
+    return ExactMaxCutResult(
+        optimal_value=best_value,
+        optimal_bitstrings=tuple(best_bitstrings),
+        assignments_evaluated=assignment_count,
+    )
+
+
+@dataclass(frozen=True)
 class QAOAParameters:
     """The p-layer angle vectors (gamma_0..gamma_p-1, beta_0..beta_p-1)."""
 
@@ -91,6 +131,16 @@ class QAOAEvaluation:
             raise ValueError("exact_mean_cut must be finite when provided")
         if self.backend_kind == "hardware" and not self.job_id:
             raise ValueError("hardware results must include a provider job identifier")
+
+
+@dataclass(frozen=True)
+class QAOAGridSearchResult:
+    """Best p=1 parameters found by a finite local statevector grid sweep."""
+
+    parameters: QAOAParameters
+    exact_mean_cut: float
+    grid_size: int
+    evaluations: int
 
 
 class QAOABackend(Protocol):
@@ -238,3 +288,46 @@ class StatevectorSimulator:
             sampled_mean_cut=sampled_mean,
             exact_mean_cut=exact_mean,
         )
+
+
+def grid_search_qaoa_p1(
+    graph: MaxCutGraph, *, grid_size: int = 16
+) -> QAOAGridSearchResult:
+    """Find the best p=1 angles on a finite local classical-simulation grid.
+
+    The sweep searches ``gamma`` in [0, 2π) and ``beta`` in [0, π), scoring
+    each point with the simulator's exact expectation rather than a noisy
+    sampled estimate. It is intentionally bounded to graphs of at most eight
+    nodes and grids of at most 64 points per angle. It neither submits a QPU
+    job nor claims an advantage over classical optimization.
+    """
+    if isinstance(grid_size, bool) or not isinstance(grid_size, int) or not 2 <= grid_size <= 64:
+        raise ValueError("grid_size must be an integer between 2 and 64")
+    if graph.num_nodes > 8:
+        raise ValueError("p=1 grid search supports at most 8 nodes")
+
+    simulator = StatevectorSimulator()
+    best_score = -math.inf
+    best_parameters: QAOAParameters | None = None
+    evaluations = 0
+    for gamma_index in range(grid_size):
+        gamma = 2.0 * math.pi * gamma_index / grid_size
+        for beta_index in range(grid_size):
+            beta = math.pi * beta_index / grid_size
+            parameters = QAOAParameters(gammas=(gamma,), betas=(beta,))
+            result = simulator.evaluate(graph, parameters, shots=1, seed=0)
+            if result.exact_mean_cut is None:
+                raise ArithmeticError("local statevector simulator omitted its exact expectation")
+            evaluations += 1
+            if result.exact_mean_cut > best_score + 1e-12:
+                best_score = result.exact_mean_cut
+                best_parameters = parameters
+
+    if best_parameters is None:
+        raise ArithmeticError("p=1 grid search did not evaluate any parameter points")
+    return QAOAGridSearchResult(
+        parameters=best_parameters,
+        exact_mean_cut=best_score,
+        grid_size=grid_size,
+        evaluations=evaluations,
+    )

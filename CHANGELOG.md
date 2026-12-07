@@ -1,6 +1,15 @@
 # Changelog
 
-This is a local working changelog. It does not imply a public release or upstream endorsement.
+This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
+
+## Independent project formalization and genetic/quantum research harness — 2026-12-06
+
+- Defined AlphaEvolve Studio as an independent project and its repository as its official public home, while preserving the explicit Google DeepMind non-affiliation disclaimer. Recorded that rights/provenance approval for the selected standalone publication was confirmed by the project owner.
+- Added governance, contribution, security, support, conduct, code-owner, issue-reporting, and pull-request guidance.
+- Added least-privilege GitHub Actions checks for unit tests, task validation, syntax, loopback REST smoke tests, and OpenAPI lint. The workflow has read-only repository permissions and no provider credentials.
+- Improved genetic-demo accounting so generation/evaluation counts cover only scored populations. Added an opt-in plateau-restart heuristic and a paired-seed, equal-evaluation-budget comparison; its small XOR smoke result is mixed, not evidence of a general improvement.
+- Added bounded exact classical Max-Cut enumeration and a local p=1 QAOA angle-grid sweep, making the classical baseline and optimality gap visible. The simulator remains classical; no QPU/provider integration was added.
+- Made the documented shell entry points executable. Verification passed: 77 unit tests, `studio.py validate` 6/6, Newman 8 requests/21 assertions/0 failures, YAML/syntax checks, and Redocly OpenAPI lint. No Docker candidate evaluation, model/API call, paid spend, QPU job, or provider call was performed.
 
 ## Local web/API and request-efficiency workbench — 2026-12-06
 
