@@ -1,0 +1,17 @@
+name: "weighted_interval_scheduling"
+
+problem_spec:
+  program_path: "program.py"
+  problem_description: "Improve choose_jobs(jobs) to select non-overlapping weighted intervals. Return valid job indices, handle half-open interval boundaries correctly, and maximize mean reward relative to the exact reference across the fixed scenarios. Do not change the protected evaluator or code outside the EVOLVE block."
+  main_metric_name: "schedule_quality"
+
+budget:
+  num_llm_calls: 40
+  num_coroutines: 1
+
+modules:
+  database: GreedyAndIslandsDatabase
+  prompt_sampler: TemplatePromptSampler
+  llm: GenAILLMClient
+  evaluator: DockerEvaluator
+  logger: LocalLogger

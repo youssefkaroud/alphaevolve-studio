@@ -1,0 +1,17 @@
+name: "studio_budget_patch_self_improvement"
+
+problem_spec:
+  program_path: "program.py"
+  problem_description: "Improve update_budget_text(text, budget) so it changes only the top-level budget.num_llm_calls value in varied task YAML text. Preserve comments, line endings, unrelated sections and the function signature. Reject invalid budgets and missing or malformed targets. Use only the Python standard library. Do not modify the protected evaluator or code outside the EVOLVE block."
+  main_metric_name: "budget_patch_score"
+
+budget:
+  num_llm_calls: 5
+  num_coroutines: 1
+
+modules:
+  database: GreedyAndIslandsDatabase
+  prompt_sampler: TemplatePromptSampler
+  llm: GenAILLMClient
+  evaluator: DockerEvaluator
+  logger: LocalLogger

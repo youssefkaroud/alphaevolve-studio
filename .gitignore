@@ -1,0 +1,33 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Python environments and package outputs
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+
+# Java compilation and local workbench outputs
+*.class
+/build/
+/demo/alphaevolve-soa/build/
+
+# Node tooling caches/dependencies
+node_modules/
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Editor / operating-system noise
+.DS_Store
+*.swp

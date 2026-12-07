@@ -1,0 +1,78 @@
+# Studio terminal workbench
+
+`studio.py` is the offline-first command surface for AlphaEvolve Studio. It is a thin local workbench around the existing runner; it does not replace the official AlphaEvolve repository or relax the paid-call interlock.
+
+## Prerequisites
+
+- Python 3.10 or newer.
+- The official AlphaEvolve clone for dry runs; pass it with `--repo` or set `ALPHAEVOLVE_REPO`.
+- Docker is a future execution prerequisite, but `--eval-only` and live candidate runs are currently blocked until trusted-scoring and adversarial-isolation gates pass. The `doctor` command checks for the CLI; only `--probe-docker` contacts the local Docker daemon.
+- Optional PyYAML for full safe YAML parsing and task-schema checks:
+
+  ```bash
+  python3 -m pip install -r requirements-studio.txt
+  ```
+
+No package installation is required for the standard-library tests. The CLI does not contact a model provider for dashboard, catalog, doctor, validation, report, scaffolding, or test commands.
+
+## Commands
+
+| Command | Purpose | Executes candidate code? | Calls a model/API? |
+|---|---|---:|---:|
+| `python3 studio.py` or `dashboard` | Workspace overview and safety reminders | No | No |
+| `python3 studio.py catalog [--kind task\|template] [--json]` | Inventory tasks/templates and objectives | No | No |
+| `python3 studio.py doctor [--repo PATH] [--probe-docker]` | Check local prerequisites and repository path | No | No |
+| `python3 studio.py validate [PATH ...] [--json]` | Validate every task/template or selected directories | No; Python is parsed with AST | No |
+| `python3 studio.py new NAME --type TYPE [--dir PATH] [--dry-run]` | Scaffold a named task without overwriting an existing one | No | No |
+| `python3 studio.py test` | Run the regression suite | Only trusted test fixtures/templates | No |
+| `python3 studio.py report TASK [--tail N]` | Show latest-run log metadata; display content only when requested | No | No |
+| `python3 studio.py request-preview TASK [--context PATH] [--json]` | Estimate supplied request size and preview exact duplicate removal from a separate context file | No | No |
+| `python3 studio.py run TASK [runner options]` | Delegate to `run_secure.sh` and `run_task.py`; dry-run works, candidate execution is fail-closed | Dry-run: no; evaluation/live: currently blocked | No while blocked; later live mode needs explicit consent |
+
+`new --type` is discovered from `templates/`; current choices are `python`, `deep-learning`, `sensor-fusion`, and `scheduling`. Task creation stages files before placing them and refuses to replace an existing destination. It updates the task name and README heading to match the new folder.
+
+## Example workflow
+
+```bash
+# 1. See the local catalog and verify the official clone.
+python3 studio.py catalog
+python3 studio.py doctor --repo /path/to/alphaevolve
+
+# 2. Create and statically check a task.
+python3 studio.py new schedule_demo --type scheduling
+python3 studio.py validate tasks/schedule_demo
+
+# 3. Preview request size and safe context reduction (no writes or provider call).
+python3 studio.py request-preview tasks/schedule_demo
+
+# 4. Prepare a no-model run. This does not launch Docker or execute a candidate.
+python3 studio.py run tasks/schedule_demo --repo /path/to/alphaevolve --dry-run
+
+# 5. Run no-model local regression tests.
+python3 studio.py test
+
+# 6. Inspect log metadata; use --tail only in a trusted terminal.
+python3 studio.py report tasks/schedule_demo
+```
+
+For repeated use, set the official checkout once:
+
+```bash
+export ALPHAEVOLVE_REPO=/path/to/alphaevolve
+python3 studio.py run tasks/schedule_demo --dry-run
+```
+
+Both `--eval-only` and live candidate runs are currently stopped by the readiness gate before Docker access or hidden-key input. If trusted scoring and adversarial isolation are later approved, live runs will still require `--allow-paid-model-calls` and `GEMINI_API_KEY`. The flag is a consent gate, **not** a spending cap; configure provider-side spending controls separately. The launcher hides interactive key entry but cannot guarantee that upstream runner code will not expose an inherited environment variable.
+
+## Validation behavior and boundaries
+
+- Python AST preflight checks syntax, one ordered non-empty evolve block, and a top-level `evaluate()` function. It does not import or execute task code on the host.
+- If PyYAML is installed, task YAML is loaded with a safe loader that rejects duplicate keys. The validator checks required sections, metric metadata, budget bounds, and module entries. Without PyYAML, the YAML schema check is reported as skipped; Python preflight still runs.
+- The scheduling example is a deterministic algorithm benchmark with 16 seeded cases and an exact weighted-interval-scheduling reference. This is an optimization example, not an isolation or security test.
+- Request preview counts the supplied objective/contract/code/evaluator/context fields using a rough UTF-8-bytes/4 estimate. It proposes removal of exact duplicate paragraphs from `context` only; it does not summarize or rewrite the task contract, program, protected code, evaluator, or source files. The original request remains the default fallback.
+- The runner applies an explicitly selected context only in a temporary upstream prompt copy. `--request-context PATH` uses the original text; adding `--compact-request-context` opts into exact-duplicate removal. The original file is never overwritten. Preview numbers are task-specific estimates, not measured provider-token savings.
+- The existing result separator patch remains defense-in-depth. It is bypassable by candidate code that shares the Python process; do not treat candidate-returned scores as adversarially trustworthy. A real score-integrity fix needs task-specific trusted scoring outside the candidate process and Docker integration tests.
+- `report` hides log contents by default. Logs can contain sensitive data, so inspect them carefully before copying or sharing.
+- The local web/Java REST service supports catalog, scaffold, static validation, and request preview. It exposes no credential fields, rejects unknown credential fields/common key-like patterns, and never launches candidate code; its generic evaluation route returns 423 until readiness gates pass (and stays terminal-only after that).
+- The fail-closed interlock covers Studio's supported `run_secure.sh` and `run_task.py` entrypoints. Invoking the separate upstream checkout directly is outside Studio's control and must not be used to bypass the gate.
+- No Docker evaluation, candidate run, model call, API spend, source publication, or upstream submission is part of this workbench enhancement.

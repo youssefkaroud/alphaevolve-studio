@@ -1,0 +1,147 @@
+openapi: 3.0.3
+info:
+  title: AlphaEvolve Studio Local Workbench API
+  version: 1.0.0-dev
+  description: >-
+    Loopback-first local API for task scaffolding, static validation, and
+    offline request previews. The service is unauthenticated and relies on a
+    loopback-first bind and trusted network boundary. It has no credential or
+    model-run endpoint. Generic candidate evaluation is visible but returns 423 while
+    trusted-scoring and adversarial-isolation readiness gates are closed.
+  license:
+    name: Apache 2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0.html
+servers:
+  - url: http://127.0.0.1:8765/api/v1
+    description: Default local-only binding
+security: []
+paths:
+  /status:
+    get:
+      operationId: getServiceStatus
+      summary: Service and privacy status
+      responses:
+        '200':
+          description: Local service status; no provider call is made.
+  /readiness:
+    get:
+      operationId: getExecutionReadiness
+      summary: Read-only candidate-execution readiness
+      responses:
+        '200':
+          description: Fail-closed readiness gates and current execution state.
+  /catalog:
+    get:
+      operationId: getCatalog
+      summary: List local tasks and templates
+      responses:
+        '200':
+          description: Workspace catalogue.
+  /tasks:
+    post:
+      operationId: createTaskScaffold
+      summary: Create a task scaffold from a bundled template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, template]
+              properties:
+                name:
+                  type: string
+                  pattern: '^[A-Za-z0-9_-]{1,64}$'
+                template:
+                  type: string
+                  enum: [python, deep-learning, sensor-fusion, scheduling]
+      responses:
+        '201':
+          description: Local files scaffolded; no candidate execution started.
+        '409':
+          description: A task with that name already exists.
+        '422':
+          description: The requested template could not be used.
+  /tasks/validate:
+    post:
+      operationId: validateLocalTask
+      summary: Statically validate an existing local task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  pattern: '^[A-Za-z0-9_-]{1,64}$'
+      responses:
+        '200':
+          description: Static validation passed; task code was parsed, not executed.
+        '422':
+          description: Static validation returned issues.
+  /requests/preview:
+    post:
+      operationId: previewRequestSize
+      summary: Estimate request size and preview exact duplicate context removal
+      description: >-
+        Only the context field is compacted. objective, taskContract,
+        protectedCode, and evaluator are preserved unchanged. The endpoint
+        makes no model/provider call and writes no task files. Original context
+        remains the fallback.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                objective: { type: string }
+                taskContract: { type: string }
+                protectedCode: { type: string }
+                evaluator: { type: string }
+                context: { type: string }
+      responses:
+        '200':
+          description: Before/after heuristic size estimate and compaction preview.
+        '400':
+          description: Invalid or unsupported request field.
+        '413':
+          description: Request exceeded the local size limit.
+  /evaluations:
+    post:
+      operationId: submitGatedEvaluation
+      summary: Submit a generic candidate-evaluation request
+      description: >-
+        Visible in the Studio UI for generic task workflows, but execution is
+        fail-closed. The local API does not store the request, run candidate
+        code, invoke AlphaEvolve, or accept provider credentials. Once all
+        readiness gates pass, execution remains terminal-only so that the
+        hidden-key prompt and per-run paid-call consent are preserved.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [taskName, taskContract, program, evaluator]
+              properties:
+                taskName: { type: string }
+                objective: { type: string }
+                taskContract: { type: string }
+                program: { type: string }
+                evaluator: { type: string }
+                context: { type: string }
+      responses:
+        '423':
+          description: Candidate execution is blocked by unresolved scoring/isolation gates.
+        '501':
+          description: Readiness passed, but launches remain terminal-only; no REST execution is provided.
+        '400':
+          description: Invalid request; credential or arbitrary-command fields are rejected.

@@ -1,0 +1,17 @@
+name: "robust_sensor_fusion_example"
+
+problem_spec:
+  program_path: "program.py"
+  problem_description: "Improve accept_sample(index, raw_cm) to produce a robust estimate of the latest seven-sample sonar batch. Reject injected outliers without discarding the whole batch. Preserve the function signature, keep values finite and bounded, and do not change the protected deterministic evaluator."
+  main_metric_name: "fusion_score"
+
+budget:
+  num_llm_calls: 40
+  num_coroutines: 1
+
+modules:
+  database: GreedyAndIslandsDatabase
+  prompt_sampler: TemplatePromptSampler
+  llm: GenAILLMClient
+  evaluator: DockerEvaluator
+  logger: LocalLogger

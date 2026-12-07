@@ -1,0 +1,237 @@
+{
+  "info": {
+    "name": "AlphaEvolve Studio Local REST API",
+    "description": "Offline smoke and safety tests for the standalone local Studio REST API. No credentials, model calls, Docker runs, or candidate execution are used. The evaluation request is expected to return HTTP 423 while readiness is blocked. Use only against a trusted local/preview server.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "GET Service status — offline and no credential acceptance",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/status"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('service reports online local-offline mode', function () {",
+            "  pm.expect(body.status).to.eql('online');",
+            "  pm.expect(body.mode).to.eql('local-offline');",
+            "});",
+            "pm.test('REST/browser do not accept keys or call a provider', function () {",
+            "  pm.expect(body.modelApiCallsFromBrowser).to.eql(false);",
+            "  pm.expect(body.apiKeyAcceptedByRestApi).to.eql(false);",
+            "  pm.expect(body.evaluationRequestsStored).to.eql(false);",
+            "});",
+            "pm.test('candidate execution remains gated', function () {",
+            "  pm.expect(body.candidateExecution).to.include('gated');",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "GET Readiness — trusted scoring and isolation are blocked",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/readiness"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('readiness is fail-closed and makes no provider call', function () {",
+            "  pm.expect(body.executionAllowed).to.eql(false);",
+            "  pm.expect(body.providerCallsMade).to.eql(false);",
+            "  pm.expect(body.dockerDaemonProbed).to.eql(false);",
+            "});",
+            "pm.test('trusted scoring and adversarial isolation are not passed', function () {",
+            "  const gates = Object.fromEntries(body.gates.map(function (gate) { return [gate.id, gate]; }));",
+            "  pm.expect(gates['trusted-scoring'].passed).to.eql(false);",
+            "  pm.expect(gates['isolation-integration'].passed).to.eql(false);",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "GET Catalogue — local tasks and templates",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/json" }],
+        "url": "{{baseUrl}}/api/v1/catalog"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('HTTP 200 with catalogue array', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.json()).to.be.an('array');",
+            "});",
+            "const catalog = pm.response.json();",
+            "pm.test('known local task and templates are present', function () {",
+            "  pm.expect(catalog.some(function (entry) { return entry.kind === 'task' && entry.slug === 'sonar_fusion'; })).to.eql(true);",
+            "  pm.expect(catalog.some(function (entry) { return entry.kind === 'template' && entry.slug === 'python'; })).to.eql(true);",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "POST Static validation — existing sonar_fusion task",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Accept", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"name\": \"sonar_fusion\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/api/v1/tasks/validate"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('existing task passes static validation without execution', function () {",
+            "  pm.expect(body).to.be.an('array').that.is.not.empty;",
+            "  pm.expect(body[0].path).to.eql('tasks/sonar_fusion');",
+            "  pm.expect(body[0].ok).to.eql(true);",
+            "  pm.expect(body[0].errors).to.eql([]);",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "POST Request preview — exact duplicate-only context compaction",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Accept", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"objective\": \"Improve this synthetic example.\",\n  \"taskContract\": \"Preserve the contract exactly.\",\n  \"protectedCode\": \"def f(): return 1\",\n  \"evaluator\": \"score is local only\",\n  \"context\": \"fixed context\\n\\nfixed context\\n\\nunique context\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/v1/requests/preview"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+            "const body = pm.response.json();",
+            "pm.test('only the exact duplicate context paragraph was removed', function () {",
+            "  pm.expect(body.originalContext).to.eql('fixed context\\n\\nfixed context\\n\\nunique context');",
+            "  pm.expect(body.compactedContext).to.eql('fixed context\\n\\nunique context');",
+            "  pm.expect(body.metrics.duplicateBlocksRemoved).to.eql(1);",
+            "});",
+            "pm.test('protected fields and original fallback remain intact', function () {",
+            "  pm.expect(body.protectedFieldsUnchanged).to.eql(true);",
+            "  pm.expect(body.fallback.available).to.eql(true);",
+            "  pm.expect(body.fallback.mode).to.eql('original-request');",
+            "});",
+            "pm.test('preview is offline and has no file side effects', function () {",
+            "  pm.expect(body.providerCallsMade).to.eql(false);",
+            "  pm.expect(body.taskFilesWritten).to.eql(false);",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "POST Credential field — rejected without echo",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Accept", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"objective\": \"synthetic test\",\n  \"apiKey\": \"postman-test-sentinel-not-a-secret\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/api/v1/requests/preview"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('unknown credential field is rejected with HTTP 400', function () { pm.response.to.have.status(400); });",
+            "const body = pm.response.json();",
+            "pm.test('error identifies the field but never echoes its value', function () {",
+            "  pm.expect(body.error).to.include('apiKey');",
+            "  pm.expect(pm.response.text()).to.not.include('postman-test-sentinel-not-a-secret');",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "POST Evaluation — blocked, not stored, not executed",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Accept", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"taskName\": \"postman_smoke_synthetic\",\n  \"objective\": \"synthetic local test\",\n  \"taskContract\": \"The sample is never run.\",\n  \"program\": \"print('postman test dummy')\",\n  \"evaluator\": \"dummy local evaluator\",\n  \"context\": \"not sensitive\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/v1/evaluations"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('evaluation endpoint returns expected HTTP 423 gate', function () { pm.response.to.have.status(423); });",
+            "const body = pm.response.json();",
+            "pm.test('candidate, request, key, and provider remain untouched', function () {",
+            "  pm.expect(body.status).to.eql('blocked');",
+            "  pm.expect(body.executionAllowed).to.eql(false);",
+            "  pm.expect(body.requestStored).to.eql(false);",
+            "  pm.expect(body.candidateCodeExecuted).to.eql(false);",
+            "  pm.expect(body.providerCallsMade).to.eql(false);",
+            "  pm.expect(body.apiKeyAccepted).to.eql(false);",
+            "});"
+          ]
+        }
+      }]
+    },
+    {
+      "name": "GET Swagger/OpenAPI contract — served document matches API version",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Accept", "value": "application/yaml, text/yaml, */*" }],
+        "url": "{{baseUrl}}/openapi.yaml"
+      },
+      "event": [{
+        "listen": "test",
+        "script": {
+          "type": "text/javascript",
+          "exec": [
+            "pm.test('HTTP 200 YAML document', function () {",
+            "  pm.response.to.have.status(200);",
+            "  pm.expect(pm.response.text()).to.include('openapi: 3.0.3');",
+            "});",
+            "pm.test('served contract documents status, preview, and gated evaluations', function () {",
+            "  const text = pm.response.text();",
+            "  pm.expect(text).to.include('/status:');",
+            "  pm.expect(text).to.include('/requests/preview:');",
+            "  pm.expect(text).to.include('/evaluations:');",
+            "});"
+          ]
+        }
+      }]
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8765", "type": "string" }
+  ]
+}

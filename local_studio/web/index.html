@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="A local-first AlphaEvolve code optimization workbench with request previews and safety gates.">
+  <title>AlphaEvolve Studio · Local Workbench</title>
+  <link rel="stylesheet" href="/assets/studio.css">
+  <script src="/assets/studio.js" defer></script>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="AlphaEvolve Studio home">
+        <span class="brand-mark" aria-hidden="true">A</span>
+        <span class="brand-copy"><strong>ALPHAEVOLVE</strong><small>STUDIO · LOCAL WORKBENCH</small></span>
+      </a>
+      <div class="topbar-right">
+        <span class="local-badge"><span class="pulse-dot"></span> LOCAL SESSION</span>
+        <span id="connection-status" class="connection-status" role="status">Connecting…</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-rule"></span> CODE OPTIMIZATION · PRODUCTIVITY</div>
+          <h1>Make better code.<br><span>Keep the controls local.</span></h1>
+          <p class="hero-lede">A practical workspace for shaping AlphaEvolve tasks, tightening request context, and preparing safe optimization runs—without putting credentials in a browser.</p>
+          <div class="hero-tags">
+            <span class="tag tag-green">Offline previews</span>
+            <span class="tag tag-blue">Generic task workflow</span>
+            <span class="tag tag-amber">Execution safety gate</span>
+          </div>
+        </div>
+        <aside class="privacy-card" aria-label="Credential boundary">
+          <div class="privacy-icon" aria-hidden="true">⌑</div>
+          <div class="privacy-heading">Credentials stay out of the app</div>
+          <p>This web UI and Java REST API accept no model key. When execution is approved, the existing terminal launcher remains the only path for hidden <code>GEMINI_API_KEY</code> entry and per-run consent.</p>
+          <div class="privacy-foot"><span class="mini-check">✓</span> No provider request is made by this page</div>
+        </aside>
+      </section>
+
+      <section class="metric-grid" aria-label="Workspace summary">
+        <article class="metric-card">
+          <div class="metric-label">WORKSPACE INVENTORY</div>
+          <div id="inventory-value" class="metric-value">—</div>
+          <div id="inventory-note" class="metric-note">Loading local tasks and templates</div>
+        </article>
+        <article class="metric-card">
+          <div class="metric-label">REQUEST SIZE</div>
+          <div id="request-value" class="metric-value">Not estimated</div>
+          <div class="metric-note">Heuristic only · not a provider tokenizer</div>
+        </article>
+        <article class="metric-card metric-gate">
+          <div class="metric-label">CANDIDATE EXECUTION</div>
+          <div id="gate-value" class="metric-value">Checking gates…</div>
+          <div id="gate-note" class="metric-note">Scoring and isolation status</div>
+        </article>
+      </section>
+
+      <section class="section-heading">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-rule"></span> LOCAL PROJECTS</div>
+          <h2>Tasks &amp; reusable starting points</h2>
+        </div>
+        <button id="refresh-catalog" class="button button-quiet" type="button">Refresh catalogue <span aria-hidden="true">↻</span></button>
+      </section>
+
+      <section class="workspace-grid">
+        <article class="panel catalog-panel">
+          <div class="panel-heading">
+            <div><span class="panel-kicker">BROWSE</span><h3>Optimization catalogue</h3></div>
+            <span id="catalog-count" class="count-pill">— assets</span>
+          </div>
+          <div id="catalog" class="catalog-list" aria-live="polite">
+            <div class="loading-state"><span class="spinner"></span> Reading local catalogue…</div>
+          </div>
+          <div class="create-task-box">
+            <div class="create-task-heading"><span class="create-icon" aria-hidden="true">＋</span><div><strong>Start a task</strong><small>Scaffold locally; no code is executed.</small></div></div>
+            <form id="create-task-form" class="create-task-form">
+              <label for="new-task-name">Task name</label>
+              <input id="new-task-name" name="name" autocomplete="off" maxlength="64" pattern="[A-Za-z0-9_-]+" placeholder="e.g. matrix_kernel" required>
+              <label for="new-task-template">Starting template</label>
+              <select id="new-task-template" name="template">
+                <option value="python">Python · general</option>
+                <option value="deep-learning">Deep learning</option>
+                <option value="sensor-fusion">Sensor fusion</option>
+                <option value="scheduling">Scheduling</option>
+              </select>
+              <button class="button button-dark button-full" type="submit">Create task scaffold <span aria-hidden="true">↗</span></button>
+              <div id="create-task-message" class="inline-message" role="status"></div>
+            </form>
+          </div>
+        </article>
+
+        <aside class="panel readiness-panel">
+          <div class="panel-heading">
+            <div><span class="panel-kicker">TRUST BOUNDARY</span><h3>Execution readiness</h3></div>
+            <span id="readiness-pill" class="status-pill status-blocked">BLOCKED</span>
+          </div>
+          <p class="readiness-intro">Generic candidate evaluation stays visible, but no candidate code runs until the trusted-scoring and adversarial-isolation gates pass.</p>
+          <div id="readiness-gates" class="gate-list" aria-live="polite">
+            <div class="loading-state"><span class="spinner"></span> Checking local gates…</div>
+          </div>
+          <div class="gate-callout">
+            <span class="callout-icon" aria-hidden="true">!</span>
+            <p><strong>Current boundary:</strong> delimiter hardening is not trusted scoring. Docker-backed adversarial checks have not passed in this environment.</p>
+          </div>
+          <a class="text-link" href="/api/v1/readiness" target="_blank" rel="noreferrer">Open machine-readable readiness <span aria-hidden="true">↗</span></a>
+        </aside>
+      </section>
+
+      <section class="section-heading request-heading">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-rule"></span> REQUEST EFFICIENCY</div>
+          <h2>Preview safe context compaction</h2>
+          <p>Only exact duplicate paragraphs in the additional context are removed. Task contract, program, and evaluator are carried through unchanged.</p>
+        </div>
+        <span class="offline-stamp"><span class="mini-check">✓</span> Preview is local · no model call</span>
+      </section>
+
+      <section class="request-workbench panel">
+        <div class="request-grid">
+          <form id="request-form" class="request-form">
+            <div class="form-section-title"><span class="step-number">01</span><div><strong>Describe the optimization request</strong><small>These fields are previewed locally and never sent to a provider.</small></div></div>
+
+            <label for="objective">Objective <span class="label-note">reference only</span></label>
+            <textarea id="objective" name="objective" rows="2" maxlength="250000" placeholder="What should AlphaEvolve improve? Example: Reduce median latency while keeping output byte-for-byte compatible."></textarea>
+
+            <label for="task-contract">Task contract <span class="locked-label">PROTECTED</span></label>
+            <textarea id="task-contract" name="taskContract" rows="3" maxlength="500000" placeholder="Paste the task contract or acceptance criteria. Compaction never rewrites this field."></textarea>
+
+            <div class="protected-grid">
+              <div>
+                <label for="program">Program / protected code <span class="locked-label">PROTECTED</span></label>
+                <textarea id="program" name="program" rows="7" maxlength="750000" spellcheck="false" placeholder="Paste the current program. This field is not compacted."></textarea>
+              </div>
+              <div>
+                <label for="evaluator">Evaluator <span class="locked-label">PROTECTED</span></label>
+                <textarea id="evaluator" name="evaluator" rows="7" maxlength="500000" spellcheck="false" placeholder="Paste or describe the evaluator. This field is not compacted."></textarea>
+              </div>
+            </div>
+
+            <label for="context">Additional request context <span class="editable-label">COMPACTION PREVIEW</span></label>
+            <textarea id="context" name="context" rows="7" maxlength="750000" placeholder="Optional notes, constraints, or background. Exact repeated paragraphs are identified; nothing is rewritten or summarized."></textarea>
+
+            <div class="form-actions">
+              <button class="button button-primary" type="submit">Preview context <span aria-hidden="true">→</span></button>
+              <button id="reset-preview" class="button button-quiet" type="button">Reset</button>
+            </div>
+            <p class="form-footnote">Original context remains available as the fallback. Compacted context is not used for a run unless you explicitly select and export it.</p>
+          </form>
+
+          <aside class="preview-column">
+            <div class="preview-card">
+              <div class="preview-card-head">
+                <div><span class="panel-kicker">SIDE-BY-SIDE</span><h3>Request size estimate</h3></div>
+                <span id="preview-state" class="preview-state">Awaiting preview</span>
+              </div>
+              <div class="estimate-row">
+                <div class="estimate-box"><span>BEFORE</span><strong id="tokens-before">—</strong><small>estimated tokens</small></div>
+                <div class="estimate-arrow" aria-hidden="true">→</div>
+                <div class="estimate-box estimate-after"><span>AFTER</span><strong id="tokens-after">—</strong><small>estimated tokens</small></div>
+              </div>
+              <div class="saving-line"><span id="savings-value">0%</span><span>estimated reduction in supplied fields</span></div>
+              <div class="meter"><span id="savings-meter"></span></div>
+              <p id="estimate-caveat" class="estimate-caveat">An estimate only. Actual AlphaEvolve prompts include internal instructions and sampled prior programs.</p>
+
+              <div class="context-choice">
+                <div class="choice-title">Choose your fallback</div>
+                <label class="choice-option"><input type="radio" name="context-choice" value="original" checked disabled><span><strong>Original request</strong><small>Keep the exact context you entered</small></span><em>DEFAULT</em></label>
+                <label class="choice-option"><input type="radio" name="context-choice" value="compacted" disabled><span><strong>Compacted context</strong><small>Remove only exact duplicate paragraphs</small></span><em id="removed-count">0 removed</em></label>
+              </div>
+              <div class="selected-context-wrap">
+                <div class="selected-context-head"><span id="selected-context-label">Original context preview</span><button id="download-context" class="text-button" type="button" disabled>Download .txt</button></div>
+                <textarea id="selected-context" rows="8" readonly placeholder="Run a preview to compare the original and compacted context."></textarea>
+              </div>
+              <details class="removed-details"><summary>Review removed duplicate blocks</summary><ul id="removed-blocks"><li class="muted">Nothing removed yet.</li></ul></details>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="submission-row">
+        <div class="submission-copy">
+          <span class="panel-kicker">GENERIC CANDIDATE EVALUATION</span>
+          <h2>Prepare an evaluation request</h2>
+          <p>Submit the current form to check the task shape and readiness response. While the gate is closed, the API will not store the request, execute candidate code, call a model, or return candidates.</p>
+        </div>
+        <form id="evaluation-form" class="evaluation-form">
+          <label for="evaluation-name">Task name</label>
+          <input id="evaluation-name" name="taskName" maxlength="64" pattern="[A-Za-z0-9_-]+" placeholder="e.g. matrix_kernel" required>
+          <button class="button button-disabled" type="submit">Check evaluation gate <span aria-hidden="true">↗</span></button>
+          <small>Execution remains terminal-only and gated. The API never accepts an API key.</small>
+        </form>
+      </section>
+
+      <section class="activity-panel panel" aria-labelledby="activity-title">
+        <div class="activity-head"><div><span class="panel-kicker">LOCAL ACTIVITY</span><h3 id="activity-title">Workbench response</h3></div><button id="clear-activity" class="button button-quiet" type="button">Clear</button></div>
+        <div id="activity" class="activity-empty" role="status">Ready. Previews and scaffolding stay on this machine; model execution is disabled here.</div>
+      </section>
+
+      <footer class="footer">
+        <div><strong>ALPHAEVOLVE STUDIO</strong><span> · Independent local workbench</span></div>
+        <div><span>No browser key field</span><span class="footer-dot">·</span><span>No provider calls from this UI</span><span class="footer-dot">·</span><a href="/openapi.yaml">REST API contract</a></div>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

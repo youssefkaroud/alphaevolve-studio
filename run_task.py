@@ -1,0 +1,426 @@
+#!/usr/bin/env python3
+"""Prepare or, once approved, run an AlphaEvolve task through the local runner.
+
+Candidate execution currently fails closed until trusted-scoring and isolation
+readiness gates pass. Dry-run, static preflight and request-context preview are
+available without executing task code or calling a model provider.
+"""
+
+import argparse
+import ast
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import evaluation_readiness
+from request_optimizer import MAX_FIELD_BYTES, compact_context
+
+HERE = Path(__file__).resolve().parent
+
+
+def validate_program(program: Path) -> None:
+    """Perform static preflight checks without executing task code on the host."""
+    try:
+        source = program.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(program))
+    except (OSError, UnicodeError, SyntaxError) as exc:
+        raise SystemExit(f"Static validation failed for {program}: {exc}") from exc
+
+    start_marker = "# EVOLVE-BLOCK-START"
+    end_marker = "# EVOLVE-BLOCK-END"
+    lines = source.splitlines()
+    start_lines = [index for index, line in enumerate(lines) if line.strip() == start_marker]
+    end_lines = [index for index, line in enumerate(lines) if line.strip() == end_marker]
+    if (
+        source.count(start_marker) != 1
+        or source.count(end_marker) != 1
+        or len(start_lines) != 1
+        or len(end_lines) != 1
+    ):
+        raise SystemExit(f"{program} must contain exactly one standalone EVOLVE block.")
+    if start_lines[0] >= end_lines[0]:
+        raise SystemExit(f"{program} has an incorrectly ordered EVOLVE block.")
+    if not any(
+        line.strip() and not line.lstrip().startswith("#")
+        for line in lines[start_lines[0] + 1:end_lines[0]]
+    ):
+        raise SystemExit(f"{program} has an empty EVOLVE block.")
+
+    defines_evaluate = any(
+        isinstance(node, ast.FunctionDef)
+        and node.name == "evaluate"
+        for node in tree.body
+    )
+    if not defines_evaluate:
+        raise SystemExit(f"{program} must define a top-level evaluate() function.")
+
+
+def patch_model(source: Path, model: str) -> None:
+    text = source.read_text(encoding="utf-8")
+    text, count = re.subn(
+        r"model_weights: Sequence\[tuple\[str, float\]\] = \(\n.*?\n\s*\),",
+        "model_weights: Sequence[tuple[str, float]] = (\n          ('" + model + "', 1.0),\n      ),",
+        text,
+        count=1,
+        flags=re.DOTALL,
+    )
+    if count != 1:
+        raise SystemExit("Could not patch the official Gemini model configuration.")
+    text = text.replace(
+        "genai.Client(api_key=api_key)",
+        "genai.Client(api_key=api_key, http_options=genai_types.HttpOptions(timeout=120000))",
+        1,
+    )
+    source.write_text(text, encoding="utf-8")
+
+
+def update_budget_text(text: str, budget: int) -> str:
+    """Return task YAML with only the direct num_llm_calls value overridden."""
+    if isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= 500:
+        raise ValueError("budget must be an integer between 1 and 500")
+
+    header = re.search(r"(?m)^budget:[ \t]*(?:#.*)?\r?$", text)
+    if header is None:
+        raise ValueError("Could not find the top-level budget section in task.yaml")
+
+    remainder = text[header.end():]
+    next_section = re.search(r"(?m)^[A-Za-z_][A-Za-z0-9_-]*:", remainder)
+    block_end = header.end() + next_section.start() if next_section else len(text)
+    block = text[header.end():block_end]
+    lines = block.splitlines(keepends=True)
+
+    parsed_lines = []
+    for line in lines:
+        if line.endswith("\r\n"):
+            parsed_lines.append((line[:-2], "\r\n"))
+        elif line.endswith(("\r", "\n")):
+            parsed_lines.append((line[:-1], line[-1:]))
+        else:
+            parsed_lines.append((line, ""))
+
+    base_indent = None
+    for body, _ending in parsed_lines:
+        if not body.strip() or body.lstrip(" \t").startswith("#"):
+            continue
+        first_key = re.match(r"^([ \t]+)[A-Za-z_][A-Za-z0-9_-]*[ \t]*:", body)
+        if first_key is None:
+            raise ValueError("Malformed top-level budget mapping")
+        base_indent = first_key.group(1)
+        break
+    if base_indent is None:
+        raise ValueError("Missing top-level budget fields")
+
+    target_key = re.compile(rf"^{re.escape(base_indent)}num_llm_calls[ \t]*:")
+    target_indices = [
+        index
+        for index, (body, _ending) in enumerate(parsed_lines)
+        if target_key.match(body)
+    ]
+    if len(target_indices) != 1:
+        raise ValueError("Expected exactly one direct budget.num_llm_calls field")
+
+    target_index = target_indices[0]
+    body, ending = parsed_lines[target_index]
+    value = re.fullmatch(
+        rf"({re.escape(base_indent)}num_llm_calls[ \t]*:[ \t]*)"
+        r"(\d+)([ \t]*(?:#[^\r\n]*)?)",
+        body,
+    )
+    if value is None:
+        raise ValueError("Malformed budget.num_llm_calls value")
+    parsed_lines[target_index] = (f"{value.group(1)}{budget}{value.group(3)}", ending)
+    updated = "".join(updated_body + updated_ending for updated_body, updated_ending in parsed_lines)
+    return text[:header.end()] + updated + text[block_end:]
+
+
+def patch_budget(source: Path, budget: int) -> None:
+    """Apply a per-run budget override to a temporary task configuration."""
+    try:
+        updated = update_budget_text(source.read_text(encoding="utf-8"), budget)
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise SystemExit(str(exc)) from exc
+    source.write_text(updated, encoding="utf-8")
+
+
+def patch_evaluator(source: Path, timeout: int, memory: str) -> None:
+    text = source.read_text(encoding="utf-8")
+    old = "_EVALUATORS[config.modules.evaluator]()"
+    new = (
+        "_EVALUATORS[config.modules.evaluator]("
+        f"timeout_seconds={timeout}, mem_limit={memory!r}, "
+        "requirements_path='requirements.txt')"
+    )
+    if old not in text:
+        raise SystemExit("Could not patch the official Docker evaluator configuration.")
+    source.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def patch_request_context(source: Path) -> None:
+    """Append only the explicitly selected context file before each model call."""
+    text = source.read_text(encoding="utf-8")
+    anchor = "      llm_sample = await llm.generate_async(prompt)"
+    if text.count(anchor) != 1 or text.count("import traceback") != 1:
+        raise SystemExit(
+            "Unsupported upstream prompt-to-model path; request context was not patched."
+        )
+    text = text.replace("import traceback", "import traceback\nfrom pathlib import Path", 1)
+    replacement = (
+        "      context_path = Path(__file__).resolve().parent / 'studio_request_context.txt'\n"
+        "      if context_path.is_file():\n"
+        "        request_context = context_path.read_text(encoding='utf-8')\n"
+        "        if request_context:\n"
+        "          prompt = prompt + '\\n\\n# Additional context\\n' + request_context\n"
+        + anchor
+    )
+    updated = text.replace(anchor, replacement, 1)
+    try:
+        compile(updated, str(source), "exec")
+    except SyntaxError as exc:
+        raise SystemExit(f"Patched upstream request-context path did not compile: {exc}") from exc
+    source.write_text(updated, encoding="utf-8")
+
+
+def validate_candidate_execution_readiness(
+    *,
+    dry_run: bool,
+    repo: str | Path | None = None,
+) -> None:
+    """Fail closed before any candidate code is run by the Studio runner."""
+    if dry_run:
+        return
+    readiness = evaluation_readiness.current_readiness(repo)
+    if readiness["executionAllowed"]:
+        return
+    blockers = [gate for gate in readiness["gates"] if not gate["passed"]]
+    details = "\n".join(f"- {gate['label']}: {gate['detail']}" for gate in blockers)
+    raise SystemExit(
+        "Candidate execution is blocked by the Studio readiness gate. "
+        "No candidate code was run and no model/API call was made.\n" + details
+    )
+
+
+# The source-text fragment below adapts Google LLC's AlphaEvolve parser under
+# Apache-2.0; the temporary-copy change is documented in THIRD_PARTY_NOTICES.md.
+def patch_result_parser(source: Path) -> None:
+    """Reject multiple in-band result delimiters in the temporary upstream copy."""
+    text = source.read_text(encoding="utf-8")
+    vulnerable = '''  def _parse_result(self, output: str) -> Any:
+    """Parses the result from container stdout."""
+    if self._RESULT_SEPARATOR not in output:
+      raise RuntimeError(f'Result separator not found in output: {output}')
+
+    result_json = output.split(self._RESULT_SEPARATOR)[-1].strip()
+    return json.loads(result_json)'''
+    hardened = '''  def _parse_result(self, output: str) -> Any:
+    """Parses exactly one in-band result; duplicate delimiters are rejected."""
+    result_parts = output.split(self._RESULT_SEPARATOR)
+    if len(result_parts) != 2:
+      raise RuntimeError(
+          f'Expected exactly one result separator; found {len(result_parts) - 1}.'
+      )
+    result_json = result_parts[1].strip()
+    return json.loads(result_json)'''
+    if text.count(vulnerable) != 1:
+        raise SystemExit(
+            "Unsupported upstream DockerEvaluator result parser; review its "
+            "score-integrity behaviour before proceeding."
+        )
+    source.write_text(text.replace(vulnerable, hardened, 1), encoding="utf-8")
+
+
+def validate_run_authorization(
+    *,
+    dry_run: bool,
+    eval_only: bool,
+    allow_paid_model_calls: bool,
+    api_key: str | None,
+) -> None:
+    """Fail closed unless a live model run has explicit per-invocation consent."""
+    if dry_run and eval_only:
+        raise SystemExit("--dry-run and --eval-only cannot be combined.")
+    if dry_run or eval_only:
+        return
+    if not allow_paid_model_calls:
+        raise SystemExit(
+            "Live model runs require --allow-paid-model-calls; this is not a "
+            "spending cap."
+        )
+    if not api_key:
+        raise SystemExit("GEMINI_API_KEY is absent from the environment.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("task", type=Path, help="Task directory containing program.py and task.yaml")
+    parser.add_argument(
+        "--repo",
+        type=Path,
+        required=True,
+        help="Path to a separate clone of the official AlphaEvolve repository (not included).",
+    )
+    parser.add_argument("--budget", type=int, default=None, help="Override task.yaml num_llm_calls (1–500)")
+    parser.add_argument("--model", default="gemini-3.5-flash-lite")
+    parser.add_argument("--eval-timeout", type=int, default=2000, help="Per-candidate Docker timeout in seconds")
+    parser.add_argument("--eval-memory", default="512m", help="Docker memory limit, for example 512m or 4g")
+    parser.add_argument("--timeout", type=int, default=14400, help="Whole-run wall-clock limit in seconds")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--eval-only", action="store_true", help="Evaluate the seed only (blocked until readiness gates pass)")
+    parser.add_argument(
+        "--request-context",
+        type=Path,
+        help="Optional additional-context text file; program, evaluator and task.yaml are never rewritten by compaction.",
+    )
+    parser.add_argument(
+        "--compact-request-context",
+        action="store_true",
+        help="Use an exact-duplicate-only preview of the additional context; original remains the default fallback.",
+    )
+    parser.add_argument(
+        "--allow-paid-model-calls",
+        action="store_true",
+        help="Explicitly authorize potential API charges for this live run; no spend cap is enforced.",
+    )
+    args = parser.parse_args()
+    validate_run_authorization(
+        dry_run=args.dry_run,
+        eval_only=args.eval_only,
+        allow_paid_model_calls=args.allow_paid_model_calls,
+        api_key=os.environ.get("GEMINI_API_KEY"),
+    )
+
+    task = args.task.expanduser().resolve()
+    program = task / "program.py"
+    config = task / "task.yaml"
+    repo = args.repo.expanduser().resolve()
+    validate_candidate_execution_readiness(dry_run=args.dry_run, repo=repo)
+    official_src = repo / "src"
+    if not program.is_file() or not config.is_file():
+        raise SystemExit(f"Task must contain program.py and task.yaml: {task}")
+    if not (official_src / "run.py").is_file():
+        raise SystemExit(f"Official AlphaEvolve src/run.py not found under {repo}")
+    if args.budget is not None and not 1 <= args.budget <= 500:
+        raise SystemExit("--budget must be between 1 and 500.")
+    if args.eval_timeout < 1 or args.timeout < 1:
+        raise SystemExit("Timeouts must be positive.")
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", args.model):
+        raise SystemExit("--model contains invalid characters.")
+    if not re.fullmatch(r"\d+(?:\.\d+)?[kmgKMG]", args.eval_memory):
+        raise SystemExit("--eval-memory must look like 512m or 4g.")
+    if args.compact_request_context and args.request_context is None:
+        raise SystemExit("--compact-request-context requires --request-context PATH.")
+
+    selected_request_context: str | None = None
+    if args.request_context is not None:
+        context_path = args.request_context.expanduser().resolve()
+        protected_paths = {program.resolve(), config.resolve()}
+        requirements_candidate = task / "requirements.txt"
+        if requirements_candidate.exists():
+            protected_paths.add(requirements_candidate.resolve())
+        if context_path in protected_paths:
+            raise SystemExit(
+                "Request context must be a separate file; program.py, task.yaml, and requirements.txt are protected."
+            )
+        if not context_path.is_file():
+            raise SystemExit(f"Request context file does not exist: {context_path}")
+        try:
+            context_text = context_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise SystemExit(f"Could not read request context: {exc}") from exc
+        if len(context_text.encode("utf-8")) > MAX_FIELD_BYTES:
+            raise SystemExit(f"Request context exceeds the {MAX_FIELD_BYTES}-byte limit.")
+        if args.compact_request_context:
+            selected_request_context, removed_context_blocks = compact_context(context_text)
+        else:
+            selected_request_context, removed_context_blocks = context_text, []
+        before_bytes = len(context_text.encode("utf-8"))
+        after_bytes = len(selected_request_context.encode("utf-8"))
+        print(
+            "Additional context only: "
+            f"{(before_bytes + 3) // 4} -> {(after_bytes + 3) // 4} estimated tokens; "
+            f"{len(removed_context_blocks)} exact duplicate block(s) removed; "
+            "task.yaml, program.py, evaluator code and original context file are unchanged.",
+            file=sys.stderr,
+        )
+        if not args.compact_request_context:
+            print("Using original request context (safe fallback).", file=sys.stderr)
+
+    if not args.dry_run and shutil.which("docker") is None:
+        raise SystemExit("Docker is required but is not available on PATH.")
+
+    validate_program(program)
+    print(f"Task files pass static validation: {task.name}.", file=sys.stderr)
+
+    with tempfile.TemporaryDirectory(prefix="alphaevolve-task-") as temp_name:
+        temp_src = Path(temp_name) / "src"
+        shutil.copytree(official_src, temp_src)
+        patch_model(temp_src / "components" / "llm_client.py", args.model)
+        patch_evaluator(temp_src / "alpha_evolve.py", args.eval_timeout, args.eval_memory)
+        patch_result_parser(temp_src / "components" / "evaluator_client.py")
+        if selected_request_context and not args.eval_only:
+            (temp_src / "studio_request_context.txt").write_text(
+                selected_request_context, encoding="utf-8"
+            )
+            patch_request_context(temp_src / "alpha_evolve.py")
+        shutil.copy2(program, temp_src / "program.py")
+        shutil.copy2(config, temp_src / "task.yaml")
+        if args.budget is not None:
+            patch_budget(temp_src / "task.yaml", args.budget)
+        task_requirements = task / "requirements.txt"
+        if task_requirements.is_file():
+            shutil.copy2(task_requirements, temp_src / "requirements.txt")
+
+        environment = os.environ.copy()
+        environment["PYTHONPATH"] = str(temp_src) + (os.pathsep + environment["PYTHONPATH"] if environment.get("PYTHONPATH") else "")
+        if args.eval_only:
+            sys.path.insert(0, str(temp_src))
+            from components.evaluator_client import DockerEvaluator
+
+            requirements = task_requirements if task_requirements.is_file() else temp_src / "requirements.txt"
+            if not requirements.is_file():
+                requirements.write_text("# No third-party dependencies.\n", encoding="utf-8")
+            evaluator = DockerEvaluator(
+                timeout_seconds=args.eval_timeout,
+                mem_limit=args.eval_memory,
+                requirements_path=str(requirements),
+            )
+            scores, artifacts = evaluator.run(program.read_text(encoding="utf-8"))
+            print(json.dumps({"scores_to_maximize": scores, "output_artifacts": artifacts}, indent=2))
+            return
+
+        command = [sys.executable, str(temp_src / "run.py"), "--problem_config", str(temp_src / "task.yaml")]
+        if args.dry_run:
+            print("Dry run passed; no Docker container or model call was started.")
+            budget_label = str(args.budget) if args.budget is not None else "task.yaml default"
+            print(f"Model: {args.model}; LLM call budget: {budget_label}; evaluator timeout: {args.eval_timeout}s; memory: {args.eval_memory}")
+            return
+
+        runs = task / "runs"
+        runs.mkdir(exist_ok=True)
+        log_path = runs / "latest_run.log"
+        print(f"Run log: {log_path}", file=sys.stderr)
+        with log_path.open("w", encoding="utf-8") as log_file:
+            try:
+                completed = subprocess.run(
+                    command,
+                    cwd=temp_src,
+                    env=environment,
+                    check=False,
+                    stdout=log_file,
+                    stderr=subprocess.STDOUT,
+                    timeout=args.timeout,
+                )
+            except KeyboardInterrupt:
+                raise SystemExit(130)
+            except subprocess.TimeoutExpired:
+                print(f"Run exceeded {args.timeout}s; inspect {log_path}", file=sys.stderr)
+                raise SystemExit(124)
+        raise SystemExit(completed.returncode)
+
+
+if __name__ == "__main__":
+    main()

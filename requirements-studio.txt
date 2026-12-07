@@ -1,0 +1,2 @@
+# Optional local CLI enhancement: safe task.yaml schema parsing and duplicate-key checks.
+PyYAML>=6.0,<7.0

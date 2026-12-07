@@ -1,0 +1,17 @@
+name: "deep_learning_mlp_example"
+
+problem_spec:
+  program_path: "program.py"
+  problem_description: "Improve the small PyTorch MLP constructor and training constants to minimise validation MSE on the fixed synthetic regression task. Preserve build_model(input_dim, output_dim), keep values finite and bounded, and do not change the protected evaluator. Prefer stable models over tiny validation gains."
+  main_metric_name: "validation_score"
+
+budget:
+  num_llm_calls: 40
+  num_coroutines: 2
+
+modules:
+  database: GreedyAndIslandsDatabase
+  prompt_sampler: TemplatePromptSampler
+  llm: GenAILLMClient
+  evaluator: DockerEvaluator
+  logger: LocalLogger
