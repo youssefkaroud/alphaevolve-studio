@@ -100,8 +100,12 @@ jobs:
               grep -E '^\[ERROR\]' "$RUNNER_TEMP/score-mvn.log" | head -60 || true
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            grep -E '^\[ERROR\]' "$RUNNER_TEMP/score-mvn.log" | head -25 | while IFS= read -r line; do
-              printf '::error::%s\n' "${line#\[ERROR\] }"
+            {
+              grep -h -E 'AssertionFailedError|ComparisonFailure|expected:|Status expected|No value at JSON path|JSON path|Caused by:|Exception:' \
+                target/surefire-reports/*.txt 2>/dev/null | head -30 || true
+              grep -E '^\[ERROR\]' "$RUNNER_TEMP/score-mvn.log" | head -25 || true
+            } | sed 's/^\[ERROR\] //' | tr -d '\r' | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//%/%25}"
             done
           fi
           exit "$rc"
