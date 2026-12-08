@@ -1,0 +1,79 @@
+:root {
+  --studio-ink: #17211c;
+  --studio-muted: #526158;
+  --studio-line: #d9e1db;
+  --studio-accent: #1f6b4a;
+  --studio-surface: #f6f8f6;
+}
+
+body {
+  margin: 0;
+  background: #ffffff;
+  color: var(--studio-ink);
+}
+
+.studio-docs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.8rem 1.25rem;
+  background: var(--studio-surface);
+  border-bottom: 1px solid var(--studio-line);
+  font: 500 0.875rem/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.studio-docs-brand,
+.studio-docs-link {
+  color: var(--studio-accent);
+  text-decoration: none;
+  font-weight: 650;
+}
+
+.studio-docs-brand:hover,
+.studio-docs-link:hover {
+  text-decoration: underline;
+}
+
+.studio-docs-badge {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--studio-muted);
+  border: 1px solid var(--studio-line);
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  background: #ffffff;
+}
+
+.studio-docs-link {
+  margin-left: auto;
+}
+
+.studio-docs-noscript {
+  margin: 1rem 1.25rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--studio-line);
+  border-radius: 8px;
+  font: 400 0.95rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.swagger-ui,
+.swagger-ui .info .title,
+.swagger-ui .opblock-tag,
+.swagger-ui .model-title {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--studio-ink);
+}
+
+.swagger-ui code,
+.swagger-ui pre,
+.swagger-ui .model,
+.swagger-ui .parameter__name,
+.swagger-ui .response-col_status {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.swagger-ui .wrapper {
+  max-width: 1180px;
+  padding: 0 1.25rem;
+}

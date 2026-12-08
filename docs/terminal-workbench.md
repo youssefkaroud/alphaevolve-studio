@@ -27,9 +27,15 @@ No package installation is required for the standard-library tests. The CLI does
 | `python3 studio.py test` | Run the regression suite | Only trusted test fixtures/templates | No |
 | `python3 studio.py report TASK [--tail N]` | Show latest-run log metadata; display content only when requested | No | No |
 | `python3 studio.py request-preview TASK [--context PATH] [--json]` | Estimate supplied request size and preview exact duplicate removal from a separate context file | No | No |
+| `python3 studio.py solve TASK [--json] [--record] [--db PATH]` | Run a declarative QUBO genetic / local p=1 statevector QAOA / hybrid solver; optionally record run + tiered scores | No; reads `task.yaml` coefficients only | No |
+| `python3 studio.py council [TASK] [--intent INTENT] [--solve] [--prompt-pack] [--record]` | Deliberate offline as five Studio mindsets or export a single-model prompt pack | No | No |
+| `python3 studio.py council-ingest TRANSCRIPT [--task TASK]` | Validate a `studio.council/v1` transcript against framed evidence and live fail-closed readiness, then archive it | No | No |
+| `python3 studio.py ledger {stats,servers,server-upsert,runs,run-record,scores,score-record,rankings,score-summary,health,councils}` | Inspect or append provenance-bound observations in `$STUDIO_LEDGER_DB` / `.studio/ledger.sqlite3` | No; local-boundary execution/provider/rescore claims are refused | No |
 | `python3 studio.py run TASK [runner options]` | Delegate to `run_secure.sh` and `run_task.py`; dry-run works, candidate execution is fail-closed | Dry-run: no; evaluation/live: currently blocked | No while blocked; later live mode needs explicit consent |
 
 `new --type` is discovered from `templates/`; current choices are `python`, `deep-learning`, `sensor-fusion`, and `scheduling`. Task creation stages files before placing them and refuses to replace an existing destination. It updates the task name and README heading to match the new folder.
+
+For ledger idempotency, trust-tier rankings, QAOA best-vs-expectation recording, and the five-mindset council protocol, see [`ai-council-and-scores.md`](ai-council-and-scores.md).
 
 ## Example workflow
 

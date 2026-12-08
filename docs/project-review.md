@@ -1,0 +1,120 @@
+# Project review: evidence, decisions, and open gaps
+
+**Review date:** 2026-12-08  
+**Scope:** standalone AlphaEvolve Studio workbench at base `9b9594d` plus the provenance ledger, five-mindset advisory council, live OpenAPI/Swagger contract, rerunnable Postman suite, and optional Spring Boot score sidecar.  
+**Boundary:** AlphaEvolve Studio is independent and is **not affiliated with, endorsed by, or maintained by Google DeepMind**. This review is an engineering self-assessment against runnable local checks — not evaluator-security certification, upstream review, or a benchmark study.
+
+## Verdict
+
+**`approve_local` for offline use** (task authoring/scaffolding, static validation, request-size preview, bounded declarative QUBO solving, advisory council deliberation/prompt packs, and trust-tiered observation recording).
+
+**`blocked` for candidate-program evolution** (`critic` veto, mirrored directly from [`evaluation_readiness.py`](../evaluation_readiness.py): `TRUSTED_TASK_SCORER_READY = False`, `DOCKER_ADVERSARIAL_INTEGRATION_PASSED = False`). Local QUBO `solve` runs only coefficients declared in `task.yaml` on classical CPU; it neither imports/executes `program.py` nor relaxes candidate-execution gates.
+
+## What exists today (single-owner inventory)
+
+| Concern | Authoritative owner | Adapters / consumers |
+| --- | --- | --- |
+| Candidate-execution readiness | [`evaluation_readiness.py`](../evaluation_readiness.py) | `studio.py run`, `run_secure.sh`, `GET /api/v1/readiness`, council framing & `safety` re-assertion |
+| Task & template contract | `task.yaml` + [`studio.py`](../studio.py) (`validate_task_directory`) + [`studio_search/config.py`](../studio_search/config.py) | CLI `catalog` / `validate` / `new`, workbench `/catalog` / `/tasks` / `/tasks/validate` |
+| Declarative search config | `task.yaml` `studio_search` block | [`studio_search/`](../studio_search/) QUBO solvers (`genetic`, `qaoa-statevector-p1`, `hybrid-genetic+qaoa`); [`run_task.py`](../run_task.py) temporary-copy tournament/elitist population patch |
+| Request compaction | [`request_optimizer.py`](../request_optimizer.py) | CLI `request-preview`, `run_secure.sh --compact-request-context`, `POST /api/v1/requests/preview` |
+| Terminal live-run wrapper | [`run_secure.sh`](../run_secure.sh) | Hidden `GEMINI_API_KEY` entry + per-run `--allow-paid-model-calls` (not a spending cap); never reachable from browser/REST |
+| Score/run/server/council domain | [`studio_ledger/domain.py`](../studio_ledger/domain.py) + [`schema.sql`](../studio_ledger/schema.sql) | [`LedgerStore`](../studio_ledger/store.py), CLI `ledger` / `solve --record` / `council --record`, [`studio_api.py`](../studio_api.py) behind Java REST; parity-checked against [`services/score-service/`](../services/score-service/) |
+| Advisory deliberation | [`studio_council/`](../studio_council/) | CLI `council` / `council-ingest`, REST `/council/deliberations`, `/council/prompt-pack`, `/council/transcripts`, `/council/sessions` |
+| HTTP contract & docs | [`local_studio/web/openapi.yaml`](../local_studio/web/openapi.yaml) | Vendored Swagger UI at `/docs`; live response-schema checks in [`tests/test_openapi_contract.py`](../tests/test_openapi_contract.py); [`postman/`](../postman/) Newman workflow |
+| Research demos | [`prototypes/genetic_quantum/`](../prototypes/genetic_quantum/) | Separate XOR neuroevolution and Max-Cut `p=1` statevector demos; not wired into task execution |
+
+## Verified evidence vs. unverified claims
+
+All results below are from commands actually executed on 2026-12-08 in the authoring workspace (Python 3.11 `.venv` with `requirements-studio.txt`; `/tmp/jdk-full` providing `javac`/`java`), except the Maven row, which is wired into CI because Maven Central was unreachable from this sandbox.
+
+| Check | Observed result | What it proves | What it does **not** prove |
+| --- | --- | --- | --- |
+| `python -m unittest discover -s tests` | **128/128 OK, 0 skips** (~13.3 s) | Stdlib domain/store, CLI, council, Java REST + client, live OAS subset validation, parser patch model, sidecar parity + real `JavacTask.parse()` syntax check all pass | Docker container isolation; Spring dependency resolution (covered by CI job below) |
+| `test_openapi_contract` + `test_local_studio_api` | **18/18 OK** against a live compiled `LocalStudioServer` on an ephemeral loopback port and temp `STUDIO_LEDGER_DB` | Served JSON responses conform to declared OAS 3.0 schemas (including `allOf` claim extension and `SolutionMethod` labels); credential/Host/Origin/423 boundaries hold | Full JSON Schema / OAS conformance suite beyond the tested subset; production hardening |
+| Redocly `@redocly/cli@2.87.0 lint --extends minimal --skip-rule operation-2xx-response local_studio/web/openapi.yaml` | **Valid, 0 warnings, 0 errors** | Static OAS structure, refs (no illegal `$ref` siblings), and enum/nullable shapes are consistent | Live runtime behavior (covered by contract + Newman runs) |
+| Newman `6.2.1` against `./run_local_studio.sh` on `127.0.0.1:8765`, temp DB, run **twice on the same DB** | **20/20 requests, 68/68 assertions, 0 failures** on both runs (~64–71 ms avg) | End-to-end workflow works and is rerunnable: server upsert, 422 gate refusal, idempotent replay + 409 conflict, real QAOA solve + 3 score rows, tier-isolated rankings, quarantined untrusted claim, `candidate_execution` veto, 422 transcript gate escalation, prompt pack, `/docs` CSP/assets | Load percentiles; multi-user concurrency beyond tested WAL/idempotency cases |
+| `studio.py validate` | **7/7** tasks/templates pass | Static AST + schema/config checks pass | Executing candidate programs |
+| `studio.py solve tasks/interval_scheduling_qaoa --json` | `01010101` (`B,D,F,H`), best objective `23.0` = exact `23.0` (gap `0.0`); analytic expectation `13.96989682411619`; sampled mean `14.396484375` (1,024 shots; 576 grid evaluations) | Deterministic local `p=1` classical CPU simulator wiring and exact-reference comparison work on an 8-variable fixture | Expected QAOA quality equal to best-of-shots; multi-seed distributions; speedup; QPU behavior; quantum advantage |
+| `test_score_service_parity` | **8/8 OK** | Sidecar enums, `TrustTier` flags/descriptions, regexes, limits, DTO field sets, `V1` DDL vs SQLite DDL (CHECK/FK/indexes/view), JPA `@Column(length)` ↔ `VARCHAR(n)`, secret-free fail-closed config, and Java syntax all match | Actual Hibernate/Flyway/springdoc bytecode linkage (requires Maven jars) |
+| `mvn -B -f services/score-service/pom.xml verify` (CI job `score-service`, Temurin 17) | Added to [`.github/workflows/offline-checks.yml`](../.github/workflows/offline-checks.yml); **not executed in this sandbox** (Maven Central blocked, no `~/.m2` cache) | In CI: compiles sidecar, runs Flyway `V1` on H2 PostgreSQL mode + Hibernate `ddl-auto: validate`, and executes `ScoreServiceApiTest`, `TrustedBoundaryGateTest`, `ApprovedTrustedBoundaryTest`, `PayloadGuardTest`, `RequestBoundaryFilterTest` | Live PostgreSQL/Supabase failover/performance; Spring tests are a **pending CI check** until that job runs green |
+
+## Principles applied → concrete decision changed
+
+Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT, © 2026 Lauren Tan) plus three Studio invariants; full definitions live in [`studio_council/principles.py`](../studio_council/principles.py). Each citation below names resolvable evidence and the decision it changed.
+
+| Principle | Evidence | Decision changed |
+| --- | --- | --- |
+| `model-the-domain` | `studio_ledger/domain.py`, `schema.sql`, `TrustTier.java`, `V1__studio_score_ledger.sql` | Encode trust tiers, run states, and council enums once as explicit domain rules + DB CHECKs rather than scattered booleans; make Java enum wire names identical and parity-tested |
+| `laziness-protocol` | `studio_api.py`, `LocalStudioServer.java`, `run_local_studio.sh` | Bridge Java REST to the existing Python normalizers/store over one stdin→stdout helper per request instead of re-implementing validation in Java 11 |
+| `subtract-before-you-add` | `run_local_studio.sh`, `local_studio/web/swagger/vendor/PROVENANCE.json`, `services/score-service/` | Keep default startup JDK + stdlib Python with SQLite WAL; vendor only the 3 runtime Swagger files needed by `BaseLayout` (no CDN, OAuth preset, or npm install); keep Spring Boot optional |
+| `boundary-discipline` | `LocalStudioServer.java`, `studio_api.py`, `RequestBoundaryFilter.java`, `CredentialBodyGuardAdvice.java`, `QueryGuard.java` | Reject credential headers first, cap body/query/parser sizes, disable Jackson scalar coercions (`"workVerified":"true"`, `"durationMs":12.5`), resolve task paths under `tasks/`, and keep pure domain checks inside |
+| `fix-root-causes` | `docs/score-integrity-root-cause.md`, `evaluation_readiness.py`, `TRUST_TIER_RULES` | Treat candidate-claimed scores as `untrusted_candidate_claim` (non-rankable) and keep `trusted_rescore` + execution refused until independent controller-side rescoring and adversarial isolation actually pass; delimiter patch stays defense-in-depth |
+| `fail-closed-execution` | `evaluation_readiness.py`, `ScoreBoundaryProperties.java`, `studio_council/engine.py:validate_transcript` | Missing evidence never counts as a pass: even `SCORE_BOUNDARY=trusted` requires both readiness flags; transcript ingest overwrites `safety` from live readiness and forces closed-gate `candidate_execution` to `blocked` |
+| `trusted-score-provenance` | `studio_ledger/store.py:rank_scores`, `V1` view `model_score_rankings`, `LedgerService.rankScores` | Partition rankings by `(task, metric, trust_tier)` and quarantine `advisory_council` / `untrusted_candidate_claim`; require `candidateSha256` for candidates and `scorerSha256` for `trusted_rescore` |
+| `explain-the-number` | `studio.py:_compute_solve_bundle`, `store.py:_health_for`, `ServiceRunRepository.RunAggregate` | Store QAOA best objective (`23.0`) separately from analytic expectation (`≈13.97`); attach `sampleCount`/`runCount`, spread, limiter, and `workVerified`; label health latency as observed min/mean/max, not percentiles |
+| `classical-simulation-honesty` | `studio_search/qubo.py`, `V1` `CHECK (quantum_hardware_used = FALSE)` | Persist `backend` as local classical CPU and reject `quantumHardwareUsed=true` at both service and DB layers; keep `p=1`, ≤12-variable limits explicit |
+| `make-operations-idempotent` | `store.py:_check_replay`, `IdempotentWriter.java`, Newman replay + 409 steps | Normalize then digest content; identical retry returns original ID (`idempotentReplay: true`), conflicting reuse returns `409`, and concurrent first inserts settle against `UNIQUE(idempotency_key)` |
+| `separate-before-serializing-shared-state` | `StudioServerHarness`, `.github/workflows/offline-checks.yml`, `store.py` WAL + `0600`/`0700` | Isolate test/smoke databases via `STUDIO_LEDGER_DB` (leaving `.studio/` untouched) and serialize writes in short WAL transactions with FK checks rather than shared mutable process state |
+| `prove-it-works` | `tests/test_openapi_contract.py` live server tests, Newman ×2, `test_studio_council.py`, `test_studio_ledger.py` | Fixed three issues only live execution exposed: `additionalProperties: false` on `CouncilClaim` breaking `allOf` seated claims, order-dependent zero-count test assumptions, and `SolutionMethod` (`qaoa-statevector-p1`) being distinct from config `SolverMethod` (`qaoa`) |
+| `test-behavior-not-implementation` | `test_local_studio_api.py`, `test_openapi_contract.py`, `ScoreServiceApiTest.java` | Assert HTTP status/`{error, code}`, persisted counts, replay/conflict outcomes, and quarantine behavior across refactors rather than private helper internals |
+| `encode-lessons-in-structure` | `test_score_service_parity.py`, `test_openapi_contract.py`, Bean Validation `@AssertTrue` + SQL `CHECK`s | Turn enum drift, regex drift, DTO field drift, `VARCHAR(n)` vs `@Column(length)` mismatch, `$ref` siblings, and vendored-asset edits into automated failures |
+| `build-the-lever` | `postman/AlphaEvolve-Studio-Local.postman_collection.json`, `/docs`, `run_score_service.sh`, CI `score-service` job | Give reviewers one-command rerunnable levers: Newman collection (fixed replay keys), offline interactive Swagger UI, sidecar launcher with strict profile/env checks, and non-skippable Surefire config |
+
+## Necessary, not necessary, optional, and gaps
+
+### Necessary now (done in this change)
+
+- Provenance-bound, tier-isolated recording for servers, runs, scores, health rollups, and advisory council sessions across CLI and local REST, with idempotent retry/conflict semantics.
+- Deterministic offline five-mindset review plus a single-model prompt pack and guarded transcript ingest that cannot escalate gates.
+- Served OAS 3.0.3 contract + offline `/docs` UI, live response-schema tests, and a rerunnable 20-request Postman/Newman workflow.
+- Parity-checked Spring Boot sidecar with Flyway `V1`, Hibernate `validate`, fail-closed boundary flags, bounded parsing/streaming, and safe `{error, code}` handling.
+
+### Not necessary (explicitly rejected scope)
+
+- Making Spring Boot, PostgreSQL, Docker, Maven, npm install, or a CDN mandatory for local Studio startup.
+- Adding a browser/REST candidate-evolution launcher, API-key input, or provider proxy.
+- Adding AST-level source crossover/mutation, `p>1` circuit search, or QPU adapters without measured evidence that current selection or `p=1` bounds are the limiter.
+- Treating council consensus as a benchmark score, or tuning genetic population/tournament/elite settings without paired-seed spread data.
+
+### Optional next (only with new evidence)
+
+- Live PostgreSQL/Supabase smoke against a disposable project (`postgres` profile, direct/session Flyway URL + transaction pooler `prepareThreshold=0`), once credentials and a test project exist outside source control.
+- Workbench registration of `spring_score_service` health metadata when a user runs both processes locally.
+- Multi-seed (`>=5` paired seeds) genetic selection comparisons on tasks demonstrating stagnation, keeping evaluation budgets equal.
+
+### Open gaps / risks (not passes)
+
+1. **Trusted task scorer — open.** Generic upstream `evaluate() -> scores` over shared container stdout remains forgeable by adversarial candidate code; fixing it requires task-level data-return contracts and controller-side rescoring, plus the acceptance attacks in [`score-integrity-root-cause.md`](score-integrity-root-cause.md).
+2. **Adversarial isolation integration — open.** No Docker-backed adversarial test has run in this workspace; `DOCKER_ADVERSARIAL_INTEGRATION_PASSED` stays `False`.
+3. **Sidecar CI verification — pending first CI run.** Maven Central was blocked in the authoring sandbox, so `mvn verify` (real Spring/Jackson/Hibernate/Flyway/springdoc classpath) must pass in GitHub Actions before treating the sidecar as compiled-verified; local checks covered parity, DDL execution in SQLite, and javac parsing only.
+4. **QAOA / genetic generalization — unmeasured.** The 8-variable scheduling fixture checks correctness against exact enumeration on one deterministic run; it establishes no scaling, speedup, multi-seed robustness, or quantum advantage.
+5. **Request-compaction aspirations — unbenchmarked.** Bytes/4 remains a rough size estimate; 90% token reduction / 60% fewer steps / 2× speed remain unproven aspirations, and original context stays the default.
+6. **Local REST security scope — loopback/trusted-preview only.** Both HTTP services are unauthenticated and reject credential headers; they are not hardened for public internet exposure.
+
+## Rerunnable reviewer checklist
+
+```bash
+python3 -m pip install -r requirements-studio.txt
+python3 studio.py validate
+python3 evaluation_readiness.py --json
+python3 -m unittest discover -s tests -v
+
+# Isolated end-to-end solve + council + ledger:
+export STUDIO_LEDGER_DB="$(mktemp -d)/ledger.sqlite3"
+python3 studio.py solve tasks/interval_scheduling_qaoa --record --json
+python3 studio.py council tasks/interval_scheduling_qaoa --intent local_solve --solve --record
+python3 studio.py council tasks/interval_scheduling_qaoa --intent candidate_execution --json
+python3 studio.py ledger rankings --task interval_scheduling_qaoa
+python3 studio.py ledger health
+
+# Live REST + docs + Newman + Redocly (see postman/README.md):
+./run_local_studio.sh
+npx --yes newman@6.2.1 run postman/AlphaEvolve-Studio-Local.postman_collection.json \
+  --env-var 'baseUrl=http://127.0.0.1:8765' --reporters cli
+npx --yes @redocly/cli@2.87.0 lint --extends minimal \
+  --skip-rule operation-2xx-response local_studio/web/openapi.yaml
+
+# Optional Spring sidecar (JDK 17+ & Maven 3.9+):
+mvn -B -f services/score-service/pom.xml verify
+```
