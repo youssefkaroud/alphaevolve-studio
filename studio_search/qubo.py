@@ -179,22 +179,58 @@ class QUBOSolution:
 
 
 def exact_solve(problem: QUBOProblem, *, max_variables: int = MAX_EXACT_VARIABLES) -> tuple[float, tuple[str, ...], int]:
-    """Exhaustively solve a bounded instance for verification and baselines."""
+    """Exhaustively solve a bounded instance for verification and baselines.
+
+    Enumerates in Gray-code order so consecutive assignments differ by a single
+    bit, and maintains a running objective. Flipping bit ``k`` changes the
+    objective by ``(1 - 2*b_k) * field[k]``, where ``field[k]`` holds the linear
+    coefficient plus the contribution of every currently set neighbour. After
+    the flip only the neighbours' fields need updating, so each step costs
+    ``O(degree)`` instead of the ``O(terms)`` full re-evaluation it replaces.
+
+    Bit ``k`` here counts from the least-significant end, while ``format`` emits
+    the assignment most-significant first, so variable ``i`` lives at bit
+    ``n - 1 - i``. Ties keep the same ``1e-12`` absolute tolerance and the same
+    enumeration order as the exhaustive scan, so the reported optimal set is
+    identical.
+    """
     if isinstance(max_variables, bool) or not isinstance(max_variables, int) or max_variables < 1:
         raise ValueError("max_variables must be a positive integer")
-    if len(problem.variables) > max_variables:
+    n = len(problem.variables)
+    if n > max_variables:
         raise ValueError(f"exact QUBO solver supports at most {max_variables} variables")
+
+    neighbours: list[list[tuple[int, float]]] = [[] for _ in range(n)]
+    for left, right, weight in problem.quadratic:
+        neighbours[left].append((right, weight))
+        neighbours[right].append((left, weight))
+
+    field = [problem.linear[n - 1 - k] for k in range(n)]
+    bits = [0] * n
+    objective = 0.0
     best_score = -math.inf
     best: list[str] = []
-    assignment_count = 1 << len(problem.variables)
+    previous = 0
+    assignment_count = 1 << n
+
     for index in range(assignment_count):
-        bits = format(index, f"0{len(problem.variables)}b")
-        score = problem.score(bits)
-        if score > best_score + 1e-12:
-            best_score, best = score, [bits]
-        elif math.isclose(score, best_score, rel_tol=0.0, abs_tol=1e-12):
-            best.append(bits)
-    return best_score, tuple(best), assignment_count
+        gray = index ^ (index >> 1)
+        if index:
+            flipped = (gray ^ previous).bit_length() - 1
+            objective += (1 - 2 * bits[flipped]) * field[flipped]
+            bits[flipped] ^= 1
+            sign = 1.0 if bits[flipped] else -1.0
+            variable = n - 1 - flipped
+            for other, weight in neighbours[variable]:
+                field[n - 1 - other] += sign * weight
+        previous = gray
+        if objective > best_score + 1e-12:
+            best_score, best = objective, [gray]
+        elif abs(objective - best_score) <= 1e-12:
+            best.append(gray)
+
+    return best_score, tuple(format(assignment, f"0{n}b") for assignment in best), assignment_count
+
 
 
 def solve_genetic(
