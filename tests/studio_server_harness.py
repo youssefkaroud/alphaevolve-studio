@@ -131,15 +131,75 @@ class StudioServerHarness:
         if process is not None:
             process.terminate()
             try:
-                process.wait(timeout=5)
+                process.communicate(timeout=5)  # reaps the process and closes its pipes
             except subprocess.TimeoutExpired:
                 process.kill()
-                process.wait(timeout=5)
+                process.communicate(timeout=5)
         for name in ("build_dir", "client_build_dir", "process_dir", "ledger_dir"):
             value = getattr(cls, name, None)
             if value is not None:
                 value.cleanup()
         super().tearDownClass()
+
+    @classmethod
+    def launch_server(cls, extra_env: dict | None = None, keep_pipes: bool = False) -> tuple[subprocess.Popen, str]:
+        """Start a throwaway server with extra environment, returning (process, stderr).
+
+        Used to prove that a malformed security configuration fails closed instead of
+        starting with a widened policy. The caller owns the process.
+        """
+        environment = os.environ.copy()
+        environment["STUDIO_LEDGER_DB"] = str(Path(cls.ledger_dir.name) / "launch-ledger.sqlite3")
+        environment.pop("STUDIO_ALLOWED_HOSTS", None)
+        environment.pop("STUDIO_FRAME_ANCESTORS", None)
+        for key, value in (extra_env or {}).items():
+            environment[key] = value
+        process = subprocess.Popen(
+            [
+                shutil.which("java"),
+                "--add-modules",
+                "jdk.httpserver",
+                "-cp",
+                cls.build_dir.name,
+                SERVER_CLASS,
+                "--root",
+                str(ROOT),
+                "--webroot",
+                str(ROOT / "local_studio/web"),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "0",
+                "--python",
+                sys.executable,
+            ],
+            cwd=ROOT,
+            env=environment,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        # A rejected configuration exits before printing; an accepted one keeps serving and
+        # prints its LISTENING line. Read exactly one line so the caller can tell them apart.
+        selector = selectors.DefaultSelector()
+        selector.register(process.stdout, selectors.EVENT_READ)
+        events = selector.select(timeout=10)
+        selector.close()
+        if not events:
+            process.kill()
+            process.wait(timeout=5)
+            return process, (process.stderr.read() or "")
+        line = process.stdout.readline().strip()
+        if not line.startswith("LISTENING "):
+            process.kill()
+            process.wait(timeout=5)
+            return process, (process.stderr.read() or "")
+        if not keep_pipes:
+            # Detach the pipes: the caller owns the process and is expected to kill it.
+            for stream in (process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()
+        return process, ""
 
     def request(self, method: str, path: str, payload=None, headers: dict | None = None, raw_body: bytes | None = None):
         request_headers = dict(headers or {})
