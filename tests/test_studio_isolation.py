@@ -12,6 +12,8 @@ import os
 import shutil
 import tempfile
 import unittest
+
+import pytest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +69,8 @@ class PolicyValidationTests(unittest.TestCase):
         self.assertIn("memory_bytes", payload)
 
 
+@pytest.mark.slow
+@pytest.mark.isolation
 class BackendDiscoveryTests(unittest.TestCase):
     def test_unknown_backend_is_reported_not_guessed(self) -> None:
         report = probe("no-such-backend")
@@ -90,6 +94,8 @@ class BackendDiscoveryTests(unittest.TestCase):
 
 
 @unittest.skipUnless(NAMESPACES_OK, f"namespaces unavailable: {NAMESPACES_REASON}")
+@pytest.mark.slow
+@pytest.mark.isolation
 class NamespaceBoundaryTests(unittest.TestCase):
     """Each test is a real escape attempt run in a real sandbox."""
 
