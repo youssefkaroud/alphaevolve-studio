@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.charset.StandardCharsets;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
+import java.util.Arrays;
 import org.alphaevolve.studio.scores.config.ScoreBoundaryProperties;
 import org.alphaevolve.studio.scores.web.RequestBoundaryFilter;
 import org.junit.jupiter.api.Test;
@@ -21,10 +23,15 @@ class RequestBoundaryFilterTest {
     properties.setMaxBodyBytes(1024);
     RequestBoundaryFilter filter = new RequestBoundaryFilter(properties, new ObjectMapper());
 
-    MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/runs");
-    byte[] body = "{\"detail\":\"" + "x".repeat(2048) + "\"}".getBytes(StandardCharsets.UTF_8);
-    request.setContent(body);
-    request.setContentLength(-1); // Force the counting ServletInputStream path rather than the Content-Length precheck.
+    byte[] body = new byte[4096];
+    Arrays.fill(body, (byte) 'x');
+    MockHttpServletRequest backing = new MockHttpServletRequest("POST", "/api/v1/runs");
+    backing.setContent(body);
+    // Unknown Content-Length forces the counting ServletInputStream path rather than the precheck.
+    HttpServletRequest request = new HttpServletRequestWrapper(backing) {
+      @Override public int getContentLength() { return -1; }
+      @Override public long getContentLengthLong() { return -1; }
+    };
     MockHttpServletResponse response = new MockHttpServletResponse();
     boolean[] drained = {false};
 
