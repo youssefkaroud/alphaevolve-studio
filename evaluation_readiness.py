@@ -72,6 +72,41 @@ def _evidence_cases(evidence: dict[str, Any] | None) -> dict[str, dict]:
     }
 
 
+def trusted_scoring_coverage(root: Path | None = None) -> dict[str, Any]:
+    """Which tasks have a controller-side scorer, and whether that is all of them.
+
+    A gate that is true for one migrated task but silently falls back to the
+    in-container evaluator for another would be misleading, so coverage is
+    reported and required in full before ``trusted-scoring`` may pass.
+    """
+    tasks_dir = (root or Path(__file__).resolve().parent) / "tasks"
+    migrated: list[str] = []
+    legacy: list[str] = []
+    if tasks_dir.is_dir():
+        for entry in sorted(tasks_dir.iterdir()):
+            if not entry.is_dir() or not (entry / "task.yaml").is_file():
+                continue
+            if (entry / "scorer.py").is_file() and (entry / "candidate_runner.py").is_file():
+                migrated.append(entry.name)
+            else:
+                legacy.append(entry.name)
+    total = len(migrated) + len(legacy)
+    complete = total > 0 and not legacy
+    if legacy:
+        summary = (
+            f"{len(migrated)}/{total} tasks have a controller scorer; "
+            f"still on the in-container evaluator: {', '.join(legacy)}"
+        )
+    else:
+        summary = f"{len(migrated)}/{total} tasks have a controller scorer"
+    return {
+        "migrated": migrated,
+        "legacy": legacy,
+        "complete": complete,
+        "summary": summary,
+    }
+
+
 def _trusted_scoring_evidence(
     evidence: dict[str, Any] | None, note: str
 ) -> tuple[bool, str]:
@@ -103,8 +138,8 @@ def _trusted_scoring_evidence(
         )
     if not TRUSTED_TASK_SCORER_READY:
         return False, (
-            "Evidence passes, but the gate declaration is still False "
-            "(studio_trusted is not yet wired into the runner path)."
+            "Evidence passes and every task has a controller scorer, but the gate "
+            "declaration is still False: enforce is not yet the runner default."
         )
     return True, "Task output is independently rescored outside candidate execution."
 
@@ -154,7 +189,17 @@ def current_readiness(repo: str | Path | None = None) -> dict[str, Any]:
 
     evidence, evidence_note = _load_evidence()
     scoring_ready, scoring_detail = _trusted_scoring_evidence(evidence, evidence_note)
+    coverage = trusted_scoring_coverage()
     isolation_ready, isolation_detail = _isolation_evidence(evidence, evidence_note)
+
+    if not coverage["complete"]:
+        # Coverage trumps: a partial guarantee must not read as a pass.
+        scoring_ready = False
+        if coverage["migrated"]:
+            scoring_detail = (
+                "Not every task can be independently rescored. " + coverage["summary"]
+            )
+    scoring_detail = f"{scoring_detail} Migration coverage: {coverage['summary']}"
 
     gates = [
         {
