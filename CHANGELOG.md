@@ -2,6 +2,15 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Gate 1 approved: trusted-scoring open, enforce by default — 2026-12-08
+
+- Flipped `TRUSTED_TASK_SCORER_READY = True`. Justified by, and gated behind, the evidence chain: 3/3 tasks migrated with host-side scorers, exact parity with each in-container evaluator to 1e-9, the 14-case adversarial matrix passing, and **`--trusted-scoring enforce` becoming the runner default**. `current_readiness()` still requires evidence *and* full coverage, so the constant alone does not open anything.
+- `run_task.py --trusted-scoring` now defaults to `enforce`: a non-dry run refuses to continue before any Docker container or model call when the controller cannot confirm the candidate's score. Dry runs are exempt (no candidate executes, so there is nothing to refuse) and still log the controller score.
+- Fixed a latent contract bug the flip exposed: the OpenAPI `GateStatus` enum omitted `ready`, the status a gate emits when it passes. It had never been emitted before, so the schema had never been exercised.
+- Fixed misleading refusal text: a candidate raising `SystemExit` during load reported "does not define choose_jobs()". All three task runners now report "candidate program exited during load (code N)".
+- Updated the tests that encoded the old expectation. `trusted-scoring` is asserted `passed`/`ready`; the refusal messages are asserted to name *isolation* and to no longer name the scoring gate. `load_module_copy` now forces either constant value rather than depending on the committed one.
+- Verification: **308 tests pass under pytest** (294 under `unittest discover`), `studio.py validate` 7/7. `executionAllowed` remains **false** because `isolation-integration`, `docker-runtime`, and `official-runner` are unmet — exactly the fail-closed behaviour the gate is supposed to have.
+
 ## All tasks migrated to the data contract, with pytest-native tests — 2026-12-08
 
 - Migrated the remaining tasks to controller-side scoring. `sonar_fusion` and `studio_budget_patch` now each ship a `scorer.py` (host-side, never in the container) and a `candidate_runner.py` (data extraction only, no scoring logic). **3/3 tasks** are covered.

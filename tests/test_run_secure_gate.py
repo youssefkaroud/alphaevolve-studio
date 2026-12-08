@@ -33,7 +33,10 @@ class SecureLauncherGateTests(unittest.TestCase):
         combined = completed.stdout + completed.stderr
         self.assertEqual(completed.returncode, 3, combined)
         self.assertIn("Candidate execution is blocked", combined)
-        self.assertIn("trusted scorer", combined.lower())
+        # The refusal must name what still blocks execution (isolation), not the
+        # scoring gate that now passes.
+        self.assertIn("isolation", combined.lower())
+        self.assertNotIn("trusted scorer", combined.lower())
         self.assertNotIn("Gemini API key (input hidden)", combined)
         self.assertNotIn("docker info", combined)
 
