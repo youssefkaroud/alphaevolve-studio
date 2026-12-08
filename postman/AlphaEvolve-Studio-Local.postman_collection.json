@@ -86,7 +86,7 @@
       ]
     },
     {
-      "name": "GET Readiness — trusted scoring and isolation are blocked",
+      "name": "GET Readiness — trusted scoring ready, isolation still blocked",
       "request": {
         "method": "GET",
         "header": [
@@ -110,9 +110,10 @@
               "  pm.expect(body.providerCallsMade).to.eql(false);",
               "  pm.expect(body.dockerDaemonProbed).to.eql(false);",
               "});",
-              "pm.test('trusted scoring and adversarial isolation are not passed', function () {",
+              "pm.test('trusted scoring is ready but isolation is still blocked', function () {",
               "  const gates = Object.fromEntries(body.gates.map(function (gate) { return [gate.id, gate]; }));",
-              "  pm.expect(gates['trusted-scoring'].passed).to.eql(false);",
+              "  pm.expect(gates['trusted-scoring'].passed).to.eql(true);",
+              "  pm.expect(gates['trusted-scoring'].status).to.eql('ready');",
               "  pm.expect(gates['isolation-integration'].passed).to.eql(false);",
               "});"
             ]

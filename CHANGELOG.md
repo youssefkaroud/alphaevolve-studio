@@ -2,6 +2,13 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Fix: Postman contract was stale after the gate flip — 2026-12-08
+
+- The `f9f4cc1` gate flip broke CI at the "Smoke-test the loopback REST API" step. The Postman collection still asserted `gates['trusted-scoring'].passed === false`; the server now serves `true`. The Python suite had been updated for the flip; the Newman contract had not. Twenty-one requests and 72 assertions failed on that single stale line.
+- Updated the readiness request to assert `trusted-scoring` passed/`ready` while still asserting `isolation-integration` remains blocked and `executionAllowed` remains false — the fail-closed property is unchanged.
+- Added `tests/test_postman_contract_freshness.py` (**5 tests**), which reads the collection and compares every `gates[...].passed` / `gates[...].status` assertion against what `current_readiness()` actually serves. Drift now fails in the ordinary test run instead of minutes later in CI. Verified by reintroducing the stale assertion: the guard fails with *"Collection asserts trusted-scoring.passed=false, but the server serves True."*
+- Verification: **313 pytest / 299 unittest, 0 failures**; the smoke suite run locally exactly as CI runs it, **21 requests, 72 assertions, 0 failures**; Redocly lint clean.
+
 ## Gate 1 approved: trusted-scoring open, enforce by default — 2026-12-08
 
 - Flipped `TRUSTED_TASK_SCORER_READY = True`. Justified by, and gated behind, the evidence chain: 3/3 tasks migrated with host-side scorers, exact parity with each in-container evaluator to 1e-9, the 14-case adversarial matrix passing, and **`--trusted-scoring enforce` becoming the runner default**. `current_readiness()` still requires evidence *and* full coverage, so the constant alone does not open anything.
