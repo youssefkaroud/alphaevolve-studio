@@ -43,10 +43,14 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
   public ResponseEntity<Map<String, Object>> beanValidation(MethodArgumentNotValidException exception) {
-    // Class-level @AssertTrue failures are domain invariants (422); malformed/missing fields are 400.
-    for (ObjectError error : exception.getBindingResult().getGlobalErrors()) {
-      return ResponseEntity.unprocessableEntity()
-          .body(ApiErrorWriter.body("domain_invariant_violation", safeMessage(error)));
+    // Cross-field @AssertTrue methods are domain invariants (422); malformed/missing fields are 400.
+    // On records Hibernate Validator reports getter @AssertTrue as FieldError(code="AssertTrue"),
+    // so check both global errors and constraint code rather than only getGlobalErrors().
+    for (ObjectError error : exception.getBindingResult().getAllErrors()) {
+      if (!(error instanceof FieldError) || "AssertTrue".equals(error.getCode())) {
+        return ResponseEntity.unprocessableEntity()
+            .body(ApiErrorWriter.body("domain_invariant_violation", safeMessage(error)));
+      }
     }
     FieldError field = exception.getBindingResult().getFieldError();
     String message = field == null ? "Request validation failed." : field.getField() + ": " + safeMessage(field);

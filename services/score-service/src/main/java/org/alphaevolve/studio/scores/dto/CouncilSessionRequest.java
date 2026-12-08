@@ -10,7 +10,6 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import org.alphaevolve.studio.scores.domain.CouncilMode;
@@ -29,16 +28,9 @@ public record CouncilSessionRequest(
     @NotBlank @Pattern(regexp = PayloadGuard.SHA256_REGEX) String taskSha256,
     @NotNull Boolean readinessExecutionAllowed,
     @NotNull @DecimalMin("0.0") @DecimalMax("1.0") Double consensusScore,
-    @NotNull @Size(max = 5) List<SeatId> vetoedBy,
+    @NotNull @Size(max = 5) List<@NotNull SeatId> vetoedBy,
     @NotBlank @Size(max = 2000) String summary,
     @NotEmpty Map<String, Object> transcript) {
-
-  @JsonIgnore
-  @AssertTrue(message = "vetoedBy must not contain null or duplicate seat ids")
-  public boolean isVetoSetValid() {
-    return vetoedBy == null
-        || (!vetoedBy.contains(null) && new HashSet<>(vetoedBy).size() == vetoedBy.size());
-  }
 
   @JsonIgnore
   @AssertTrue(message = "verdict approve_local is inconsistent with an active seat veto")

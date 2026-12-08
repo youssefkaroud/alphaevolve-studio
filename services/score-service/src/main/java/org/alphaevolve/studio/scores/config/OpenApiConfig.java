@@ -10,6 +10,7 @@ import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import java.util.LinkedHashSet;
+import java.util.List;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,23 +19,7 @@ import org.springframework.context.annotation.Configuration;
 public class OpenApiConfig {
   @Bean
   OpenAPI studioScoreOpenApi() {
-    Schema<?> errorSchema = new ObjectSchema()
-        .addProperty("error", new StringSchema().description("Safe human-readable explanation; never echoes secrets"))
-        .addProperty("code", new StringSchema()
-            .description("Stable machine code, e.g. invalid_request, credential_rejected, idempotency_conflict, "
-                + "domain_invariant_violation, unknown_reference, not_found, payload_too_large"))
-        .addRequiredItem("error").addRequiredItem("code");
-    Components components = new Components()
-        .addSchemas("ApiError", errorSchema)
-        .addResponses("BadRequest", errorResponse("Malformed input, unknown query parameter, or bad enum."))
-        .addResponses("CredentialRejected", errorResponse("Credential header, secret field, or token-like text rejected."))
-        .addResponses("NotFound", errorResponse("Requested resource was not found."))
-        .addResponses("IdempotencyConflict", errorResponse("idempotencyKey reused with different content."))
-        .addResponses("PayloadTooLarge", errorResponse("Body, JSON parser limit, or transcript size limit exceeded."))
-        .addResponses("DomainInvariant", errorResponse("Domain invariant, fail-closed boundary, or unknown FK reference."))
-        .addResponses("InternalError", errorResponse("Unexpected server or persistence failure (no stack trace returned)."));
     return new OpenAPI()
-        .components(components)
         .info(new Info()
             .title("AlphaEvolve Studio Score Service")
             .version("1.0.0-dev")
@@ -62,10 +47,38 @@ public class OpenApiConfig {
   @Bean
   OpenApiCustomizer standardErrorResponses() {
     return openApi -> {
+      // Register on springdoc's final OpenAPI instance after controller schema calculation.
+      Components components = openApi.getComponents();
+      if (components == null) {
+        components = new Components();
+        openApi.setComponents(components);
+      }
+      components.addSchemas("ApiError", new ObjectSchema()
+          .addProperty("error", new StringSchema()
+              .description("Safe human-readable explanation; never echoes secrets"))
+          .addProperty("code", new StringSchema()
+              .description("Stable machine code, e.g. invalid_request, credential_rejected, idempotency_conflict, "
+                  + "domain_invariant_violation, unknown_reference, not_found, payload_too_large"))
+          .addRequiredItem("error").addRequiredItem("code"));
+      components.addResponses("BadRequest",
+          errorResponse("Malformed input, unknown query parameter, or bad enum."));
+      components.addResponses("CredentialRejected",
+          errorResponse("Credential header, secret field, or token-like text rejected."));
+      components.addResponses("NotFound",
+          errorResponse("Requested resource was not found."));
+      components.addResponses("IdempotencyConflict",
+          errorResponse("idempotencyKey reused with different content."));
+      components.addResponses("PayloadTooLarge",
+          errorResponse("Body, JSON parser limit, or transcript size limit exceeded."));
+      components.addResponses("DomainInvariant",
+          errorResponse("Domain invariant, fail-closed boundary, or unknown FK reference."));
+      components.addResponses("InternalError",
+          errorResponse("Unexpected server or persistence failure (no stack trace returned)."));
+
       if (openApi.getPaths() == null) return;
       openApi.getPaths().values().forEach(pathItem -> pathItem.readOperations().forEach(operation -> {
         var responses = operation.getResponses();
-        var codes = new LinkedHashSet<>(java.util.List.of("500"));
+        var codes = new LinkedHashSet<>(List.of("500"));
         if (operation.getParameters() != null && !operation.getParameters().isEmpty()) codes.add("400");
         if (operation.getRequestBody() != null) {
           codes.add("400");
