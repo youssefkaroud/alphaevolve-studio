@@ -90,12 +90,37 @@ class GateIntegrityTests(unittest.TestCase):
         path.write_text(json.dumps(payload), encoding="utf-8")
         return path
 
-    def _gates(self, module) -> dict:
+    def _gates(self, module, *, coverage_complete: bool = True) -> dict:
+        """Evaluate the gates with evidence from this temp dir.
+
+        Coverage is patched because the temp dir has no ``tasks/`` tree; the real
+        coverage requirement is exercised separately below.
+        """
+        coverage = {
+            "migrated": ["interval_scheduling_qaoa", "sonar_fusion", "studio_budget_patch"],
+            "legacy": [] if coverage_complete else ["legacy_task"],
+            "complete": coverage_complete,
+            "summary": (
+                "3/3 tasks have a controller scorer"
+                if coverage_complete
+                else "2/3 tasks have a controller scorer; "
+                "still on the in-container evaluator: legacy_task"
+            ),
+        }
         with mock.patch.object(
             module, "DEFAULT_EVIDENCE_PATH", self.directory / "docs" / "adversarial-evidence.json"
-        ):
+        ), mock.patch.object(module, "trusted_scoring_coverage", return_value=coverage):
             report = module.current_readiness()
         return {gate["id"]: gate for gate in report["gates"]}
+
+    def test_incomplete_task_coverage_keeps_the_scoring_gate_closed(self) -> None:
+        # One task still on the in-container evaluator must block the gate, even
+        # with perfect evidence, because the guarantee would be partial.
+        module = load_module_copy(self.directory, trusted=True, isolation=True)
+        self._write_evidence(passing_evidence())
+        gates = self._gates(module, coverage_complete=False)
+        self.assertFalse(gates["trusted-scoring"]["passed"])
+        self.assertIn("still on the in-container evaluator", gates["trusted-scoring"]["detail"])
 
     def test_without_evidence_both_gates_are_blocked(self) -> None:
         module = load_module_copy(self.directory, trusted=False, isolation=False)
@@ -184,6 +209,14 @@ class GateIntegrityTests(unittest.TestCase):
         detail = gates["isolation-integration"]["detail"]
         self.assertIn("per-process rlimits", detail)
         self.assertIn("no cgroup delegation", detail)
+
+
+class RealCoverageTests(unittest.TestCase):
+    def test_every_shipped_task_has_a_controller_scorer(self) -> None:
+        coverage = readiness.trusted_scoring_coverage(ROOT)
+        self.assertTrue(coverage["complete"], coverage["summary"])
+        self.assertGreaterEqual(len(coverage["migrated"]), 3)
+        self.assertEqual(coverage["legacy"], [])
 
 
 class CommittedEvidenceTests(unittest.TestCase):
