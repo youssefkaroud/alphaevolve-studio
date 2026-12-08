@@ -5,11 +5,29 @@ set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 JAVAC_BIN="${JAVAC:-$(command -v javac || true)}"
 JAVA_BIN="${JAVA:-$(command -v java || true)}"
-PYTHON_BIN="${PYTHON_BIN:-python3}"
+if [[ -z "${PYTHON_BIN:-}" ]]; then
+  if [[ -x "$HERE/.venv/bin/python" ]]; then
+    PYTHON_BIN="$HERE/.venv/bin/python"
+  else
+    PYTHON_BIN="python3"
+  fi
+fi
 BUILD_DIR="$HERE/build/local-studio"
 
-# The browser/API process must not inherit provider credentials from the shell.
-unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS || true
+# The browser/API process must not inherit provider or database credentials.
+# Names come from studio_aspects.credentials (single source), then are unset here.
+if command -v "${PYTHON_BIN:-python3}" >/dev/null 2>&1 && [[ -f "$HERE/studio_aspects/credentials.py" ]]; then
+  while IFS= read -r credential_name; do
+    [[ -n "$credential_name" ]] && unset "$credential_name"
+  done < <(PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}" "${PYTHON_BIN:-python3}" - <<'PY_SCRUB' 2>/dev/null || true
+from studio_aspects.credentials import is_credential_env_name
+import os
+print("\n".join(name for name in os.environ if is_credential_env_name(name)))
+PY_SCRUB
+  )
+else
+  unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS OPENAI_API_KEY ANTHROPIC_API_KEY || true
+fi
 
 if [[ -z "$JAVAC_BIN" || -z "$JAVA_BIN" ]]; then
   echo "A JDK (javac and java) is required. Install JDK 11 or newer." >&2

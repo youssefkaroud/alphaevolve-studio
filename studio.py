@@ -17,6 +17,15 @@ from pathlib import Path
 from typing import Any
 
 import evaluation_readiness
+import studio_aspects
+from studio_codec import (
+    CodecError,
+    KIND_PROMPT,
+    KIND_TRANSCRIPT,
+    decode_payload,
+    encode_payload,
+    format_from_media_type,
+)
 from studio_council import build_prompt_pack, build_task_context, run_offline_council, validate_transcript
 from studio_council.context import INTENTS, build_architecture_context
 from studio_ledger import LedgerError, LedgerStore, resolve_ledger_path
@@ -666,6 +675,28 @@ def _dispatch_run(args: list[str]) -> int:
     return subprocess.run(command, cwd=HERE, check=False).returncode
 
 
+def _read_transcript_input(source: str, fmt: str, *, max_bytes: int = 240_000) -> Any:
+    """Read a transcript in JSON, TOON, or XML and return the same plain mapping."""
+    if source == "-":
+        data = sys.stdin.buffer.read(max_bytes + 1)
+    else:
+        path = Path(source).expanduser()
+        if not path.is_file() or path.stat().st_size > max_bytes:
+            raise LedgerError(f"Transcript must be an existing file of at most {max_bytes} bytes (or '-' for stdin).")
+        data = path.read_bytes()
+    if len(data) > max_bytes:
+        raise LedgerError(f"Transcript exceeds {max_bytes} bytes.")
+    if fmt == "json":
+        try:
+            return json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise LedgerError("Input is not valid UTF-8 JSON.") from exc
+    try:
+        return decode_payload(fmt, data, kind=KIND_TRANSCRIPT, max_bytes=max_bytes)
+    except CodecError as exc:
+        raise LedgerError(str(exc)) from exc
+
+
 def _read_json_input(source: str, *, max_bytes: int = 1_500_000) -> Any:
     if source == "-":
         raw = sys.stdin.buffer.read(max_bytes + 1)
@@ -684,6 +715,17 @@ def _read_json_input(source: str, *, max_bytes: int = 1_500_000) -> Any:
 
 def _emit_json(payload: Any) -> None:
     print(json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False))
+
+
+def _emit_formatted(payload: Any, fmt: str | None, *, kind: str) -> None:
+    """Print JSON by default; TOON/XML only when explicitly requested."""
+    if not fmt or fmt == "json":
+        _emit_json(payload)
+        return
+    try:
+        sys.stdout.write(encode_payload(fmt, payload, kind=kind) + "\n")
+    except CodecError as exc:
+        raise LedgerError(str(exc)) from exc
 
 
 def _frame_council_context(args: argparse.Namespace) -> Any:
@@ -763,7 +805,7 @@ def _council_command(args: argparse.Namespace) -> int:
             if args.markdown:
                 sys.stdout.write(pack["markdown"])
             else:
-                _emit_json(pack)
+                _emit_formatted(pack, args.emit, kind=KIND_PROMPT)
             return 0
         transcript = run_offline_council(context)
         duration_ms = max(0, round((time.perf_counter() - started) * 1000))
@@ -782,8 +824,8 @@ def _council_command(args: argparse.Namespace) -> int:
         print(f"Council error [{code}]: {exc}", file=sys.stderr)
         return 2
 
-    if args.json:
-        _emit_json(transcript)
+    if args.json or args.emit:
+        _emit_formatted(transcript, args.emit, kind=KIND_TRANSCRIPT)
     else:
         _print_council_human(transcript)
     if receipt is not None:
@@ -798,7 +840,7 @@ def _council_command(args: argparse.Namespace) -> int:
 def _council_ingest_command(args: argparse.Namespace) -> int:
     started = time.perf_counter()
     try:
-        raw = _read_json_input(args.transcript, max_bytes=240_000)
+        raw = _read_transcript_input(args.transcript, args.format, max_bytes=240_000)
         readiness = evaluation_readiness.current_readiness(HERE)
         task_info = raw.get("task") if isinstance(raw, dict) else None
         task_name = task_info.get("name") if isinstance(task_info, dict) else None
@@ -959,6 +1001,12 @@ def build_parser() -> argparse.ArgumentParser:
     output_group = council.add_mutually_exclusive_group()
     output_group.add_argument("--json", action="store_true", help="Emit full JSON transcript or prompt pack")
     output_group.add_argument("--markdown", action="store_true", help="With --prompt-pack, print only Markdown")
+    council.add_argument(
+        "--emit",
+        choices=("json", "toon", "xml"),
+        default=None,
+        help="Wire format for --json/--prompt-pack output (default: json; JSON stays canonical)",
+    )
     council.add_argument("--record", action="store_true", help="Persist the offline deliberation to the ledger")
     council.add_argument("--db", help="Ledger path (default: STUDIO_LEDGER_DB or .studio/ledger.sqlite3)")
 
@@ -966,7 +1014,13 @@ def build_parser() -> argparse.ArgumentParser:
         "council-ingest",
         help="Validate and store a single-model five-mindset transcript without weakening gates",
     )
-    ingest.add_argument("transcript", help="Transcript JSON file, or '-' for stdin (max 240000 bytes)")
+    ingest.add_argument("transcript", help="Transcript file, or '-' for stdin (max 240000 bytes)")
+    ingest.add_argument(
+        "--format",
+        choices=("json", "toon", "xml"),
+        default="json",
+        help="Transcript wire format (JSON by default; TOON and XML decode to the same validated object model)",
+    )
     ingest.add_argument("--task", help="Task directory to verify against (default: tasks/<transcript.task.name>)")
     ingest.add_argument("--db", help="Ledger path (default: STUDIO_LEDGER_DB or .studio/ledger.sqlite3)")
     ingest.add_argument("--idempotency-key", help="Explicit retry prefix")

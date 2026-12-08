@@ -17,6 +17,15 @@ import time
 from typing import Any, Callable, Mapping
 
 import evaluation_readiness
+import studio_aspects
+from studio_codec import (
+    KIND_PROMPT,
+    KIND_TRANSCRIPT,
+    CodecError,
+    decode_payload,
+    encode_payload,
+    format_from_media_type,
+)
 from studio import _compute_solve_bundle, _load_yaml, _record_solve_result
 from studio_council import build_prompt_pack, build_task_context, run_offline_council, validate_transcript
 from studio_council.context import INTENTS, build_architecture_context
@@ -33,6 +42,7 @@ from studio_ledger import (
     LedgerError,
     LedgerNotFoundError,
     LedgerStore,
+    UnsupportedMediaTypeError,
     resolve_ledger_path,
 )
 from studio_ledger.domain import (
@@ -258,13 +268,40 @@ def op_solves_create(envelope: Mapping[str, Any], store: LedgerStore) -> tuple[i
     }
 
 
+_WIRE_FORMATS = ("json", "toon", "xml")
+
+
+def _wire_format(value: Any) -> str:
+    if value is None:
+        return "json"
+    if not isinstance(value, str) or value not in _WIRE_FORMATS:
+        raise LedgerError("format must be one of json, toon, or xml.")
+    return value
+
+
+def _wire_views(payload: Mapping[str, Any], fmt: str, kind: str) -> dict[str, Any]:
+    """Alternate encodings of one validated object; JSON stays canonical."""
+    views: dict[str, Any] = {"format": fmt, "jsonBasis": "canonical"}
+    try:
+        views[fmt] = encode_payload(fmt, payload, kind=kind)
+    except CodecError as exc:
+        raise LedgerError(str(exc)) from exc
+    return views
+
+
+@studio_aspects.weave(
+    point_id="studio_api.council.deliberate",
+    kind="operation",
+    inspect_args=(1,),
+)
 def op_council_deliberate(envelope: Mapping[str, Any], store: LedgerStore) -> tuple[int, Any]:
     _query(envelope, ())
     body = _body_object(envelope, "councilRequest")
     guard_payload(body, path="councilRequest")
-    unknown = sorted(set(body) - {"taskName", "intent", "question", "solve", "record"})
+    unknown = sorted(set(body) - {"taskName", "intent", "question", "solve", "record", "format"})
     if unknown:
         raise LedgerError(f"councilRequest has unsupported field(s): {', '.join(unknown)}.")
+    view = _wire_format(body.get("format"))
     started = time.perf_counter()
     context = _council_context(body, allow_solve=True)
     transcript = run_offline_council(context)
@@ -281,25 +318,37 @@ def op_council_deliberate(envelope: Mapping[str, Any], store: LedgerStore) -> tu
         "candidateCodeExecuted": False,
         "providerCallsMade": False,
         "quantumHardwareUsed": False,
+        "wireFormats": ["json", "toon", "xml"],
+        "views": _wire_views(transcript, view, KIND_TRANSCRIPT),
     }
 
 
+@studio_aspects.weave(point_id="studio_api.council.promptPack", kind="operation")
 def op_council_prompt_pack(envelope: Mapping[str, Any], store: LedgerStore) -> tuple[int, Any]:
     _query(envelope, ())
     body = _body_object(envelope, "promptPackRequest") if envelope.get("body") is not None else {}
     guard_payload(body, path="promptPackRequest")
-    unknown = sorted(set(body) - {"taskName", "intent", "question"})
+    unknown = sorted(set(body) - {"taskName", "intent", "question", "format"})
     if unknown:
         raise LedgerError(f"promptPackRequest has unsupported field(s): {', '.join(unknown)}.")
     if body.get("taskName") is not None and body.get("intent") is None:
         body = {**body, "intent": "prompt_pack"}
+    view = _wire_format(body.get("format"))
     context = _council_context(body, allow_solve=False)
-    return 200, build_prompt_pack(context)
+    pack = build_prompt_pack(context)
+    if view != "json":
+        return 200, {"format": pack["format"], "views": _wire_views(pack, view, KIND_PROMPT)}
+    return 200, pack
 
 
+@studio_aspects.weave(
+    point_id="studio_api.council.ingest",
+    kind="operation",
+    inspect_args=(1,),
+)
 def op_council_ingest(envelope: Mapping[str, Any], store: LedgerStore) -> tuple[int, Any]:
     _query(envelope, ())
-    raw = _body_object(envelope, "transcript")
+    raw = _decode_transcript_envelope(envelope)
     retry_key = validate_idempotency_key(envelope["idempotencyKey"], "Idempotency-Key") if envelope.get("idempotencyKey") else None
     readiness = evaluation_readiness.current_readiness(ROOT)
     task_info = raw.get("task")
@@ -338,6 +387,37 @@ def op_council_ingest(envelope: Mapping[str, Any], store: LedgerStore) -> tuple[
     }
 
 
+def _decode_transcript_envelope(envelope: Mapping[str, Any]) -> dict[str, Any]:
+    """Accept a JSON body or a {text, format} body carrying TOON or XML text."""
+    body = _body_object(envelope, "transcript")
+    fmt = _wire_format(body.get("format"))
+    if fmt == "json":
+        if "transcript" in body:
+            value = body["transcript"]
+        elif "text" not in body and body.get("format") == "json":
+            value = body
+        else:
+            # The REST route posts the transcript object directly (no wrapper).
+            value = {key: item for key, item in body.items() if key != "format"}
+        if not isinstance(value, Mapping):
+            raise LedgerError("transcript must be a JSON object.")
+        return dict(value)
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise LedgerError("Alternate transcript formats require a non-empty 'text' payload.")
+    if set(body) - {"format", "text", "taskName"}:
+        raise LedgerError("Alternate transcript payloads accept only format, text, and taskName.")
+    try:
+        decoded = decode_payload(fmt, text, kind=KIND_TRANSCRIPT, max_bytes=240_000)
+    except CodecError as exc:
+        raise UnsupportedMediaTypeError(
+            f"Body could not be decoded as {fmt.upper()}: {exc}"
+        ) from exc
+    if not isinstance(decoded, Mapping):
+        raise UnsupportedMediaTypeError("Decoded transcript must be an object.")
+    return dict(decoded)
+
+
 def op_council_list(envelope: Mapping[str, Any], store: LedgerStore) -> tuple[int, Any]:
     query = _query(envelope, ("taskName", "limit"))
     # List responses stay metadata-only; fetch /council/sessions/{id} for a transcript.
@@ -368,6 +448,7 @@ OPERATIONS: dict[str, Callable[[Mapping[str, Any], LedgerStore], tuple[int, Any]
     "health.summary": op_health_summary,
     "solves.create": op_solves_create,
     "council.deliberate": op_council_deliberate,
+    "aspects.describe": lambda envelope, store: (200, _aspect_seams()),  # store unused
     "council.promptPack": op_council_prompt_pack,
     "council.ingest": op_council_ingest,
     "council.list": op_council_list,
@@ -382,6 +463,9 @@ def handle_envelope(raw: Any, *, store: LedgerStore | None = None) -> tuple[int,
         handler = OPERATIONS.get(op) if isinstance(op, str) else None
         if handler is None:
             raise LedgerError("Unsupported bridge operation.")
+        if op == "aspects.describe":
+            # Pure metadata: no ledger connection is opened or created.
+            return handler(envelope, store)  # type: ignore[arg-type]
         owned = store is None
         active = store if store is not None else LedgerStore(resolve_ledger_path(ROOT))
         try:
@@ -389,11 +473,57 @@ def handle_envelope(raw: Any, *, store: LedgerStore | None = None) -> tuple[int,
         finally:
             if owned:
                 active.close()
+    except studio_aspects.AspectBoundaryError as exc:
+        return exc.status, {"error": str(exc), "code": exc.code}
     except LedgerError as exc:
         return exc.status, {"error": str(exc), "code": exc.code}
 
 
-def main() -> int:
+def _aspect_seams() -> dict[str, Any]:
+    """Describe the cross-cutting advice applied at this boundary (no payload values)."""
+    return {
+        "model": "before/around/after join points woven per operation",
+        "aspects": studio_aspects.default_weaver().describe(),
+        "note": "Advice rejects credential-like input, bounds depth/size, records monotonic durationMs and "
+        "canonical SHA-256 provenance, and never opens a readiness gate.",
+        "wireFormats": ["json", "toon", "xml"],
+        "codecs": {
+            "json": "canonical default (digests, SQLite, REST)",
+            "toon": "TOON v4.4 text/toon view",
+            "xml": "data-framed application/xml backbone",
+        },
+    }
+
+
+def _decode_cli(format_name: str) -> int:
+    """Decode one TOON/XML body from stdin to JSON for the Java facade.
+
+    Used only by LocalStudioServer so the stdlib Java layer does not need a
+    second codec implementation; the same bounded decoder validates the payload.
+    """
+    raw = sys.stdin.buffer.read(MAX_ENVELOPE_BYTES + 1)
+    if len(raw) > MAX_ENVELOPE_BYTES:
+        sys.stderr.write("payload_too_large\n")
+        return 2
+    try:
+        decoded = decode_payload(format_name, raw, kind="generic", max_bytes=MAX_ENVELOPE_BYTES)
+    except CodecError as exc:
+        sys.stderr.write(f"invalid_payload: {exc}\n")
+        return 2
+    if not isinstance(decoded, dict):
+        sys.stderr.write("invalid_payload: decoded payload must be an object\n")
+        return 2
+    sys.stdout.write(json.dumps(decoded, ensure_ascii=False, allow_nan=False))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments[:1] == ["--decode-payload"]:
+        if len(arguments) != 2 or arguments[1] not in ("toon", "xml"):
+            sys.stderr.write("usage: studio_api.py --decode-payload toon|xml\n")
+            return 2
+        return _decode_cli(arguments[1])
     raw = sys.stdin.buffer.read(MAX_ENVELOPE_BYTES + 1)
     if len(raw) > MAX_ENVELOPE_BYTES:
         status, body = 413, {"error": "Bridge envelope exceeds the local size limit.", "code": "payload_too_large"}

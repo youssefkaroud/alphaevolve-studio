@@ -18,6 +18,8 @@ import tempfile
 from pathlib import Path
 
 import evaluation_readiness
+import studio_aspects
+from studio_providers import ProviderConfig, ProviderConfigError, provider_from_namespace
 from request_optimizer import MAX_FIELD_BYTES, compact_context
 from studio_search.config import CandidateSearchConfig, parse_studio_search
 
@@ -71,6 +73,10 @@ def patch_model(source: Path, model: str) -> None:
         flags=re.DOTALL,
     )
     if count != 1:
+        if "Studio provider adapter" in text:
+            # Studio's provider adapter reads STUDIO_MODEL instead of a weights tuple.
+            source.write_text(text, encoding="utf-8")
+            return
         raise SystemExit("Could not patch the official Gemini model configuration.")
     text = text.replace(
         "genai.Client(api_key=api_key)",
@@ -78,6 +84,29 @@ def patch_model(source: Path, model: str) -> None:
         1,
     )
     source.write_text(text, encoding="utf-8")
+
+
+def install_provider_adapter(source: Path, config: ProviderConfig) -> None:
+    """Copy Studio's provider adapter over components/llm_client.py in the temp tree.
+
+    The adapter keeps upstream's ``GenAILLMClient`` name and
+    ``generate``/``generate_async``/``get_state``/``set_state`` surface, and
+    exposes ``StudioProviderLLMClient`` / ``StudioAnthropicLLMClient`` for
+    non-Gemini providers. Nothing secret is written: only a header comment
+    naming the provider and environment-variable *name*.
+    """
+    from studio_providers import llm_client as adapter_module
+
+    adapter_source = Path(adapter_module.__file__).read_text(encoding="utf-8")
+    banner = (
+        '"""Studio provider adapter (generated copy; see THIRD_PARTY_NOTICES.md).\n'
+        f"provider: {config.provider}\n"
+        f"providerKind: {config.kind}\n"
+        f"model: {config.model}\n"
+        f"apiKeyEnv: {config.api_key_env} (name only; value never stored here)\n"
+        '"""\n'
+    )
+    source.write_text(banner + adapter_source, encoding="utf-8")
 
 
 def update_budget_text(text: str, budget: int) -> str:
@@ -331,6 +360,8 @@ def validate_run_authorization(
     eval_only: bool,
     allow_paid_model_calls: bool,
     api_key: str | None,
+    api_key_env: str = "GEMINI_API_KEY",
+    provider: str = "gemini",
 ) -> None:
     """Fail closed unless a live model run has explicit per-invocation consent."""
     if dry_run and eval_only:
@@ -343,7 +374,12 @@ def validate_run_authorization(
             "spending cap."
         )
     if not api_key:
-        raise SystemExit("GEMINI_API_KEY is absent from the environment.")
+        if provider == "gemini":
+            raise SystemExit("GEMINI_API_KEY is absent from the environment.")
+        raise SystemExit(
+            f"{api_key_env} is absent from the environment "
+            f"(provider '{provider}'; set it or pass --api-key-env NAME)."
+        )
 
 
 def main() -> None:
@@ -356,7 +392,26 @@ def main() -> None:
         help="Path to a separate clone of the official AlphaEvolve repository (not included).",
     )
     parser.add_argument("--budget", type=int, default=None, help="Override task.yaml num_llm_calls (1–500)")
-    parser.add_argument("--model", default="gemini-3.5-flash-lite")
+    parser.add_argument(
+        "--provider",
+        default="gemini",
+        help="Model provider: gemini (default), openai, generic-openai, anthropic, custom",
+    )
+    parser.add_argument(
+        "--model",
+        default=None,
+        help="Model slug for the selected provider (default: the provider's documented default)",
+    )
+    parser.add_argument(
+        "--base-url",
+        default=None,
+        help="HTTPS base URL for an OpenAI-compatible/Anthropic endpoint; loopback only with --provider custom",
+    )
+    parser.add_argument(
+        "--api-key-env",
+        default=None,
+        help="Name of the environment variable holding the provider key (never the key itself; default: the provider's documented variable)",
+    )
     parser.add_argument("--eval-timeout", type=int, default=2000, help="Per-candidate Docker timeout in seconds")
     parser.add_argument("--eval-memory", default="512m", help="Docker memory limit, for example 512m or 4g")
     parser.add_argument("--timeout", type=int, default=14400, help="Whole-run wall-clock limit in seconds")
@@ -378,13 +433,22 @@ def main() -> None:
         help="Explicitly authorize potential API charges for this live run; no spend cap is enforced.",
     )
     args = parser.parse_args()
+    try:
+        provider = provider_from_namespace(args)
+    except ProviderConfigError as exc:
+        raise SystemExit(f"Provider configuration rejected: {exc}") from exc
     validate_run_authorization(
         dry_run=args.dry_run,
         eval_only=args.eval_only,
         allow_paid_model_calls=args.allow_paid_model_calls,
-        api_key=os.environ.get("GEMINI_API_KEY"),
+        api_key=os.environ.get(provider.api_key_env),
+        api_key_env=provider.api_key_env,
+        provider=provider.provider,
     )
 
+    api_key: str | None = None
+    if not args.dry_run and not args.eval_only:
+        api_key = os.environ.get(provider.api_key_env)
     task = args.task.expanduser().resolve()
     program = task / "program.py"
     config = task / "task.yaml"
@@ -406,7 +470,7 @@ def main() -> None:
         raise SystemExit("--budget must be between 1 and 500.")
     if args.eval_timeout < 1 or args.timeout < 1:
         raise SystemExit("Timeouts must be positive.")
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", args.model):
+    if not re.fullmatch(r"[A-Za-z0-9._:/@-]+", provider.model):
         raise SystemExit("--model contains invalid characters.")
     if not re.fullmatch(r"\d+(?:\.\d+)?[kmgKMG]", args.eval_memory):
         raise SystemExit("--eval-memory must look like 512m or 4g.")
@@ -457,7 +521,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="alphaevolve-task-") as temp_name:
         temp_src = Path(temp_name) / "src"
         shutil.copytree(official_src, temp_src)
-        patch_model(temp_src / "components" / "llm_client.py", args.model)
+        install_provider_adapter(temp_src / "components" / "llm_client.py", provider)
         patch_evaluator(temp_src / "alpha_evolve.py", args.eval_timeout, args.eval_memory)
         patch_result_parser(temp_src / "components" / "evaluator_client.py")
         if (
@@ -484,7 +548,12 @@ def main() -> None:
         if task_requirements.is_file():
             shutil.copy2(task_requirements, temp_src / "requirements.txt")
 
-        environment = os.environ.copy()
+        # Child-process environment: every provider/database credential is
+        # removed by the single-source aspect rule, then only the selected
+        # provider's non-secret selection variables (and, for a live run, the
+        # one resolved key under STUDIO_MODEL_API_KEY) are re-added.
+        environment = studio_aspects.scrub_environment(os.environ)
+        environment.update(provider.environment_overrides(api_key))
         environment["PYTHONPATH"] = str(temp_src) + (os.pathsep + environment["PYTHONPATH"] if environment.get("PYTHONPATH") else "")
         if args.eval_only:
             sys.path.insert(0, str(temp_src))
@@ -506,7 +575,15 @@ def main() -> None:
         if args.dry_run:
             print("Dry run passed; no Docker container or model call was started.")
             budget_label = str(args.budget) if args.budget is not None else "task.yaml default"
-            print(f"Model: {args.model}; LLM call budget: {budget_label}; evaluator timeout: {args.eval_timeout}s; memory: {args.eval_memory}")
+            print(
+                f"Model: {provider.model}; Provider: {provider.provider} ({provider.kind}); "
+                f"LLM call budget: {budget_label}; evaluator timeout: {args.eval_timeout}s; "
+                f"memory: {args.eval_memory}"
+            )
+            print(
+                f"Adapter: components/llm_client.py -> {provider.runner_module_name}; "
+                f"key variable: {provider.api_key_env} (name only; no key is read in dry-run)."
+            )
             if search_config and search_config.candidate_search:
                 candidate = search_config.candidate_search
                 if candidate.method == "genetic":
