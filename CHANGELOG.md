@@ -2,6 +2,15 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## All tasks migrated to the data contract, with pytest-native tests — 2026-12-08
+
+- Migrated the remaining tasks to controller-side scoring. `sonar_fusion` and `studio_budget_patch` now each ship a `scorer.py` (host-side, never in the container) and a `candidate_runner.py` (data extraction only, no scoring logic). **3/3 tasks** are covered.
+- **Exact parity proven, not assumed**: the controller reproduces the in-container score to the last digit — `sonar_fusion` 0.562502467 both sides (10,500 decisions across 12 seeds plus the outlier-replay window) and `studio_budget_patch` 1.0 (64 valid + 12 invalid cases). My first sonar port missed the outlier phase and drifted to 0.658; the parity test caught it, and the evaluator was then ported faithfully.
+- `studio_budget_patch/scorer.py` embeds the three protected helpers (`_split_line_ending`, `_reference_patch`, `_make_case`) verbatim from `program.py` so the reference is byte-identical while living in a file the candidate cannot import.
+- `evaluation_readiness.trusted_scoring_coverage()` now reports which tasks are migrated, and the `trusted-scoring` gate **requires full coverage** — a partial guarantee cannot read as a pass. The gate detail names the tasks still on the in-container evaluator.
+- Added `tests/test_task_scorers.py` as the pytest-style reference for future work: module-scoped fixtures for sandbox setup, `pytest.mark.parametrize` over the task matrix, plain `assert` with informative messages, and skip marks when namespaces are unavailable.
+- Verification: **307 tests pass under pytest** (293 under `unittest discover`, which counts parametrized cases differently), plus `studio.py validate` 7/7. Gates remain `False`; `enforce` is still not the runner default, `docker-runtime` and `official-runner` are unmet, and no candidate execution, Docker run, provider call, paid spend, or QPU job occurred.
+
 ## Controller scoring wired into the runner, and pytest adopted — 2026-12-08
 
 - **Demonstrated the vulnerability this closes.** A candidate that rebinds `_optimal_value`/`_schedule_value` in its own module returns `schedule_quality: 1.0` from the in-container `evaluate()` while actually selecting one job worth 3/23. `tests/test_trusted_wiring.py::InContainerVulnerabilityTests` pins that behaviour so the reason for controller scoring is executable, not prose.
