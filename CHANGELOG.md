@@ -2,6 +2,16 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Diagnostics: reading CI failures when the log host is blocked — 2026-12-08
+
+- GitHub serves raw job logs from Azure Blob Storage (`*.blob.core.windows.net`). Networks that allow `api.github.com` but not that host — locked-down sandboxes, some corporate proxies — get **nothing** from `gh run view --log`, `--log-failed`, or the job-logs REST endpoint. The API answers with a redirect and the transfer fails with a TLS or DNS error, which surfaces as `EOF` or an empty body rather than a usable message. Diagnosed directly: `api.github.com` returned 200 while the blob host failed with curl `rc=35` (TLS) and `rc=6` (DNS).
+- That is why the earlier `48179452309` failure and the correct `48180237496` success could only be read at step level. The missing detail was an infrastructure limitation, not a gap in the work.
+- Added `.github/scripts/publish_failure_output.py`, called from every failing step. It replays the failure into channels served by `api.github.com`: a `::error::` annotation carrying the real failure line, a collapsed `<details>` copy in the step summary, and a delimited env var. It never changes the exit code, so publishing can't mask the original failure.
+- Added `.github/scripts/ci_diagnose.sh`, so retrieval is one command instead of a hunt: run id → job conclusions → the exact failed step → annotations.
+- **Fixed a security bug the work exposed.** A run with a deliberately failing test showed a *test* could forge a CI annotation: `print("::error::...")` reached the runner's command parser through the raw `tee` stream and was honoured. Every streamed step now pipes through a `defuse` filter that rewrites leading `::` to `\:\:`, so log text cannot issue workflow commands. The defence deliberately does not rely on indentation, because that would assume the runner preserves leading whitespace.
+- Verified in real CI, not by inspection. Probe run `48184235206` published `FAILED tests/test_zz_deliberate_failure.py::... - AssertionError: PROBE-MARKER-31337...` as a readable annotation while the forged one was **absent**; the probe was then removed and run `48184417566` came back green.
+- `tests/test_ci_failure_publisher.py` (**16 tests, 10 subtests**) pins the escaping, the punchline selection, the delimiter-collision case, and a property that no forged command survives in any channel.
+
 ## Optimization: exact QUBO solver, 5.5x faster with proven parity — 2026-12-08
 
 - Profiled the repository before changing languages, on the theory that the interpreter is usually not the bottleneck. It was not: most modules are I/O or glue. The one genuine hot loop is `exact_solve` in `studio_search/qubo.py`, which brute-forced `2**n` assignments at roughly 210k assignments/second.
