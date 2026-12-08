@@ -28,6 +28,16 @@ node_modules/
 *.pem
 *.key
 
+# Local offline ledger (SQLite + WAL sidecars); override with STUDIO_LEDGER_DB
+/.studio/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Optional Spring Boot score sidecar build output and local H2 files
+target/
+/services/score-service/data/
+
 # Editor / operating-system noise
 .DS_Store
 *.swp

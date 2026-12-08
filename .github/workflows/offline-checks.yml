@@ -44,13 +44,16 @@ jobs:
 
       - name: Check shell and browser JavaScript syntax
         run: |
-          bash -n run_secure.sh run_local_studio.sh run_java_studio_client.sh
+          bash -n run_secure.sh run_local_studio.sh run_java_studio_client.sh \
+            services/score-service/run_score_service.sh
           node --check local_studio/web/assets/studio.js
+          node --check local_studio/web/swagger/assets/swagger-init.js
 
       - name: Smoke-test the loopback REST API
         shell: bash
         run: |
           set -euo pipefail
+          export STUDIO_LEDGER_DB="$RUNNER_TEMP/studio-smoke/ledger.sqlite3"
           STUDIO_HOST=127.0.0.1 ./run_local_studio.sh >"$RUNNER_TEMP/studio.log" 2>&1 &
           server_pid=$!
           cleanup() {
@@ -64,3 +67,33 @@ jobs:
             --env-var 'baseUrl=http://127.0.0.1:8765' --reporters cli
           npx --yes @redocly/cli@2.87.0 lint --extends minimal \
             --skip-rule operation-2xx-response local_studio/web/openapi.yaml
+
+  score-service:
+    name: Spring score sidecar (Flyway + Hibernate validate + MockMvc)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/score-service
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 and cache Maven
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Run sidecar unit and H2 integration tests
+        run: mvn -B --no-transfer-progress verify
+
+      - name: Upload Surefire reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: score-service-surefire-reports
+          path: services/score-service/target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 7

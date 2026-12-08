@@ -7,8 +7,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -40,6 +42,12 @@ public final class LocalStudioServer implements AutoCloseable {
   private static final long PROCESS_TIMEOUT_SECONDS = 20;
   private static final Pattern SAFE_NAME = Pattern.compile("[A-Za-z0-9_-]{1,64}");
   private static final Pattern SAFE_TEMPLATE = Pattern.compile("[A-Za-z0-9_-]{1,64}");
+  private static final Pattern SAFE_SERVER_KEY = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,79}");
+  private static final Pattern SAFE_SESSION_ID = Pattern.compile(
+      "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+  private static final Pattern SAFE_QUERY_KEY = Pattern.compile("[A-Za-z][A-Za-z0-9]{0,31}");
+  private static final Set<String> CREDENTIAL_HEADERS = setOf(
+      "authorization", "proxy-authorization", "x-api-key", "x-goog-api-key");
   private static final Pattern CREDENTIAL_LIKE_TEXT = Pattern.compile(
       "(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{20,}|"
           + "(?:GEMINI|GOOGLE)_API_KEY[ ]*[:=][ ]*[^ ,;]{12,})",
@@ -222,6 +230,7 @@ public final class LocalStudioServer implements AutoCloseable {
   }
 
   private void handleApi(HttpExchange exchange, String method, String path) throws Exception {
+    rejectCredentialHeaders(exchange);
     if (path.equals(API_PREFIX) || path.equals(API_PREFIX + "/")) {
       sendJson(exchange, 200, mapOf(
           "service", "AlphaEvolve Studio Local Workbench",
@@ -345,12 +354,172 @@ public final class LocalStudioServer implements AutoCloseable {
       return;
     }
 
+    if (handleLedgerAndCouncilApi(exchange, method, path)) {
+      return;
+    }
+
     if (path.startsWith(API_PREFIX)) {
       exchange.getResponseHeaders().set("Allow", "GET, POST");
       sendJson(exchange, 404, mapOf("error", "No local Studio API route matches this request."));
       return;
     }
     serveStatic(exchange, method, path);
+  }
+
+  private static void rejectCredentialHeaders(HttpExchange exchange) {
+    for (Map.Entry<String, List<String>> header : exchange.getRequestHeaders().entrySet()) {
+      if (CREDENTIAL_HEADERS.contains(header.getKey().toLowerCase(Locale.ROOT))) {
+        throw new ApiFailure(400,
+            "Credential headers are not accepted by this local API. Use the hidden terminal prompt instead.");
+      }
+    }
+  }
+
+  private static String singleHeader(HttpExchange exchange, String name, int maxLength) {
+    List<String> values = exchange.getRequestHeaders().get(name);
+    if (values == null || values.isEmpty()) return null;
+    if (values.size() != 1) throw new ApiFailure(400, name + " must not be repeated.");
+    String value = values.get(0).trim();
+    if (value.isEmpty() || value.length() > maxLength) {
+      throw new ApiFailure(400, name + " has an invalid length.");
+    }
+    return value;
+  }
+
+  private static Map<String, Object> parseQuery(String rawQuery) {
+    Map<String, Object> query = new LinkedHashMap<>();
+    if (rawQuery == null || rawQuery.isEmpty()) return query;
+    if (rawQuery.length() > 2048) throw new ApiFailure(400, "Query string exceeds the local size limit.");
+    String[] pairs = rawQuery.split("&");
+    if (pairs.length > 8) throw new ApiFailure(400, "Too many query parameters.");
+    for (String pair : pairs) {
+      int equals = pair.indexOf('=');
+      String rawKey = equals < 0 ? pair : pair.substring(0, equals);
+      String rawValue = equals < 0 ? "" : pair.substring(equals + 1);
+      String key = URLDecoder.decode(rawKey, StandardCharsets.UTF_8);
+      String value = URLDecoder.decode(rawValue, StandardCharsets.UTF_8);
+      if (!SAFE_QUERY_KEY.matcher(key).matches() || value.length() > 200) {
+        throw new ApiFailure(400, "Query parameter name or value is invalid.");
+      }
+      if (query.put(key, value) != null) {
+        throw new ApiFailure(400, "Query parameter " + key + " must not be repeated.");
+      }
+    }
+    return query;
+  }
+
+  private boolean handleLedgerAndCouncilApi(HttpExchange exchange, String method, String path) throws Exception {
+    String sub = path.substring(API_PREFIX.length());
+    String op = null;
+    Set<String> allowed = null;
+    Map<String, Object> pathParams = new LinkedHashMap<>();
+    String bodyServerKey = null;
+
+    if (sub.equals("/ledger")) {
+      op = "ledger.stats";
+      allowed = setOf("GET");
+    } else if (sub.equals("/servers")) {
+      op = "GET".equals(method) ? "servers.list" : "servers.upsert";
+      allowed = setOf("GET", "POST");
+    } else if (sub.startsWith("/servers/") && sub.indexOf('/', "/servers/".length()) < 0) {
+      String key = sub.substring("/servers/".length());
+      if (!SAFE_SERVER_KEY.matcher(key).matches()) {
+        throw new ApiFailure(404, "No local Studio API route matches this request.");
+      }
+      pathParams.put("serverKey", key);
+      allowed = setOf("GET", "PUT");
+      op = "GET".equals(method) ? "servers.get" : "servers.upsert";
+      if ("PUT".equals(method)) bodyServerKey = key;
+    } else if (sub.equals("/runs")) {
+      op = "GET".equals(method) ? "runs.list" : "runs.create";
+      allowed = setOf("GET", "POST");
+    } else if (sub.equals("/scores/rankings")) {
+      op = "scores.rankings";
+      allowed = setOf("GET");
+    } else if (sub.equals("/scores/summary")) {
+      op = "scores.summary";
+      allowed = setOf("GET");
+    } else if (sub.equals("/scores")) {
+      op = "GET".equals(method) ? "scores.list" : "scores.create";
+      allowed = setOf("GET", "POST");
+    } else if (sub.equals("/health")) {
+      op = "health.summary";
+      allowed = setOf("GET");
+    } else if (sub.equals("/solves")) {
+      op = "solves.create";
+      allowed = setOf("POST");
+    } else if (sub.equals("/council/deliberations")) {
+      op = "council.deliberate";
+      allowed = setOf("POST");
+    } else if (sub.equals("/council/prompt-packs")) {
+      op = "council.promptPack";
+      allowed = setOf("POST");
+    } else if (sub.equals("/council/transcripts")) {
+      op = "council.ingest";
+      allowed = setOf("POST");
+    } else if (sub.equals("/council/sessions")) {
+      op = "council.list";
+      allowed = setOf("GET");
+    } else if (sub.startsWith("/council/sessions/") && sub.indexOf('/', "/council/sessions/".length()) < 0) {
+      String sessionId = sub.substring("/council/sessions/".length());
+      if (!SAFE_SESSION_ID.matcher(sessionId).matches()) {
+        throw new ApiFailure(404, "No local Studio API route matches this request.");
+      }
+      pathParams.put("sessionId", sessionId);
+      op = "council.get";
+      allowed = setOf("GET");
+    }
+
+    if (allowed == null) return false;
+    if (!allowed.contains(method)) {
+      exchange.getResponseHeaders().set("Allow", String.join(", ", allowed));
+      sendJson(exchange, 405, mapOf("error", "Method is not allowed for this local Studio route.", "code", "method_not_allowed"));
+      return true;
+    }
+
+    Map<String, Object> query = parseQuery(exchange.getRequestURI().getRawQuery());
+    Object requestBody = null;
+    if ("POST".equals(method) || "PUT".equals(method)) {
+      requestBody = parseObject(readJsonBody(exchange));
+      if (bodyServerKey != null) {
+        Map<String, Object> serverBody = new LinkedHashMap<>(asObject(requestBody));
+        Object supplied = serverBody.get("serverKey");
+        if (supplied != null && !bodyServerKey.equals(supplied)) {
+          throw new ApiFailure(400, "Path serverKey must match body serverKey.");
+        }
+        serverBody.put("serverKey", bodyServerKey);
+        requestBody = serverBody;
+      }
+    }
+
+    Map<String, Object> envelope = mapOf(
+        "op", op,
+        "query", query,
+        "path", pathParams,
+        "body", requestBody,
+        "idempotencyKey", singleHeader(exchange, "Idempotency-Key", 128));
+    ProcessResult result = runPython(
+        Arrays.asList(root.resolve("studio_api.py").toString()),
+        JsonCodec.stringify(envelope).getBytes(StandardCharsets.UTF_8));
+    if (result.exitCode != 0 || !looksLikeJson(result.output)) {
+      sendJson(exchange, 503, mapOf("error", "The local Studio helper did not return a valid response.", "code", "helper_unavailable"));
+      return true;
+    }
+    Map<String, Object> reply = asObject(JsonCodec.parse(result.output));
+    Object rawStatus = reply.get("status");
+    if (!(rawStatus instanceof BigDecimal) || !reply.containsKey("body")) {
+      sendJson(exchange, 503, mapOf("error", "The local Studio helper returned an invalid envelope.", "code", "helper_unavailable"));
+      return true;
+    }
+    int status;
+    try {
+      status = ((BigDecimal) rawStatus).intValueExact();
+    } catch (ArithmeticException invalidStatus) {
+      throw new ApiFailure(503, "The local Studio helper returned an invalid status.");
+    }
+    if (status < 200 || status > 599) throw new ApiFailure(503, "The local Studio helper returned an invalid status.");
+    sendRawJson(exchange, status, JsonCodec.stringify(reply.get("body")));
+    return true;
   }
 
   private void sendEvaluationGate(HttpExchange exchange) throws Exception {
@@ -393,7 +562,14 @@ public final class LocalStudioServer implements AutoCloseable {
       sendJson(exchange, 405, mapOf("error", "Only GET and HEAD are allowed for static files."));
       return;
     }
-    String relative = requestPath.equals("/") ? "index.html" : requestPath.substring(1);
+    String relative;
+    if (requestPath.equals("/")) {
+      relative = "index.html";
+    } else if (requestPath.equals("/docs") || requestPath.equals("/docs/") || requestPath.equals("/swagger")) {
+      relative = "swagger/index.html";
+    } else {
+      relative = requestPath.substring(1);
+    }
     Path file = webRoot.resolve(relative).normalize();
     if (!file.startsWith(webRoot) || !Files.isRegularFile(file)) {
       sendJson(exchange, 404, mapOf("error", "Local Studio page was not found."));

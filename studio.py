@@ -9,12 +9,17 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections import deque
 from datetime import datetime
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+import evaluation_readiness
+from studio_council import build_prompt_pack, build_task_context, run_offline_council, validate_transcript
+from studio_council.context import INTENTS, build_architecture_context
+from studio_ledger import LedgerError, LedgerStore, resolve_ledger_path
 from studio_search.config import parse_studio_search
 
 HERE = Path(__file__).resolve().parent
@@ -463,29 +468,31 @@ def _request_preview(task_arg: str, context_arg: str | None, as_json: bool) -> i
     return 0
 
 
-def _solve_task(task_arg: str, as_json: bool) -> int:
-    """Run a task's local binary-quadratic solver without executing task code."""
+def _resolve_task_path(task_arg: str) -> Path:
     task = Path(task_arg).expanduser()
     if not task.is_absolute() and not task.exists():
         task = HERE / task
-    task = task.resolve()
+    return task.resolve()
+
+
+def _compute_solve_bundle(task_arg: str) -> tuple[dict[str, Any], dict[str, Any], int]:
+    """Run the declarative solver without printing; raises ValueError/RuntimeError on bad input."""
+    task = _resolve_task_path(task_arg)
     config_path = task / "task.yaml"
     if not task.is_dir() or not config_path.is_file():
-        print("Solve needs a task directory containing task.yaml.", file=sys.stderr)
-        return 2
+        raise ValueError("Solve needs a task directory containing task.yaml.")
     try:
         config = _load_yaml(config_path)
         search = parse_studio_search(config)
     except (RuntimeError, ValueError) as exc:
-        print(f"Task configuration is invalid: {exc}", file=sys.stderr)
-        return 2
+        raise ValueError(f"Task configuration is invalid: {exc}") from exc
     if search is None or search.solver is None:
-        print("This task has no studio_search.solver configuration.", file=sys.stderr)
-        return 2
+        raise ValueError("This task has no studio_search.solver configuration.")
 
     settings = search.solver
     from studio_search.qubo import solve_qubo
 
+    started = time.perf_counter()
     try:
         solution = solve_qubo(
             settings.problem,
@@ -497,8 +504,8 @@ def _solve_task(task_arg: str, as_json: bool) -> int:
             generations=settings.generations,
         )
     except (ArithmeticError, ValueError) as exc:
-        print(f"Local solver failed: {exc}", file=sys.stderr)
-        return 2
+        raise ValueError(f"Local solver failed: {exc}") from exc
+    duration_ms = max(0, round((time.perf_counter() - started) * 1000))
 
     if settings.method == "qaoa":
         backend = "local statevector simulator (classical CPU)"
@@ -520,6 +527,67 @@ def _solve_task(task_arg: str, as_json: bool) -> int:
         "provider_calls_made": False,
         "solution": solution.to_dict(),
     }
+    return result, config, duration_ms
+
+
+def _record_solve_result(
+    *,
+    task_name: str,
+    config: dict[str, Any],
+    result: dict[str, Any],
+    duration_ms: int,
+    db: str | None,
+    idempotency_key: str | None,
+) -> dict[str, Any]:
+    store = LedgerStore(db or resolve_ledger_path(HERE))
+    try:
+        return store.record_solve_bundle(
+            task_name=task_name,
+            task_config=config,
+            solve_result=result,
+            duration_ms=duration_ms,
+            idempotency_prefix=idempotency_key,
+            execution_allowed=bool(evaluation_readiness.current_readiness(HERE).get("executionAllowed")),
+        )
+    finally:
+        store.close()
+
+
+def _solve_task(
+    task_arg: str,
+    as_json: bool,
+    *,
+    record: bool = False,
+    db: str | None = None,
+) -> int:
+    """Run a task's local binary-quadratic solver without executing task code."""
+    try:
+        result, config, duration_ms = _compute_solve_bundle(task_arg)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+    receipt: dict[str, Any] | None = None
+    if record:
+        try:
+            receipt = _record_solve_result(
+                task_name=str(result["task"]),
+                config=config,
+                result=result,
+                duration_ms=duration_ms,
+                db=db,
+                idempotency_key=None,
+            )
+        except LedgerError as exc:
+            print(f"Ledger rejected solve recording [{exc.code}]: {exc}", file=sys.stderr)
+            return 2
+        # Keep stdout solver output stable; recording receipt goes to stderr.
+        print(
+            f"Ledger: recorded run {receipt['run']['id']} and {len(receipt['scores'])} provenance-bound score(s) "
+            f"(best-of-shots, analytic expectation if present, and exact baseline stay separate).",
+            file=sys.stderr,
+        )
+    solution = result["solution"]
     if as_json:
         print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
         return 0
@@ -529,19 +597,19 @@ def _solve_task(task_arg: str, as_json: bool) -> int:
     print(f"Problem: {settings.problem.name}")
     print(f"Method: {label}")
     print(f"Backend: {backend}")
-    print(f"Objective: {solution.objective:.8g}")
-    print(f"Best assignment: {solution.bitstring}")
-    print("Selected variables: " + (", ".join(solution.selected_variables) or "(none)"))
-    print(f"Objective evaluations / shots: {solution.evaluations}")
-    if solution.exact_objective is not None:
-        print(f"Exact classical reference: {solution.exact_objective:.8g}")
-        if solution.exact_bitstrings:
-            print("Exact reference assignments: " + ", ".join(solution.exact_bitstrings))
-    if solution.qaoa_expected_objective is not None:
-        print(f"QAOA expected objective at selected angles: {solution.qaoa_expected_objective:.8g}")
-        print(f"Sampled mean objective: {solution.qaoa_sampled_mean:.8g}")
-        print("QAOA angles (gamma, then beta): " + ", ".join(f"{angle:.6g}" for angle in solution.qaoa_parameters))
-        top_samples = sorted(solution.sample_counts, key=lambda item: (-item[1], item[0]))[:8]
+    print(f"Objective: {solution['objective']:.8g}")
+    print(f"Best assignment: {solution['bitstring']}")
+    print("Selected variables: " + (", ".join(solution["selected_variables"]) or "(none)"))
+    print(f"Objective evaluations / shots: {solution['evaluations']}")
+    if solution["exact_objective"] is not None:
+        print(f"Exact classical reference: {solution['exact_objective']:.8g}")
+        if solution["exact_bitstrings"]:
+            print("Exact reference assignments: " + ", ".join(solution["exact_bitstrings"]))
+    if solution["qaoa_expected_objective"] is not None:
+        print(f"QAOA expected objective at selected angles: {solution['qaoa_expected_objective']:.8g}")
+        print(f"Sampled mean objective: {solution['qaoa_sampled_mean']:.8g}")
+        print("QAOA angles (gamma, then beta): " + ", ".join(f"{angle:.6g}" for angle in solution["qaoa_parameters"]))
+        top_samples = sorted(solution["sample_counts"], key=lambda item: (-item[1], item[0]))[:8]
         print("Most frequent samples: " + ", ".join(f"{bits} × {count}" for bits, count in top_samples))
     print("No task program, model provider, or quantum hardware was executed.")
     return 0
@@ -598,6 +666,244 @@ def _dispatch_run(args: list[str]) -> int:
     return subprocess.run(command, cwd=HERE, check=False).returncode
 
 
+def _read_json_input(source: str, *, max_bytes: int = 1_500_000) -> Any:
+    if source == "-":
+        raw = sys.stdin.buffer.read(max_bytes + 1)
+    else:
+        path = Path(source).expanduser()
+        if not path.is_file() or path.stat().st_size > max_bytes:
+            raise LedgerError(f"JSON input must be an existing file of at most {max_bytes} bytes (or '-' for stdin).")
+        raw = path.read_bytes()
+    if len(raw) > max_bytes:
+        raise LedgerError(f"JSON input exceeds {max_bytes} bytes.")
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise LedgerError("Input is not valid UTF-8 JSON.") from exc
+
+
+def _emit_json(payload: Any) -> None:
+    print(json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False))
+
+
+def _frame_council_context(args: argparse.Namespace) -> Any:
+    summary = None
+    if getattr(args, "solve", False):
+        if not args.task:
+            raise LedgerError("--solve requires a task directory.")
+        summary, _, _ = _compute_solve_bundle(args.task)
+        summary = summary["solution"]
+    if args.task:
+        task_path = _resolve_task_path(args.task)
+        if not task_path.is_dir():
+            raise LedgerError(f"Task directory not found: {args.task}")
+        return build_task_context(
+            task_path,
+            intent=args.intent,
+            question=args.question,
+            solver_summary=summary,
+            repo=HERE,
+        )
+    if args.intent not in ("architecture_review", "task_review"):
+        raise LedgerError(f"Intent '{args.intent}' requires a task directory.")
+    if getattr(args, "solve", False):
+        raise LedgerError("--solve requires a task directory.")
+    goal = args.question or (
+        "Review AlphaEvolve Studio architecture: separate necessary components from unnecessary ones, "
+        "preserve fail-closed execution and provenance-bound scores, and keep default local startup minimal."
+    )
+    return build_architecture_context(goal=goal, question=args.question)
+
+
+def _print_council_human(transcript: dict[str, Any]) -> None:
+    synthesis = transcript["synthesis"]
+    print("Five-Mindset Studio Council (advisory, offline)")
+    print("=" * 46)
+    print(f"Intent: {transcript['intent']}")
+    print(f"Verdict: {synthesis['verdict'].upper()}")
+    if synthesis["vetoedBy"]:
+        print("Vetoed by: " + ", ".join(synthesis["vetoedBy"]))
+    print(synthesis["summary"])
+    print(f"\n{synthesis['consensusNote']}")
+    for position in transcript["positions"]:
+        print(f"  - {position['seat']:<10} {position['vote']:<8} {position['summary']}")
+    for title, key in (
+        ("Necessary", "necessary"),
+        ("Not necessary", "notNecessary"),
+        ("Optional / deferred", "optional"),
+        ("Gaps (not passes)", "gaps"),
+    ):
+        items = synthesis[key]
+        if not items:
+            continue
+        print(f"\n{title}:")
+        for item in items:
+            seat = item.get("seat", "council")
+            print(f"  - [{seat}] {item['statement']}")
+    if synthesis["dropped"]:
+        print(f"\nDropped challenges ({len(synthesis['dropped'])}):")
+        for item in synthesis["dropped"]:
+            print(f"  - {item.get('reason')}")
+    print("\nVerification plan:")
+    for command in synthesis["verificationPlan"]:
+        print(f"  $ {command}")
+    safety = transcript["safety"]
+    print(
+        f"\nSafety: executionAllowed={str(safety['executionAllowed']).lower()}, "
+        "candidateCodeExecuted=false, providerCallsMade=false, quantumHardwareUsed=false."
+    )
+
+
+def _council_command(args: argparse.Namespace) -> int:
+    started = time.perf_counter()
+    try:
+        context = _frame_council_context(args)
+        if args.prompt_pack:
+            pack = build_prompt_pack(context)
+            if args.markdown:
+                sys.stdout.write(pack["markdown"])
+            else:
+                _emit_json(pack)
+            return 0
+        transcript = run_offline_council(context)
+        duration_ms = max(0, round((time.perf_counter() - started) * 1000))
+        receipt = None
+        if args.record:
+            store = LedgerStore(args.db or resolve_ledger_path(HERE))
+            try:
+                receipt = store.record_council_bundle(
+                    transcript=transcript,
+                    duration_ms=duration_ms,
+                )
+            finally:
+                store.close()
+    except (LedgerError, ValueError) as exc:
+        code = getattr(exc, "code", "invalid_request")
+        print(f"Council error [{code}]: {exc}", file=sys.stderr)
+        return 2
+
+    if args.json:
+        _emit_json(transcript)
+    else:
+        _print_council_human(transcript)
+    if receipt is not None:
+        print(
+            f"Ledger: recorded council session {receipt['session']['id']} and run {receipt['run']['id']} "
+            "(advisory only; gates unchanged).",
+            file=sys.stderr,
+        )
+    return 0
+
+
+def _council_ingest_command(args: argparse.Namespace) -> int:
+    started = time.perf_counter()
+    try:
+        raw = _read_json_input(args.transcript, max_bytes=240_000)
+        readiness = evaluation_readiness.current_readiness(HERE)
+        task_info = raw.get("task") if isinstance(raw, dict) else None
+        task_name = task_info.get("name") if isinstance(task_info, dict) else None
+        evidence_packet = None
+        expected_sha = None
+        if args.task or task_name:
+            candidate = _resolve_task_path(args.task or f"tasks/{task_name}")
+            if not (candidate / "task.yaml").is_file():
+                raise LedgerError("Transcript names a task that is not present locally; cannot verify its digest.")
+            framed = build_task_context(candidate, repo=HERE)
+            evidence_packet = framed.evidence
+            expected_sha = framed.task_sha256
+        validated = validate_transcript(
+            raw,
+            readiness=readiness,
+            evidence_packet=evidence_packet,
+            expected_task_sha256=expected_sha,
+        )
+        duration_ms = max(0, round((time.perf_counter() - started) * 1000))
+        store = LedgerStore(args.db or resolve_ledger_path(HERE))
+        try:
+            receipt = store.record_council_bundle(
+                transcript=validated,
+                duration_ms=duration_ms,
+                idempotency_prefix=args.idempotency_key,
+            )
+        finally:
+            store.close()
+    except LedgerError as exc:
+        print(f"Transcript rejected [{exc.code}]: {exc}", file=sys.stderr)
+        return 2
+    _emit_json(
+        {
+            "accepted": True,
+            "session": receipt["session"],
+            "runId": receipt["run"]["id"],
+            "consensusIsAdvisory": True,
+            "executionAllowed": receipt["session"]["readinessExecutionAllowed"],
+            "note": "Stored as an advisory transcript; readiness gates and score trust tiers were not modified.",
+        }
+    )
+    return 0
+
+
+def _ledger_command(args: argparse.Namespace) -> int:
+    store = LedgerStore(args.db or resolve_ledger_path(HERE))
+    try:
+        action = args.ledger_action
+        if action == "stats":
+            payload: Any = store.stats()
+        elif action == "server-upsert":
+            body = _read_json_input(args.file)
+            payload = store.register_server(body)
+        elif action == "servers":
+            payload = store.get_server(args.server_key) if args.server_key else store.list_servers()
+        elif action == "run-record":
+            payload = store.record_run(_read_json_input(args.file))
+        elif action == "runs":
+            payload = store.list_runs(
+                limit=args.limit,
+                server_key=args.server_key,
+                run_kind=args.run_kind,
+                task_name=args.task,
+                status=args.status,
+            )
+        elif action == "score-record":
+            payload = store.record_score(_read_json_input(args.file))
+        elif action == "scores":
+            payload = store.list_scores(
+                limit=args.limit,
+                task_name=args.task,
+                metric_name=args.metric,
+                trust_tier=args.trust_tier,
+                subject_id=args.subject_id,
+            )
+        elif action == "rankings":
+            payload = store.rank_scores(
+                task_name=args.task,
+                metric_name=args.metric,
+                trust_tier=args.trust_tier,
+                limit=args.limit,
+            )
+        elif action == "score-summary":
+            payload = store.score_summary(task_name=args.task)
+        elif action == "health":
+            payload = store.health_summary(server_key=args.server_key)
+        elif action == "councils":
+            payload = (
+                store.get_council_session(args.session_id)
+                if args.session_id
+                else store.list_council_sessions(
+                    limit=args.limit, task_name=args.task, include_transcripts=args.transcripts
+                )
+            )
+        else:  # pragma: no cover - argparse enforces choices
+            raise LedgerError(f"Unknown ledger action: {action}")
+    except LedgerError as exc:
+        print(f"Ledger error [{exc.code}]: {exc}", file=sys.stderr)
+        return 2
+    finally:
+        store.close()
+    _emit_json(payload)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="studio.py",
@@ -626,6 +932,82 @@ def build_parser() -> argparse.ArgumentParser:
     )
     solve.add_argument("task", help="Task directory with studio_search.solver in task.yaml")
     solve.add_argument("--json", action="store_true", help="Emit machine-readable solver results")
+    solve.add_argument(
+        "--record",
+        action="store_true",
+        help="Also record the run, solver score, QAOA expectation, and exact baseline in the local SQLite ledger",
+    )
+    solve.add_argument("--db", help="Ledger path (default: STUDIO_LEDGER_DB or .studio/ledger.sqlite3)")
+
+    council = subparsers.add_parser(
+        "council",
+        help="Deliberate as five Studio mindsets (offline) or export a single-model prompt pack",
+    )
+    council.add_argument("task", nargs="?", help="Optional task directory; omit for an architecture review")
+    council.add_argument("--intent", choices=INTENTS, default=None, help="Deliberation intent")
+    council.add_argument("--question", help="Specific review question or goal (max 2000 chars)")
+    council.add_argument(
+        "--solve",
+        action="store_true",
+        help="Run the task's declarative local solver first and attach its real output as evidence",
+    )
+    council.add_argument(
+        "--prompt-pack",
+        action="store_true",
+        help="Export the single-model five-mindset brief instead of running the offline engine (no model call)",
+    )
+    output_group = council.add_mutually_exclusive_group()
+    output_group.add_argument("--json", action="store_true", help="Emit full JSON transcript or prompt pack")
+    output_group.add_argument("--markdown", action="store_true", help="With --prompt-pack, print only Markdown")
+    council.add_argument("--record", action="store_true", help="Persist the offline deliberation to the ledger")
+    council.add_argument("--db", help="Ledger path (default: STUDIO_LEDGER_DB or .studio/ledger.sqlite3)")
+
+    ingest = subparsers.add_parser(
+        "council-ingest",
+        help="Validate and store a single-model five-mindset transcript without weakening gates",
+    )
+    ingest.add_argument("transcript", help="Transcript JSON file, or '-' for stdin (max 240000 bytes)")
+    ingest.add_argument("--task", help="Task directory to verify against (default: tasks/<transcript.task.name>)")
+    ingest.add_argument("--db", help="Ledger path (default: STUDIO_LEDGER_DB or .studio/ledger.sqlite3)")
+    ingest.add_argument("--idempotency-key", help="Explicit retry prefix")
+
+    ledger = subparsers.add_parser("ledger", help="Inspect or append to the provenance-bound SQLite ledger")
+    ledger_sub = ledger.add_subparsers(dest="ledger_action", required=True)
+    for name in (
+        "stats",
+        "servers",
+        "server-upsert",
+        "runs",
+        "run-record",
+        "scores",
+        "score-record",
+        "rankings",
+        "score-summary",
+        "health",
+        "councils",
+    ):
+        sub = ledger_sub.add_parser(name)
+        sub.add_argument("--db", help="Ledger path (default: STUDIO_LEDGER_DB or .studio/ledger.sqlite3)")
+        if name in ("server-upsert", "run-record", "score-record"):
+            sub.add_argument("--file", required=True, help="JSON payload file, or '-' for stdin")
+        if name in ("servers", "runs", "health"):
+            sub.add_argument("--server-key", help="Filter or fetch by serverKey")
+        if name in ("runs", "scores", "rankings", "councils"):
+            sub.add_argument("--limit", type=int, default=50)
+        if name in ("runs", "scores", "rankings", "score-summary", "councils"):
+            required_task = name == "rankings"
+            sub.add_argument("--task", required=required_task, help="Task slug")
+        if name == "runs":
+            sub.add_argument("--run-kind")
+            sub.add_argument("--status")
+        if name in ("scores", "rankings"):
+            sub.add_argument("--metric", default="objective" if name == "rankings" else None)
+            sub.add_argument("--trust-tier")
+        if name == "scores":
+            sub.add_argument("--subject-id")
+        if name == "councils":
+            sub.add_argument("--session-id", help="Fetch one session including its transcript")
+            sub.add_argument("--transcripts", action="store_true", help="Include transcripts in list output")
     report = subparsers.add_parser("report", help="Show local run-log metadata; log contents stay hidden by default")
     report.add_argument("task", help="Task directory")
     report.add_argument("--tail", type=int, default=0, help="Explicitly display the last N log lines (may contain sensitive data)")
@@ -664,7 +1046,24 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "test":
         return _run_tests()
     if args.command == "solve":
-        return _solve_task(args.task, args.json)
+        return _solve_task(
+            args.task,
+            args.json,
+            record=args.record,
+            db=args.db,
+        )
+    if args.command == "council":
+        if args.intent is None:
+            args.intent = (
+                "prompt_pack"
+                if args.prompt_pack
+                else ("architecture_review" if not args.task else ("local_solve" if args.solve else "task_review"))
+            )
+        return _council_command(args)
+    if args.command == "council-ingest":
+        return _council_ingest_command(args)
+    if args.command == "ledger":
+        return _ledger_command(args)
     if args.command == "report":
         if args.tail < 0 or args.tail > 500:
             parser.error("--tail must be between 0 and 500")
@@ -676,4 +1075,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except BrokenPipeError:  # e.g. `studio.py council ... | head`
+        try:
+            sys.stdout.close()
+        finally:
+            raise SystemExit(0)
