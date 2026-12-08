@@ -25,6 +25,7 @@ from .domain import (
     LedgerNotFoundError,
     LedgerPayloadTooLargeError,
     ReferenceNotFoundError,
+    UnsupportedMediaTypeError,
     canonical_json,
     object_sha256,
 )
@@ -50,6 +51,7 @@ __all__ = [
     "LedgerNotFoundError",
     "LedgerPayloadTooLargeError",
     "ReferenceNotFoundError",
+    "UnsupportedMediaTypeError",
     "DEFAULT_LEDGER_ENV",
     "LedgerStore",
     "resolve_ledger_path",

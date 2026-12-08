@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from studio_codec import toon as toon_codec
+from studio_codec import xml_backbone
+
 from .context import CouncilContext
 from .engine import SCHEMA_VERSION
 from .principles import PRINCIPLES, RUBRIC
@@ -121,7 +124,7 @@ def build_prompt_pack(context: CouncilContext) -> dict[str, Any]:
         "rubric": [dict(item) for item in RUBRIC],
         "evidencePacket": dict(context.evidence),
     }
-    return {
+    pack = {
         "format": PROMPT_PACK_VERSION,
         "orchestration": "single-model-five-mindsets",
         "providerCallsMade": False,
@@ -135,6 +138,23 @@ def build_prompt_pack(context: CouncilContext) -> dict[str, Any]:
         "outputContract": output_contract,
         "markdown": render_prompt_markdown(brief, seats, principles, output_contract),
     }
+    # Alternate wire views over the identical JSON data model. TOON compresses
+    # the uniform seat/principle tables; XML supplies the explicit document
+    # spine. Neither replaces the canonical JSON fields above.
+    toon_view = toon_codec.encode(pack)
+    xml_view = xml_backbone.render_council_prompt(pack)
+    pack["toon"] = toon_view
+    pack["xml"] = xml_view
+    pack["wire"] = {
+        "json": "canonical (digests, SQLite, REST default)",
+        "toon": "text/toon (TOON v4.4; compact for uniform tables)",
+        "xml": "application/xml (data-framed backbone)",
+        "toonBytes": len(toon_view.encode("utf-8")),
+        "xmlBytes": len(xml_view.encode("utf-8")),
+        "jsonBytes": len(json.dumps(pack.get("brief", {}), ensure_ascii=False).encode("utf-8")),
+        "note": "All three views decode to this same prompt pack before validation.",
+    }
+    return pack
 
 
 def render_prompt_markdown(

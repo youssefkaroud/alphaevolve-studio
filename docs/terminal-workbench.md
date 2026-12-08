@@ -68,7 +68,30 @@ export ALPHAEVOLVE_REPO=/path/to/alphaevolve
 python3 studio.py run tasks/schedule_demo --dry-run
 ```
 
-Both `--eval-only` and live candidate runs are currently stopped by the readiness gate before Docker access or hidden-key input. If trusted scoring and adversarial isolation are later approved, live runs will still require `--allow-paid-model-calls` and `GEMINI_API_KEY`. The flag is a consent gate, **not** a spending cap; configure provider-side spending controls separately. The launcher hides interactive key entry but cannot guarantee that upstream runner code will not expose an inherited environment variable.
+Both `--eval-only` and live candidate runs are currently stopped by the readiness gate before Docker access or hidden-key input. If trusted scoring and adversarial isolation are later approved, live runs will still require `--allow-paid-model-calls` and the selected provider's key variable. The flag is a consent gate, **not** a spending cap; configure provider-side spending controls separately. The launcher hides interactive key entry but cannot guarantee that upstream runner code will not expose an inherited environment variable.
+
+### Providers other than Gemini
+
+Gemini is still the default. The runner accepts:
+
+```bash
+python3 studio.py run tasks/schedule_demo --repo /path/to/alphaevolve --dry-run \
+  --provider openai --model gpt-4o-mini            # OPENAI_API_KEY
+python3 studio.py run tasks/schedule_demo --repo /path/to/alphaevolve --dry-run \
+  --provider anthropic --model claude-3-5-haiku-latest   # ANTHROPIC_API_KEY
+python3 studio.py run tasks/schedule_demo --repo /path/to/alphaevolve --dry-run \
+  --provider custom --base-url http://127.0.0.1:8080/v1  # local server; loopback allowed only here
+```
+
+`--api-key-env NAME` overrides which environment variable is consulted. Studio
+accepts only the variable *name*, never a value, in flags, payloads, logs, or
+docs. A temporary copy of `components/llm_client.py` is replaced with an
+adapter that keeps upstream's `GenAILLMClient` surface (`generate`,
+`generate_async`, `get_state`, `set_state`) and speaks OpenAI-compatible,
+Anthropic, or Gemini over stdlib HTTP (the official `google-genai` SDK is used
+for Gemini when installed). The child process receives a credential-scrubbed
+environment, and `run_secure.sh` prompts for the hidden key of the selected
+provider strictly after the readiness gate.
 
 ## Validation behavior and boundaries
 

@@ -264,12 +264,14 @@ public final class LocalStudioServer implements AutoCloseable {
       return;
     }
     if ("POST".equals(method) && "/api/v1/requests/preview".equals(path)) {
-      byte[] body = readJsonBody(exchange);
-      Map<String, Object> request = parseObject(body);
+      byte[] body = readBody(exchange, true);
+      Map<String, Object> request = parseObject(body, wireFormat(exchange));
       requireOnlyFields(request, PREVIEW_FIELDS);
       rejectCredentialLikeText(request);
-      ProcessResult result = runPython(Arrays.asList(
-          root.resolve("request_optimizer.py").toString(), "--stdin-json"), body);
+      // Forward canonical JSON so the preview helper sees exactly one format.
+    byte[] canonicalBody = writeJsonBytes(request);
+    ProcessResult result = runPython(Arrays.asList(
+          root.resolve("request_optimizer.py").toString(), "--stdin-json"), canonicalBody);
       if (result.exitCode != 0) {
         sendJson(exchange, 400, safePythonError(result.output));
       } else {
@@ -278,7 +280,7 @@ public final class LocalStudioServer implements AutoCloseable {
       return;
     }
     if ("POST".equals(method) && "/api/v1/tasks".equals(path)) {
-      Map<String, Object> request = parseObject(readJsonBody(exchange));
+      Map<String, Object> request = parseObject(readBody(exchange, true), wireFormat(exchange));
       requireOnlyFields(request, TASK_FIELDS);
       String name = requireString(request, "name", 64, true);
       String template = requireString(request, "template", 64, true);
@@ -306,7 +308,7 @@ public final class LocalStudioServer implements AutoCloseable {
       return;
     }
     if ("POST".equals(method) && "/api/v1/tasks/validate".equals(path)) {
-      Map<String, Object> request = parseObject(readJsonBody(exchange));
+      Map<String, Object> request = parseObject(readBody(exchange, true), wireFormat(exchange));
       requireOnlyFields(request, setOf("name"));
       String name = requireString(request, "name", 64, true);
       if (!SAFE_NAME.matcher(name).matches()) {
@@ -341,7 +343,7 @@ public final class LocalStudioServer implements AutoCloseable {
       return;
     }
     if ("POST".equals(method) && "/api/v1/evaluations".equals(path)) {
-      Map<String, Object> request = parseObject(readJsonBody(exchange));
+      Map<String, Object> request = parseObject(readBody(exchange, true), wireFormat(exchange));
       requireOnlyFields(request, EVALUATION_FIELDS);
       rejectCredentialLikeText(request);
       requireString(request, "taskName", 64, true);
@@ -480,7 +482,7 @@ public final class LocalStudioServer implements AutoCloseable {
     Map<String, Object> query = parseQuery(exchange.getRequestURI().getRawQuery());
     Object requestBody = null;
     if ("POST".equals(method) || "PUT".equals(method)) {
-      requestBody = parseObject(readJsonBody(exchange));
+      requestBody = parseObject(readBody(exchange, true), wireFormat(exchange));
       if (bodyServerKey != null) {
         Map<String, Object> serverBody = new LinkedHashMap<>(asObject(requestBody));
         Object supplied = serverBody.get("serverKey");
@@ -703,15 +705,28 @@ public final class LocalStudioServer implements AutoCloseable {
   }
 
   private static byte[] readJsonBody(HttpExchange exchange) throws IOException {
+    return readBody(exchange, true);
+  }
+
+  /**
+   * Read one bounded request body. JSON stays the default; TOON (text/toon) and
+   * XML (application/xml) are alternate wire views decoded by the single Python
+   * codec into the same object model, so every downstream validation rule is
+   * byte-for-byte the one used by the CLI. {@code allowAlternateWire=false}
+   * keeps binary/passthrough endpoints JSON-only.
+   */
+  private static byte[] readBody(HttpExchange exchange, boolean allowAlternateWire) throws IOException {
     String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
-    if (contentType == null || !contentType.toLowerCase().startsWith("application/json")) {
-      throw new ApiFailure(415, "Content-Type must be application/json.");
+    String mediaType = contentType == null ? "" : contentType.toLowerCase().split(";", 2)[0].trim();
+    if (!mediaType.equals("application/json")
+        && !(allowAlternateWire && (mediaType.equals("text/toon") || mediaType.equals("application/xml")))) {
+      throw new ApiFailure(415, "Content-Type must be application/json, text/toon, or application/xml.");
     }
     String lengthHeader = exchange.getRequestHeaders().getFirst("Content-Length");
     if (lengthHeader != null) {
       try {
         if (Long.parseLong(lengthHeader) > MAX_BODY_BYTES) {
-          throw new ApiFailure(413, "JSON request body exceeds the local size limit.");
+          throw new ApiFailure(413, "Request body exceeds the local size limit.");
         }
       } catch (NumberFormatException invalidLength) {
         throw new ApiFailure(400, "Invalid Content-Length header.");
@@ -723,17 +738,94 @@ public final class LocalStudioServer implements AutoCloseable {
       int count;
       while ((count = input.read(buffer)) != -1) {
         total += count;
-        if (total > MAX_BODY_BYTES) throw new ApiFailure(413, "JSON request body exceeds the local size limit.");
+        if (total > MAX_BODY_BYTES) throw new ApiFailure(413, "Request body exceeds the local size limit.");
         output.write(buffer, 0, count);
       }
       return output.toByteArray();
     }
   }
 
-  private static Map<String, Object> parseObject(byte[] body) {
+  private static String wireFormat(HttpExchange exchange) {
+    String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+    if (contentType == null) return "json";
+    String mediaType = contentType.toLowerCase().split(";", 2)[0].trim();
+    if (mediaType.equals("text/toon")) return "toon";
+    if (mediaType.equals("application/xml")) return "xml";
+    return "json";
+  }
+
+  /**
+   * Parse a body in JSON, TOON, or XML through the Python codec bridge
+   * ({@code studio_api.py decodePayload}). The codec enforces the documented
+   * byte/depth/node limits; the resulting map is then validated by the same
+   * Java handlers as a JSON body.
+   */
+  private Map<String, Object> parseObject(byte[] body, String format) {
+    if (!"json".equals(format)) {
+      return decodeAlternateWire(body, format);
+    }
     Object parsed = JsonCodec.parse(decodeUtf8(body));
     if (!(parsed instanceof Map<?, ?>)) throw new IllegalArgumentException("JSON request must be an object.");
     return asObject(parsed);
+  }
+
+  private Map<String, Object> decodeAlternateWire(byte[] body, String format) {
+    String python = System.getenv("PYTHON_BIN");
+    if (python == null || python.isBlank()) python = "python3";
+    ProcessBuilder builder = new ProcessBuilder(
+        python, root.resolve("studio_api.py").toString(), "--decode-payload", format);
+    builder.directory(root.toFile());
+    builder.redirectErrorStream(false);
+    String raw = decodeUtf8(body);
+    Map<String, String> environment = builder.environment();
+    environment.remove("GEMINI_API_KEY");
+    environment.remove("GOOGLE_API_KEY");
+    environment.remove("GOOGLE_APPLICATION_CREDENTIALS");
+    environment.remove("OPENAI_API_KEY");
+    environment.remove("ANTHROPIC_API_KEY");
+    environment.remove("STUDIO_MODEL_API_KEY");
+    try {
+      Process process = builder.start();
+      try (OutputStream stdin = process.getOutputStream()) {
+        stdin.write(raw.getBytes(StandardCharsets.UTF_8));
+      }
+      byte[] output = readAllBounded(process.getInputStream(), MAX_PROCESS_OUTPUT_BYTES);
+      byte[] error = readAllBounded(process.getErrorStream(), MAX_PROCESS_OUTPUT_BYTES);
+      if (!process.waitFor(30, TimeUnit.SECONDS)) {
+        process.destroyForcibly();
+        throw new ApiFailure(503, "Wire-format decoder timed out.");
+      }
+      if (process.exitValue() != 0) {
+        throw new ApiFailure(415, "Request body is not valid " + format.toUpperCase() + " for this endpoint.");
+      }
+      Object parsed = JsonCodec.parse(decodeUtf8(output));
+      if (!(parsed instanceof Map<?, ?>)) {
+        throw new ApiFailure(415, "Decoded " + format.toUpperCase() + " payload must be an object.");
+      }
+      if (error.length > 0) {
+        // Decoder warnings are intentionally ignored; failures are handled by exit code.
+      }
+      return asObject(parsed);
+    } catch (IOException exception) {
+      throw new ApiFailure(503, "Wire-format decoder is unavailable.");
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new ApiFailure(503, "Wire-format decoder was interrupted.");
+    }
+  }
+
+  private static byte[] readAllBounded(InputStream input, int limit) throws IOException {
+    try (InputStream stream = input; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+      byte[] buffer = new byte[8192];
+      int total = 0;
+      int count;
+      while ((count = stream.read(buffer)) != -1) {
+        if (total + count > limit) throw new ApiFailure(413, "Decoder output exceeded the local size limit.");
+        output.write(buffer, 0, count);
+        total += count;
+      }
+      return output.toByteArray();
+    }
   }
 
   @SuppressWarnings("unchecked")
@@ -776,6 +868,62 @@ public final class LocalStudioServer implements AutoCloseable {
 
   private static void optionalString(Map<String, Object> request, String field, int maxBytes) {
     if (request.containsKey(field)) requireString(request, field, maxBytes, false);
+  }
+
+  private static byte[] writeJsonBytes(Map<String, Object> value) {
+    return encodeJson(value).getBytes(StandardCharsets.UTF_8);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static String encodeJson(Object value) {
+    if (value == null) return "null";
+    if (value instanceof String) return quoteJson((String) value);
+    if (value instanceof Boolean) return value.toString();
+    if (value instanceof BigDecimal) return ((BigDecimal) value).toPlainString();
+    if (value instanceof Number) return value.toString();
+    if (value instanceof Map<?, ?>) {
+      StringBuilder builder = new StringBuilder("{");
+      boolean first = true;
+      for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+        if (!first) builder.append(',');
+        first = false;
+        builder.append(quoteJson(String.valueOf(entry.getKey()))).append(':');
+        builder.append(encodeJson(entry.getValue()));
+      }
+      return builder.append('}').toString();
+    }
+    if (value instanceof List<?>) {
+      StringBuilder builder = new StringBuilder("[");
+      boolean first = true;
+      for (Object item : (List<Object>) value) {
+        if (!first) builder.append(',');
+        first = false;
+        builder.append(encodeJson(item));
+      }
+      return builder.append(']').toString();
+    }
+    return quoteJson(String.valueOf(value));
+  }
+
+  private static String quoteJson(String text) {
+    StringBuilder builder = new StringBuilder("\"");
+    for (int index = 0; index < text.length(); index++) {
+      char character = text.charAt(index);
+      switch (character) {
+        case '"': builder.append("\\\""); break;
+        case '\\': builder.append("\\\\"); break;
+        case '\n': builder.append("\\n"); break;
+        case '\r': builder.append("\\r"); break;
+        case '\t': builder.append("\\t"); break;
+        default:
+          if (character < 0x20) {
+            builder.append(String.format("\\u%04x", (int) character));
+          } else {
+            builder.append(character);
+          }
+      }
+    }
+    return builder.append('"').toString();
   }
 
   private static String decodeUtf8(byte[] bytes) {

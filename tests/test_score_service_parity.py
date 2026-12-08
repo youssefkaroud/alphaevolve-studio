@@ -476,6 +476,18 @@ class ScoreServiceParityTest(unittest.TestCase):
                         )
                 self.assertEqual(names, list(fields))
 
+    def test_credential_body_guard_is_wired_as_body_advice(self) -> None:
+        source = (JAVA_ROOT / "web/CredentialBodyGuardAdvice.java").read_text(encoding="utf-8")
+        # RequestBodyAdviceAdapter applies without the AOP starter; assert that wiring, plus
+        # that the guard actually runs on the deserialized tree rather than on raw text.
+        self.assertIn("@RestControllerAdvice", source)
+        self.assertIn("extends RequestBodyAdviceAdapter", source)
+        self.assertIn("public boolean supports(", source)
+        self.assertIn("public Object afterBodyRead(", source)
+        self.assertIn('guard.guardTree(mapper.valueToTree(body)', source)
+        pom = (SERVICE / "pom.xml").read_text(encoding="utf-8")
+        self.assertNotIn("spring-boot-starter-aop", pom)
+
     def test_configuration_is_fail_closed_and_contains_no_secrets(self) -> None:
         app = yaml.safe_load((SERVICE / "src/main/resources/application.yml").read_text(encoding="utf-8"))
         self.assertEqual(app["server"]["address"], "${SCORE_SERVICE_HOST:127.0.0.1}")

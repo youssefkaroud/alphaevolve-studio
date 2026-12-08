@@ -709,11 +709,14 @@ paths:
       operationId: buildCouncilPromptPack
       summary: Export a single-model five-mindset multi-round prompt pack
       description: >-
-        Produces JSON and a ready-to-paste Markdown brief for ONE model playing
-        all five mindsets in isolated passes. Makes no model call, needs no API
-        key, and embeds only non-secret task metadata, rubric, guardrails, and
-        the output contract. Returned model output can be submitted to
-        `/council/transcripts` for validation.
+        Produces canonical JSON plus a ready-to-paste Markdown brief for ONE
+        model playing all five mindsets in isolated passes, and carries the same
+        pack as an alternate TOON (`text/toon`, TOON v4.4) view and an XML
+        backbone (`application/xml`, untrusted text framed as data). Makes no
+        model call, needs no API key, and embeds only non-secret task metadata,
+        rubric, guardrails, and the output contract. Returned model output can be
+        submitted to `/council/transcripts` for validation in any of the three
+        wire formats.
       requestBody:
         required: false
         content:
@@ -752,10 +755,27 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKeyHeader'
       requestBody:
         required: true
+        description: >-
+          Canonical JSON object, a TOON v4.4 document (`text/toon`), or an XML
+          backbone (`application/xml`). TOON/XML bodies are decoded to the same
+          object model before validation; a body that fails decoding returns 415
+          `unsupported_media_type`.
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/CouncilTranscript'
+          text/toon:
+            schema:
+              type: string
+            example: |
+              schemaVersion: studio.council/v1
+              mode: single_model_transcript
+          application/xml:
+            schema:
+              type: string
+            example: |
+              <?xml version="1.0" encoding="UTF-8"?>
+              <council-transcript schemaVersion="studio.council/v1" mode="single_model_transcript"/>
       responses:
         '201':
           description: Transcript validated and stored as an advisory session.
@@ -781,6 +801,12 @@ paths:
           $ref: '#/components/responses/IdempotencyConflict'
         '413':
           description: Transcript exceeds 240000 canonical bytes or transport limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          description: Alternate wire body could not be decoded as TOON or XML.
           content:
             application/json:
               schema:
@@ -2503,3 +2529,24 @@ components:
         markdown:
           type: string
           description: Ready-to-paste single-model brief; contains no credentials.
+        toon:
+          type: string
+          description: >-
+            The same pack rendered as TOON v4.4 (text/toon). Compact for the
+            uniform seat and principle tables; decodes back to this object.
+        xml:
+          type: string
+          description: >-
+            The same pack as an XML backbone. Task text, questions, and evidence
+            are marked role="data" untrusted="true" and never treated as instructions.
+        wire:
+          type: object
+          description: Sizes and roles of the three wire views; JSON stays canonical.
+          properties:
+            json: { type: string }
+            toon: { type: string }
+            xml: { type: string }
+            toonBytes: { type: integer, minimum: 0 }
+            xmlBytes: { type: integer, minimum: 0 }
+            jsonBytes: { type: integer, minimum: 0 }
+            note: { type: string }

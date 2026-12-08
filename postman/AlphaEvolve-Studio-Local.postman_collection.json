@@ -6,7 +6,50 @@
   },
   "item": [
     {
-      "name": "GET Service status \u2014 offline and no credential acceptance",
+      "name": "POST Council transcript (TOON) — text/toon decodes into the same validator",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "text/toon"
+          },
+          {
+            "key": "X-Studio-Client",
+            "value": "local-rest"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/council/transcripts",
+        "body": {
+          "mode": "raw",
+          "raw": "schemaVersion: studio.council/v1\nmode: single_model_transcript\nintent: candidate_execution\n",
+          "options": {
+            "raw": {
+              "language": "text"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('TOON body is decoded, not accepted as JSON', function () {",
+              "  pm.expect(pm.response.code).to.be.oneOf([400, 422]);",
+              "});",
+              "pm.test('Error envelope names a Studio code', function () {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.code).to.be.a('string');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "GET Service status — offline and no credential acceptance",
       "request": {
         "method": "GET",
         "header": [
@@ -43,7 +86,7 @@
       ]
     },
     {
-      "name": "GET Readiness \u2014 trusted scoring and isolation are blocked",
+      "name": "GET Readiness — trusted scoring and isolation are blocked",
       "request": {
         "method": "GET",
         "header": [
@@ -78,7 +121,7 @@
       ]
     },
     {
-      "name": "GET Catalogue \u2014 local tasks and templates",
+      "name": "GET Catalogue — local tasks and templates",
       "request": {
         "method": "GET",
         "header": [
@@ -110,7 +153,7 @@
       ]
     },
     {
-      "name": "POST Static validation \u2014 existing sonar_fusion task",
+      "name": "POST Static validation — existing sonar_fusion task",
       "request": {
         "method": "POST",
         "header": [
@@ -154,7 +197,7 @@
       ]
     },
     {
-      "name": "POST Request preview \u2014 exact duplicate-only context compaction",
+      "name": "POST Request preview — exact duplicate-only context compaction",
       "request": {
         "method": "POST",
         "header": [
@@ -206,7 +249,7 @@
       ]
     },
     {
-      "name": "POST Credential field \u2014 rejected without echo",
+      "name": "POST Credential field — rejected without echo",
       "request": {
         "method": "POST",
         "header": [
@@ -248,7 +291,7 @@
       ]
     },
     {
-      "name": "POST Evaluation \u2014 blocked, not stored, not executed",
+      "name": "POST Evaluation — blocked, not stored, not executed",
       "request": {
         "method": "POST",
         "header": [
@@ -294,7 +337,7 @@
       ]
     },
     {
-      "name": "GET Swagger/OpenAPI contract \u2014 served document matches API version",
+      "name": "GET Swagger/OpenAPI contract — served document matches API version",
       "request": {
         "method": "GET",
         "header": [
@@ -334,7 +377,7 @@
       ]
     },
     {
-      "name": "GET Swagger UI /docs \u2014 same-origin external initializer under strict CSP",
+      "name": "GET Swagger UI /docs — same-origin external initializer under strict CSP",
       "request": {
         "method": "GET",
         "header": [
@@ -374,7 +417,7 @@
       ]
     },
     {
-      "name": "PUT Server \u2014 upsert loopback workbench with executionAllowed=false",
+      "name": "PUT Server — upsert loopback workbench with executionAllowed=false",
       "request": {
         "method": "PUT",
         "header": [
@@ -418,7 +461,7 @@
       ]
     },
     {
-      "name": "POST Server \u2014 executionAllowed=true is refused (422)",
+      "name": "POST Server — executionAllowed=true is refused (422)",
       "request": {
         "method": "POST",
         "header": [
@@ -458,7 +501,7 @@
       ]
     },
     {
-      "name": "POST Run \u2014 record health/latency observation via Idempotency-Key",
+      "name": "POST Run — record health/latency observation via Idempotency-Key",
       "request": {
         "method": "POST",
         "header": [
@@ -509,7 +552,7 @@
       ]
     },
     {
-      "name": "POST Run \u2014 conflicting reuse of Idempotency-Key returns 409",
+      "name": "POST Run — conflicting reuse of Idempotency-Key returns 409",
       "request": {
         "method": "POST",
         "header": [
@@ -553,7 +596,7 @@
       ]
     },
     {
-      "name": "GET Health \u2014 per-server min/mean/max latency and non-percentile note",
+      "name": "GET Health — per-server min/mean/max latency and non-percentile note",
       "request": {
         "method": "GET",
         "header": [
@@ -585,7 +628,7 @@
       ]
     },
     {
-      "name": "POST Score \u2014 untrusted candidate claim stored for audit, never rankable",
+      "name": "POST Score — untrusted candidate claim stored for audit, never rankable",
       "request": {
         "method": "POST",
         "header": [
@@ -633,7 +676,7 @@
       ]
     },
     {
-      "name": "POST Solve \u2014 real p=1 QAOA classical simulation records 3 separate score rows",
+      "name": "POST Solve — real p=1 QAOA classical simulation records 3 separate score rows",
       "request": {
         "method": "POST",
         "header": [
@@ -694,7 +737,7 @@
       ]
     },
     {
-      "name": "GET Rankings \u2014 tiers are isolated and untrusted claim is excluded",
+      "name": "GET Rankings — tiers are isolated and untrusted claim is excluded",
       "request": {
         "method": "GET",
         "header": [
@@ -734,7 +777,7 @@
       ]
     },
     {
-      "name": "POST Council \u2014 candidate_execution intent is vetoed while gates are closed",
+      "name": "POST Council — candidate_execution intent is vetoed while gates are closed",
       "request": {
         "method": "POST",
         "header": [
@@ -792,7 +835,7 @@
       ]
     },
     {
-      "name": "POST Council transcript \u2014 gate escalation attempt returns 422",
+      "name": "POST Council transcript — gate escalation attempt returns 422",
       "request": {
         "method": "POST",
         "header": [
@@ -832,7 +875,7 @@
       ]
     },
     {
-      "name": "POST Council prompt pack \u2014 single-model five-mindset brief needs no key",
+      "name": "POST Council prompt pack — single-model five-mindset brief needs no key",
       "request": {
         "method": "POST",
         "header": [
@@ -875,6 +918,12 @@
               "  pm.expect(body.apiKeyRequired).to.eql(false);",
               "  pm.expect(body.providerCallsMade).to.eql(false);",
               "  pm.expect(body.markdown).to.include(body.brief.task.taskYamlSha256);",
+              "});",
+              "pm.test('Prompt pack carries TOON and XML views', function () {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.toon).to.be.a('string');",
+              "  pm.expect(body.xml).to.be.a('string');",
+              "  pm.expect(body.wire.toon).to.include('TOON');",
               "});"
             ]
           }

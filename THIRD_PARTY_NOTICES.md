@@ -1,5 +1,13 @@
 # Third-party notices
 
+## Google DeepMind AlphaEvolve model-client surface (`components/llm_client.py`)
+
+`studio_providers/llm_client.py` is Studio's own drop-in replacement for upstream `components/llm_client.py`. It reimplements the small client surface the official runner calls — `generate(prompt, model_name=None, system_instruction=None)`, `generate_async`, `get_state`, `set_state`, and the `GenAILLMClient` class name with weighted model selection — so that the unchanged upstream loop can run against Gemini (default, via the official `google-genai` SDK when installed), any OpenAI-compatible endpoint, Anthropic's Messages API, or a self-hosted loopback server. It talks HTTP through the Python standard library only and contains no copy of the upstream implementation.
+
+- Surface observed at: <https://github.com/google-deepmind/alphaevolve/blob/c42694909d50f92cb01c2d50916f022b1c7e74d1/src/components/llm_client.py>
+- Copyright: 2026 Google LLC
+- Original licence: Apache License, Version 2.0
+
 ## Google DeepMind AlphaEvolve evaluator parser
 
 `run_task.py` contains a short source-text fragment adapted from the `DockerEvaluator._parse_result` method in Google DeepMind's AlphaEvolve repository. The fragment is used to identify the reviewed upstream parser and patch a temporary copy; the upstream checkout is not modified.
@@ -10,6 +18,40 @@
 - Studio modification: reject zero or multiple result separators rather than selecting the last stdout segment.
 
 The Apache License, Version 2.0 text is included in `LICENSE`. AlphaEvolve Studio is an independent project and is not affiliated with, endorsed by, or maintained by Google DeepMind. This repository is the official public home of the independent Studio project, not an official Google DeepMind product.
+
+## TOON format specification (`toon-format/spec`)
+
+`studio_codec/toon.py` is an independent, stdlib-only implementation of the TOON (Token-Oriented Object Notation) v4.4 specification: the encoder follows the canonical forms of §7-§10 and the decoder implements the strict rules and error conditions of §14 plus documented byte/line/depth/node limits. No TypeScript source from the reference implementation (`@toon-format/toon`) or its CLI is vendored; the code was written for this project from the published specification text. Studio documents one deliberate deviation: integral floats are emitted with a fractional part (`1.0`, `0.0`) rather than the specification's `1`/`0`, so a TOON round-trip preserves Python's float-vs-integer distinction and therefore the canonical-JSON SHA-256 digests used for provenance.
+
+- Specification: <https://github.com/toon-format/spec/blob/main/SPEC.md>
+- Copyright: (c) 2025-PRESENT Johann Schopplich
+- Licence: MIT License
+
+MIT License text:
+
+```text
+MIT License
+
+Copyright (c) 2025-PRESENT Johann Schopplich
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## pstack workflow concepts (`backnotprop/pstack`)
 

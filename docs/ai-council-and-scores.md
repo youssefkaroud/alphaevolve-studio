@@ -88,6 +88,55 @@ Studio does not put credentials in the browser or REST API. To use a model you r
    python3 studio.py council-ingest /tmp/transcript.json --task tasks/interval_scheduling_qaoa
    ```
 
+### Wire formats: JSON default, TOON and XML as the same object
+
+Canonical JSON remains the default for SQLite rows, SHA-256 digests, and REST
+bodies. Alternate views are rendered from the identical pack and decoded back
+into the identical validated mapping before any rule runs:
+
+```bash
+# Prompt pack as TOON v4.4 (compact for the uniform seat/principle tables) or XML backbone:
+python3 studio.py council tasks/interval_scheduling_qaoa --intent local_solve --prompt-pack --emit toon
+python3 studio.py council tasks/interval_scheduling_qaoa --intent local_solve --prompt-pack --emit xml
+
+# Ingest a transcript in any form; validation and stored digests are identical:
+python3 studio.py council-ingest /tmp/transcript.toon --format toon --task tasks/interval_scheduling_qaoa
+python3 studio.py council-ingest /tmp/transcript.xml --format xml --task tasks/interval_scheduling_qaoa
+```
+
+- **TOON v4.4** (`studio_codec/toon.py`): stdlib encoder/decoder, strict
+  indentation/escape/duplicate-key/width/count checks, and byte/line/depth/node
+  limits. A declared `[N]` never allocates or truncates. One documented
+  deviation: integral floats keep a fraction (`1.0`, `0.0`) so float-vs-integer
+  survives the round-trip and canonical digests stay stable.
+- **XML backbone** (`studio_codec/xml_backbone.py`): explicit document spine with
+  `role="data" untrusted="true"` on task text, questions, and claims; stdlib
+  `ElementTree` only, DTD/entity declarations rejected, and bounded bytes, depth,
+  elements, and text. Control characters XML 1.0 cannot carry raise an error and
+  stay available in JSON/TOON.
+- REST: `POST /api/v1/council/transcripts` accepts `application/json`,
+  `text/toon`, or `application/xml`; an undecodable alternate body returns
+  `415 unsupported_media_type`. The prompt-pack route returns additive `toon`,
+  `xml`, and `wire` fields alongside the unchanged JSON pack.
+
+### Aspect-oriented boundaries
+
+Cross-cutting concerns are woven at explicit join points in
+`studio_aspects/` rather than repeated inside each handler:
+
+| Aspect (order) | Concern |
+| --- | --- |
+| `safety.readiness` (50) | Fail-closed live execution; council ingest must mirror real readiness and stay advisory |
+| `boundary.credentials` (100) | Credential/command fields and known secret text rejected without echoing values |
+| `boundary.payload-budget` (200) | Depth, node, text, and canonical-byte caps (413) |
+| `audit.provenance` (300) | Canonical SHA-256 input/result binds, independent of wire format |
+| `telemetry.timing` (400) | Monotonic `durationMs`, recorded on failures too |
+
+`python3 studio_api.py` with `{"op": "aspects.describe"}` returns the ordered
+registry plus the supported codecs. The Spring sidecar keeps its existing
+`CredentialBodyGuardAdvice`, `RequestBoundaryFilter`, and `ApiExceptionHandler`
+with mirrored domain rules; Python and Java credential sets are parity-tested.
+
 `validate_transcript` (`studio_council/engine.py`) enforces:
 
 - `schemaVersion == "studio.council/v1"`, valid `mode`/`intent`, `task.taskYamlSha256` matching the framed task, and recursive credential/command-field rejection (≤240,000 bytes);

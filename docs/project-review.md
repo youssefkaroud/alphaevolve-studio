@@ -18,7 +18,10 @@
 | Task & template contract | `task.yaml` + [`studio.py`](../studio.py) (`validate_task_directory`) + [`studio_search/config.py`](../studio_search/config.py) | CLI `catalog` / `validate` / `new`, workbench `/catalog` / `/tasks` / `/tasks/validate` |
 | Declarative search config | `task.yaml` `studio_search` block | [`studio_search/`](../studio_search/) QUBO solvers (`genetic`, `qaoa-statevector-p1`, `hybrid-genetic+qaoa`); [`run_task.py`](../run_task.py) temporary-copy tournament/elitist population patch |
 | Request compaction | [`request_optimizer.py`](../request_optimizer.py) | CLI `request-preview`, `run_secure.sh --compact-request-context`, `POST /api/v1/requests/preview` |
-| Terminal live-run wrapper | [`run_secure.sh`](../run_secure.sh) | Hidden `GEMINI_API_KEY` entry + per-run `--allow-paid-model-calls` (not a spending cap); never reachable from browser/REST |
+| Terminal live-run wrapper | [`run_secure.sh`](../run_secure.sh) | Hidden entry for the selected provider's key + per-run `--allow-paid-model-calls` (not a spending cap); never reachable from browser/REST |
+| Cross-cutting boundaries | [`studio_aspects/`](../studio_aspects/) (`core.py` weaver, `aspects.py` advice, `credentials.py` rule set) | One join-point per concern: readiness, credential/command rejection, payload budget, canonical provenance digest, timing; `aspects.describe` exposes the registry |
+| Wire codecs | [`studio_codec/`](../studio_codec/) (`toon.py`, `xml_backbone.py`) | Additive `text/toon` / `application/xml` views over canonical JSON for prompt packs and transcript ingest; decoded once at the boundary |
+| Model provider selection | [`studio_providers/`](../studio_providers/) | `run_task.py` / `run_secure.sh` flags; temporary upstream `components/llm_client.py` adapter; key *names* only, scrubbed child env |
 | Score/run/server/council domain | [`studio_ledger/domain.py`](../studio_ledger/domain.py) + [`schema.sql`](../studio_ledger/schema.sql) | [`LedgerStore`](../studio_ledger/store.py), CLI `ledger` / `solve --record` / `council --record`, [`studio_api.py`](../studio_api.py) behind Java REST; parity-checked against [`services/score-service/`](../services/score-service/) |
 | Advisory deliberation | [`studio_council/`](../studio_council/) | CLI `council` / `council-ingest`, REST `/council/deliberations`, `/council/prompt-pack`, `/council/transcripts`, `/council/sessions` |
 | HTTP contract & docs | [`local_studio/web/openapi.yaml`](../local_studio/web/openapi.yaml) | Vendored Swagger UI at `/docs`; live response-schema checks in [`tests/test_openapi_contract.py`](../tests/test_openapi_contract.py); [`postman/`](../postman/) Newman workflow |
@@ -26,17 +29,19 @@
 
 ## Verified evidence vs. unverified claims
 
-All results below are from commands actually executed on 2026-12-08: Python/Java-workbench checks ran in the authoring workspace (Python 3.11 `.venv` with `requirements-studio.txt`; `/tmp/jdk-full` providing `javac`/`java`), and `mvn verify` ran in GitHub Actions because Maven Central was unreachable from this sandbox.
+All results below are from commands actually executed on 2026-12-08 (Python suite **212/212**, wire-format suite **15/15**, Newman **21 requests / 72 assertions twice**): Python/Java-workbench checks ran in the authoring workspace (Python 3.11 `.venv` with `requirements-studio.txt`; `/tmp/jdk-full` providing `javac`/`java`), and `mvn verify` ran in GitHub Actions because Maven Central was unreachable from this sandbox.
 
 | Check | Observed result | What it proves | What it does **not** prove |
 | --- | --- | --- | --- |
-| `python -m unittest discover -s tests` | **128/128 OK, 0 skips** (~13.3 s) | Stdlib domain/store, CLI, council, Java REST + client, live OAS subset validation, parser patch model, sidecar parity + real `JavacTask.parse()` syntax check all pass | Docker container isolation; Spring dependency resolution (covered by CI job below) |
+| `python -m unittest discover -s tests` (JDK on `PATH`) | **212/212 OK, 0 skips** (~20.4 s) | Stdlib domain/store, CLI, council, both wire codecs, aspect weaver, provider registry, Java REST + client, live OAS subset validation, parser patch model, sidecar parity + real `JavacTask.parse()` syntax check all pass | Docker container isolation; Spring dependency resolution (covered by CI job below) |
+| `tests/test_council_wire_formats.py` | **15/15 OK** | JSON/TOON/XML pack views decode to the same object; CLI `--emit`/`--format`; `council-ingest` from stdin in all three; `format:toon` bridge; malformed alternate body → `415 unsupported_media_type`; Java `text/toon` ingest 201 and `text/plain` 415; all three validated transcripts converge on one canonical content key | Third-party TOON interoperability; non-Python decode paths |
+| `tests/test_toon_codec.py` | **22/22 OK** + 400-case randomized round-trip | TOON encoder/decoder limits, escapes, strict errors, and float typing (`1.0`/`0.0`/`-0.0` distinct from `1`/`0`) hold | Formal spec conformance suite from the reference implementation |
 | `test_openapi_contract` + `test_local_studio_api` | **18/18 OK** against a live compiled `LocalStudioServer` on an ephemeral loopback port and temp `STUDIO_LEDGER_DB` | Served JSON responses conform to declared OAS 3.0 schemas (including `allOf` claim extension and `SolutionMethod` labels); credential/Host/Origin/423 boundaries hold | Full JSON Schema / OAS conformance suite beyond the tested subset; production hardening |
 | Redocly `@redocly/cli@2.87.0 lint --extends minimal --skip-rule operation-2xx-response local_studio/web/openapi.yaml` | **Valid, 0 warnings, 0 errors** | Static OAS structure, refs (no illegal `$ref` siblings), and enum/nullable shapes are consistent | Live runtime behavior (covered by contract + Newman runs) |
-| Newman `6.2.1` against `./run_local_studio.sh` on `127.0.0.1:8765`, temp DB, run **twice on the same DB** | **20/20 requests, 68/68 assertions, 0 failures** on both runs (~64–71 ms avg) | End-to-end workflow works and is rerunnable: server upsert, 422 gate refusal, idempotent replay + 409 conflict, real QAOA solve + 3 score rows, tier-isolated rankings, quarantined untrusted claim, `candidate_execution` veto, 422 transcript gate escalation, prompt pack, `/docs` CSP/assets | Load percentiles; multi-user concurrency beyond tested WAL/idempotency cases |
+| Newman `6.2.1` against `./run_local_studio.sh` on `127.0.0.1:8765`, temp DB, run **twice on the same DB** | **21/21 requests, 72/72 assertions, 0 failures** on both runs (~84 ms avg) | End-to-end workflow works and is rerunnable: server upsert, 422 gate refusal, idempotent replay + 409 conflict, real QAOA solve + 3 score rows, tier-isolated rankings, quarantined untrusted claim, `candidate_execution` veto, 422 transcript gate escalation, prompt pack + TOON/XML views, `text/toon` transcript decode, `/docs` CSP/assets | Load percentiles; multi-user concurrency beyond tested WAL/idempotency cases |
 | `studio.py validate` | **7/7** tasks/templates pass | Static AST + schema/config checks pass | Executing candidate programs |
 | `studio.py solve tasks/interval_scheduling_qaoa --json` | `01010101` (`B,D,F,H`), best objective `23.0` = exact `23.0` (gap `0.0`); analytic expectation `13.96989682411619`; sampled mean `14.396484375` (1,024 shots; 576 grid evaluations) | Deterministic local `p=1` classical CPU simulator wiring and exact-reference comparison work on an 8-variable fixture | Expected QAOA quality equal to best-of-shots; multi-seed distributions; speedup; QPU behavior; quantum advantage |
-| `test_score_service_parity` | **8/8 OK** | Sidecar enums, `TrustTier` flags/descriptions, regexes, limits, DTO field sets, `V1` DDL vs SQLite DDL (CHECK/FK/indexes/view), JPA `@Column(length)` ↔ `VARCHAR(n)`, secret-free fail-closed config, and Java syntax all match | Actual Hibernate/Flyway/springdoc bytecode linkage (requires Maven jars) |
+| `test_score_service_parity` | **9/9 OK** | Sidecar enums, `TrustTier` flags/descriptions, regexes, limits, DTO field sets, `V1` DDL vs SQLite DDL (CHECK/FK/indexes/view), JPA `@Column(length)` ↔ `VARCHAR(n)`, secret-free fail-closed config, , credential-body-advice wiring, and Java syntax all match | Actual Hibernate/Flyway/springdoc bytecode linkage (requires Maven jars) |
 | `mvn -B -f services/score-service/pom.xml verify` (CI job `score-service`, Temurin 17, Actions run [`48117987427`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/48117987427)) | **PASS** — 22 JUnit tests, 0 failures/skips (`ScoreServiceApiTest` 11, `TrustedBoundaryGateTest` 1, `ApprovedTrustedBoundaryTest` 2, `PayloadGuardTest` 5, `RequestBoundaryFilterTest` 3); Flyway `V1` + Hibernate `ddl-auto: validate` on H2 PostgreSQL mode + `/v3/api-docs` checks green | Real Spring/Jackson/Hibernate/Flyway/springdoc classpath compiles and boots; entity↔migration lengths/types validate; idempotency/conflict, trust-tier quarantine, gate refusal, strict coercions, body/parser limits, and safe error shapes hold | Live PostgreSQL/Supabase connectivity, pooler behavior, and failover/performance |
 
 ## Principles applied → concrete decision changed
@@ -61,6 +66,17 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 | `encode-lessons-in-structure` | `test_score_service_parity.py`, `test_openapi_contract.py`, Bean Validation `@AssertTrue` + SQL `CHECK`s | Turn enum drift, regex drift, DTO field drift, `VARCHAR(n)` vs `@Column(length)` mismatch, `$ref` siblings, and vendored-asset edits into automated failures |
 | `build-the-lever` | `postman/AlphaEvolve-Studio-Local.postman_collection.json`, `/docs`, `run_score_service.sh`, CI `score-service` job | Give reviewers one-command rerunnable levers: Newman collection (fixed replay keys), offline interactive Swagger UI, sidecar launcher with strict profile/env checks, and non-skippable Surefire config |
 
+## Principles applied → concrete decision changed
+
+| Principle | Change made |
+| --- | --- |
+| `boundary-discipline` | Credential/command rejection, payload budgets, and wire decoding happen once at the CLI/REST/aspect boundary; handlers receive narrowed data. |
+| `laziness-protocol` | No new runtime dependency: TOON/XML codecs, the aspect weaver, and the provider clients are stdlib-only, and the Spring sidecar gained no AOP starter. |
+| `subtract-before-you-add` | One credential rule set replaced four drifting copies; `studio_aspects/credentials.py` is the single source with parity tests against Java. |
+| `prove-it-works` | TOON/XML claim "same transcript, same digest" is proven by an end-to-end CLI test into one SQLite ledger, not by inspection. |
+| `explain-the-number` | The changelog and this review report exact counts (212 tests, 21 requests, 72 assertions) and name what stayed unrun. |
+| `fail-closed-execution` | Wire-format support touched no gate: `423`, `executionAllowed: false`, and advisory `consensusIsAdvisory: true` are asserted in the wire suite. |
+
 ## Necessary, not necessary, optional, and gaps
 
 ### Necessary now (done in this change)
@@ -69,12 +85,18 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 - Deterministic offline five-mindset review plus a single-model prompt pack and guarded transcript ingest that cannot escalate gates.
 - Served OAS 3.0.3 contract + offline `/docs` UI, live response-schema tests, and a rerunnable 20-request Postman/Newman workflow.
 - Parity-checked Spring Boot sidecar with Flyway `V1`, Hibernate `validate`, fail-closed boundary flags, bounded parsing/streaming, and safe `{error, code}` handling.
+- Lossless JSON ⇄ TOON v4.4 ⇄ XML round-trips over the council prompt pack and transcript, including identical canonical SHA-256 digests and a documented integral-float deviation in TOON.
+- One credential/secrets rule set shared by the ledger domain, request optimizer, runner, shell launchers, and the mirrored Spring `PayloadGuard`, enforced once per boundary by the `studio_aspects` weaver.
+- Provider-agnostic model client (Gemini default, OpenAI-compatible, Anthropic, loopback custom) with key *names* only in flags and a credential-scrubbed child environment.
 
 ### Not necessary (explicitly rejected scope)
 
 - Making Spring Boot, PostgreSQL, Docker, Maven, npm install, or a CDN mandatory for local Studio startup.
 - Adding a browser/REST candidate-evolution launcher, API-key input, or provider proxy.
 - Adding AST-level source crossover/mutation, `p>1` circuit search, or QPU adapters without measured evidence that current selection or `p=1` bounds are the limiter.
+- Adding a Spring AOP starter to the sidecar: its credential guard is wired as `RequestBodyAdviceAdapter` + filter, so the starter would be an unused dependency.
+- Making TOON or XML the canonical or default transport: both are additive views over canonical JSON, which stays the digest and storage format.
+- Re-encoding binary or control-character payloads into the XML backbone; such bodies return a decode error and stay available in JSON/TOON.
 - Treating council consensus as a benchmark score, or tuning genetic population/tournament/elite settings without paired-seed spread data.
 
 ### Optional next (only with new evidence)
@@ -90,7 +112,9 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 3. **Sidecar external-database verification — H2 verified in CI, live PostgreSQL/Supabase untested.** `mvn verify` passed in GitHub Actions run [`48117987427`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/48117987427) (22 JUnit tests; Flyway `V1` + Hibernate `validate` on H2 PostgreSQL mode), after earlier CI runs caught real compile/validation/spec-registration issues that local parity + javac parsing could not. Live PostgreSQL/Supabase direct/session Flyway migration and transaction-pooler behavior remain untested.
 4. **QAOA / genetic generalization — unmeasured.** The 8-variable scheduling fixture checks correctness against exact enumeration on one deterministic run; it establishes no scaling, speedup, multi-seed robustness, or quantum advantage.
 5. **Request-compaction aspirations — unbenchmarked.** Bytes/4 remains a rough size estimate; 90% token reduction / 60% fewer steps / 2× speed remain unproven aspirations, and original context stays the default.
-6. **Local REST security scope — loopback/trusted-preview only.** Both HTTP services are unauthenticated and reject credential headers; they are not hardened for public internet exposure.
+6. **Alternate wire formats are Python-side only — open.** `text/toon`/`application/xml` decode through the single Python codec bridge, so the Java facade is a transport, not a second implementation; JSON is the only format it parses itself. Round-trip and digest equality are tested (15 wire-format tests), but no third-party TOON implementation is used as an oracle.
+7. **Provider adapters are unexercised against live endpoints.** The Gemini/OpenAI/Anthropic/loopback clients are covered by offline contract tests and a no-model dry run; no paid or live provider call occurred, so latency, retry, and error-shape behavior are unmeasured.
+8. **Local REST security scope — loopback/trusted-preview only.** Both HTTP services are unauthenticated and reject credential headers; they are not hardened for public internet exposure.
 
 ## Rerunnable reviewer checklist
 
@@ -110,6 +134,11 @@ python3 studio.py ledger health
 
 # Live REST + docs + Newman + Redocly (see postman/README.md):
 ./run_local_studio.sh
+# Prompt pack in every wire form, then ingest each transcript shape:
+python3 studio.py council tasks/interval_scheduling_qaoa --intent local_solve --prompt-pack --emit toon > /tmp/pack.toon
+python3 studio.py council tasks/interval_scheduling_qaoa --intent local_solve --prompt-pack --emit xml  > /tmp/pack.xml
+python3 studio.py council-ingest /tmp/transcript.toon --format toon --task tasks/interval_scheduling_qaoa
+
 npx --yes newman@6.2.1 run postman/AlphaEvolve-Studio-Local.postman_collection.json \
   --env-var 'baseUrl=http://127.0.0.1:8765' --reporters cli
 npx --yes @redocly/cli@2.87.0 lint --extends minimal \
