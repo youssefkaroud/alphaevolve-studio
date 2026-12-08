@@ -2,6 +2,15 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Optimization: exact QUBO solver, 5.5x faster with proven parity — 2026-12-08
+
+- Profiled the repository before changing languages, on the theory that the interpreter is usually not the bottleneck. It was not: most modules are I/O or glue. The one genuine hot loop is `exact_solve` in `studio_search/qubo.py`, which brute-forced `2**n` assignments at roughly 210k assignments/second.
+- **That is the product path, not a corner case**: `solve_hybrid` calls `exact_solve` with 16 variables, so every hybrid search paid the cost. Measured before: n=16 → 276 ms, n=20 → 5.1 s.
+- Rewrote it as a Gray-code walk. Consecutive assignments differ by one bit, so the objective updates in `O(degree)` from a maintained per-variable field instead of re-scoring and re-validating the whole assignment. **n=16 → 60 ms (4.6x), n=20 → 923 ms (5.5x)**, now ~1.1M assignments/second.
+- No new dependency. `requirements-studio.txt` is deliberately stdlib-only (PyYAML and nothing else), so a C extension or numpy would have violated the project's own constraint for a speedup the algorithm already delivers.
+- Correctness is pinned by `tests/test_qubo_exact_parity.py` (**10 tests, 28 subtests**), which keeps the original exhaustive implementation as an oracle and compares objective, assignment count, and the full set of optimal assignments. It matters: my first draft walked bits LSB-first while `format()` emits assignments MSB-first, so it ranked wrong assignments as optimal. Full-tie instances (where all 32 assignments are optimal) and multi-optimum instances are covered, and reintroducing the bit-order bug makes 19 checks fail.
+- Verification: **323 pytest / 309 unittest, 0 failures**; 40 random instances plus 12 hand-built edge cases match the oracle, worst objective delta 2.2e-13.
+
 ## Fix: Postman contract was stale after the gate flip — 2026-12-08
 
 - The `f9f4cc1` gate flip broke CI at the "Smoke-test the loopback REST API" step. The Postman collection still asserted `gates['trusted-scoring'].passed === false`; the server now serves `true`. The Python suite had been updated for the flip; the Newman contract had not. Twenty-one requests and 72 assertions failed on that single stale line.
