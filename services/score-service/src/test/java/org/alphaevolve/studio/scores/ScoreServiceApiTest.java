@@ -148,12 +148,13 @@ class ScoreServiceApiTest {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("idempotency_conflict"));
 
-    Map<String, Object> withoutBodyKey = new LinkedHashMap<>(body);
-    withoutBodyKey.remove("idempotencyKey");
     mvc.perform(post("/api/v1/runs").header("Idempotency-Key", "different:header:0001")
-            .content(json(withoutBodyKey)).contentType(MediaType.APPLICATION_JSON))
+            .content(json(body)).contentType(MediaType.APPLICATION_JSON))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("invalid_request"));
+
+    Map<String, Object> withoutBodyKey = new LinkedHashMap<>(body);
+    withoutBodyKey.remove("idempotencyKey");
 
     String headerOnlyKey = uniqueKey("header");
     MvcResult headerCreated = mvc.perform(post("/api/v1/runs")

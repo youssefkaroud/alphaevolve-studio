@@ -447,6 +447,9 @@ public class LedgerService {
     }
     JsonNode transcriptTree = mapper.valueToTree(bound.transcript());
     guard.guardTree(transcriptTree, "transcript", boundary.getMaxTranscriptBytes());
+    if (bound.vetoedBy().stream().distinct().count() != bound.vetoedBy().size()) {
+      throw LedgerException.invalid("vetoedBy must not contain duplicate seat ids.");
+    }
     List<String> vetoed = codec.sortedSeatNames(bound.vetoedBy());
     String vetoedJson = guard.canonicalJson(vetoed);
     Map<String, Object> normalized = codec.normalizedCouncil(bound, vetoed);
