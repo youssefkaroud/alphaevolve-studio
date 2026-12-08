@@ -3,6 +3,8 @@
 **Status:** local tooling implemented; generic candidate execution remains blocked.  
 **Runtime:** JDK 11+ and Python 3.10+. No Maven, npm, API key, or external service is needed to start the UI.
 
+`./run_local_studio.sh` resolves both runtimes for you: it prefers the workspace `.venv/bin/python` over a bare `python3`, and if `javac`/`java` are not on `PATH` it falls back to `$STUDIO_JDK_HOME`, `/tmp/jdk-full`, `/usr/lib/jvm/*`, then `$JAVA_HOME`. If none of those exist it stops with the JDK message rather than starting a half-working server.
+
 ## Start
 
 From the Studio root:
