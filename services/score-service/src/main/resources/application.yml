@@ -1,0 +1,65 @@
+server:
+  port: ${SCORE_SERVICE_PORT:8081}
+  address: ${SCORE_SERVICE_HOST:127.0.0.1}
+  max-http-request-header-size: 16384
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+
+spring:
+  application:
+    name: alphaevolve-studio-score-service
+  datasource:
+    url: jdbc:h2:file:${SCORE_H2_PATH:./data/studio-scores};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;AUTO_SERVER=FALSE
+    username: ${SCORE_DB_USERNAME:studio}
+    password: ${SCORE_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${SCORE_DB_POOL_SIZE:5}
+      connection-timeout: 5000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+          batch_size: 50
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      fail-on-trailing-tokens: true
+    generator:
+      write-bigdecimal-as-plain: true
+    mapper:
+      sort-properties-alphabetically: true
+    serialization:
+      order-map-entries-by-keys: true
+      write-dates-as-timestamps: false
+
+studio:
+  scores:
+    # local (default) refuses candidate execution, provider calls, executionAllowed=true,
+    # and trusted_rescore. trusted still requires BOTH readiness flags below to be true.
+    boundary: ${SCORE_BOUNDARY:local}
+    trusted-scorer-ready: ${SCORE_TRUSTED_SCORER_READY:false}
+    isolation-integration-passed: ${SCORE_ISOLATION_INTEGRATION_PASSED:false}
+    max-body-bytes: ${SCORE_MAX_BODY_BYTES:1500000}
+    max-transcript-bytes: ${SCORE_MAX_TRANSCRIPT_BYTES:240000}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    disable-swagger-default-url: true
+    use-root-path: true
+    try-it-out-enabled: true
+    validator-url: ""
+  show-actuator: false

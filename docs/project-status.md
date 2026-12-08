@@ -6,10 +6,13 @@ AlphaEvolve Studio is the independent project maintained at [`@youssefkaroud`](h
 
 ## Included
 
-- Terminal and local web workbenches for task scaffolding, static validation, and request previews.
+- Terminal and local web workbenches for task scaffolding, static validation, and request previews, plus offline Swagger UI at `/docs` backed by an OAS 3.0.3 contract.
 - Per-task genetic candidate-population selection in the terminal AlphaEvolve adapter.
 - Local genetic, QAOA, and hybrid solvers for declarative QUBO task configurations.
-- Task templates, offline integration tests, and separate research prototypes.
+- A provenance-bound SQLite ledger (`studio_ledger/`) for servers, idempotent runs, trust-tier-isolated model/solver scores, observed run health, and archived council sessions, exposed through `studio.py` and `/api/v1/*`.
+- A deterministic five-mindset advisory AI council (`studio_council/`) with rubric-first framing, evidence- and decision-bound principle citations, cross-review, single-model prompt packs, and guarded transcript ingest that cannot open execution gates (see [`ai-council-and-scores.md`](ai-council-and-scores.md)).
+- An optional Spring Boot 3.3 / Java 17 score sidecar ([`services/score-service/`](../services/score-service/)) implementing the same domain on H2 (PostgreSQL mode) or PostgreSQL/Supabase, parity-tested against `studio_ledger` and verified with `mvn verify` in CI.
+- Task templates, offline integration tests (including live OpenAPI response validation and a 20-request Newman suite), and separate research prototypes. Evidence and open gaps are tracked in [`project-review.md`](project-review.md).
 
 ## Search integrations
 
