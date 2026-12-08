@@ -87,7 +87,24 @@ jobs:
           cache: maven
 
       - name: Run sidecar unit and H2 integration tests
-        run: mvn -B --no-transfer-progress verify
+        shell: bash
+        run: |
+          set +e
+          mvn -B --no-transfer-progress verify 2>&1 | tee "$RUNNER_TEMP/score-mvn.log"
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            {
+              echo "### score-service failure summary"
+              echo '```text'
+              grep -h -E 'Tests run:|<<< FAILURE|<<< ERROR' target/surefire-reports/*.txt 2>/dev/null | head -60 || true
+              grep -E '^\[ERROR\]' "$RUNNER_TEMP/score-mvn.log" | head -60 || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '^\[ERROR\]' "$RUNNER_TEMP/score-mvn.log" | head -25 | while IFS= read -r line; do
+              printf '::error::%s\n' "${line#\[ERROR\] }"
+            done
+          fi
+          exit "$rc"
 
       - name: Upload Surefire reports on failure
         if: failure()
