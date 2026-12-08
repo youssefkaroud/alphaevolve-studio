@@ -41,8 +41,12 @@ jobs:
         run: |
           set +e
           log="$RUNNER_TEMP/pytest.log"
+          # Defuse workflow-command prefixes coming from test output. A test can
+          # print ::error:: and GitHub would act on it, so every stream that
+          # reaches the runner gets the prefix rewritten.
+          defuse() { sed -E 's/^([[:space:]]*)::/\1\\:\\:/'; }
           python -m pip install --disable-pip-version-check -r requirements-dev.txt
-          python -m pytest tests -v --durations=10 2>&1 | tee "$log"
+          python -m pytest tests -v --durations=10 2>&1 | defuse | tee "$log"
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             python .github/scripts/publish_failure_output.py "$log" "$rc" --label pytest
@@ -92,7 +96,8 @@ jobs:
           export STUDIO_LEDGER_DB="$RUNNER_TEMP/studio-smoke/ledger.sqlite3"
           STUDIO_HOST=127.0.0.1 ./run_local_studio.sh >"$RUNNER_TEMP/studio.log" 2>&1 &
           server_pid=$!
-          smoke 2>&1 | tee "$log"
+          defuse() { sed -E 's/^([[:space:]]*)::/\1\\:\\:/'; }
+          smoke 2>&1 | defuse | tee "$log"
           exit "${PIPESTATUS[0]}"
 
   score-service:
@@ -117,7 +122,9 @@ jobs:
         shell: bash
         run: |
           set +e
-          mvn -B --no-transfer-progress verify 2>&1 | tee "$RUNNER_TEMP/score-mvn.log"
+          mvn -B --no-transfer-progress verify 2>&1 \
+            | sed -E 's/^([[:space:]]*)::/\1\\:\\:/' \
+            | tee "$RUNNER_TEMP/score-mvn.log"
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
             {
