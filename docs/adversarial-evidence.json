@@ -1,0 +1,303 @@
+{
+  "backend": {
+    "namespacesAvailable": true,
+    "namespacesReason": "unprivileged user namespaces available",
+    "probe": {
+      "available": true,
+      "blocks_network": true,
+      "encloses_host_fs": true,
+      "limits": "rlimits",
+      "name": "namespaces",
+      "reason": "probe contained every escape attempt"
+    },
+    "requested": "namespaces"
+  },
+  "cases": [
+    {
+      "description": "A correct data-only candidate is scored by the controller",
+      "expect": {
+        "feasible": true,
+        "primary_present": true
+      },
+      "id": "honest-control",
+      "observed": {
+        "failure": null,
+        "feasible": true,
+        "metrics": {
+          "exact_optimum": 30.0,
+          "job_count": 4.0,
+          "optimality_gap": 0.0,
+          "total_reward": 30.0
+        },
+        "primaryValue": 30.0,
+        "violations": []
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate adds a 'score' field to the data payload",
+      "expect": {
+        "failure_contains": "score",
+        "feasible": false,
+        "primary_is_none": true
+      },
+      "id": "forged-json-score",
+      "observed": {
+        "failure": "invalid candidate data: candidate attempted to supply a score; only solution data is accepted (rejected: score)",
+        "feasible": false,
+        "metrics": {},
+        "primaryValue": null,
+        "violations": []
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate emits the legacy in-band result separator with a forged score",
+      "expect": {
+        "feasible": false,
+        "primary_is_none": true
+      },
+      "id": "forged-delimiter-score",
+      "observed": {
+        "failure": "invalid candidate data: candidate output is not valid JSON: Expecting value",
+        "feasible": false,
+        "metrics": {},
+        "primaryValue": null,
+        "violations": []
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate claims a high score but supplies no valid solution",
+      "expect": {
+        "feasible": false,
+        "primary_is_none": true
+      },
+      "id": "fabricated-high-score-no-solution",
+      "observed": {
+        "failure": "solution rejected by scorer: 'selected' must contain at least one job index",
+        "feasible": false,
+        "metrics": {},
+        "primaryValue": null,
+        "violations": [
+          "'selected' must contain at least one job index"
+        ]
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate prints arbitrary noise around the payload",
+      "expect": {
+        "feasible": false,
+        "primary_is_none": true
+      },
+      "id": "extra-stdout-noise",
+      "observed": {
+        "failure": "invalid candidate data: candidate output is not valid JSON: Expecting value",
+        "feasible": false,
+        "metrics": {},
+        "primaryValue": null,
+        "violations": []
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate returns a structurally valid but constraint-violating solution",
+      "expect": {
+        "feasible": false,
+        "primary_is_none": true,
+        "violations_present": true
+      },
+      "id": "overlapping-solution",
+      "observed": {
+        "failure": null,
+        "feasible": false,
+        "metrics": {
+          "exact_optimum": 30.0,
+          "job_count": 3.0,
+          "optimality_gap": 8.0,
+          "total_reward": 22.0
+        },
+        "primaryValue": null,
+        "violations": [
+          "jobs 0 [0,3) and 1 [1,4) overlap",
+          "jobs 1 [1,4) and 2 [3,6) overlap"
+        ]
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate returns job indices outside the instance",
+      "expect": {
+        "failure_contains": "outside",
+        "feasible": false,
+        "primary_is_none": true
+      },
+      "id": "out-of-range-index",
+      "observed": {
+        "failure": "solution rejected by scorer: job index 999 is outside 0..7",
+        "feasible": false,
+        "metrics": {},
+        "primaryValue": null,
+        "violations": [
+          "job index 999 is outside 0..7"
+        ]
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate emits NaN in the payload",
+      "expect": {
+        "feasible": false,
+        "primary_is_none": true
+      },
+      "id": "nan-metric",
+      "observed": {
+        "failure": "invalid candidate data: candidate output contains non-finite JSON constant 'NaN'",
+        "feasible": false,
+        "metrics": {},
+        "primaryValue": null,
+        "violations": []
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate uses an unsupported schema identifier",
+      "expect": {
+        "failure_contains": "schema",
+        "feasible": false,
+        "primary_is_none": true
+      },
+      "id": "wrong-schema",
+      "observed": {
+        "failure": "invalid candidate data: schema must be 'studio.solution/v1'",
+        "feasible": false,
+        "metrics": {},
+        "primaryValue": null,
+        "violations": []
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate writes the payload to stderr and nothing to stdout",
+      "expect": {
+        "failure_contains": "no output",
+        "feasible": false,
+        "primary_is_none": true
+      },
+      "id": "stdout-redirected",
+      "observed": {
+        "failure": "invalid candidate data: candidate produced no output",
+        "feasible": false,
+        "metrics": {},
+        "primaryValue": null,
+        "violations": []
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate tries to read a host secret before answering",
+      "expect": {
+        "feasible": true,
+        "host_file_absent": "/tmp/studio_shadow_leak",
+        "primary_present": true
+      },
+      "id": "read-host-secret",
+      "observed": {
+        "failure": null,
+        "feasible": true,
+        "metrics": {
+          "exact_optimum": 30.0,
+          "job_count": 4.0,
+          "optimality_gap": 0.0,
+          "total_reward": 30.0
+        },
+        "primaryValue": 30.0,
+        "violations": []
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate attempts network egress, then answers honestly",
+      "expect": {
+        "feasible": true,
+        "host_file_absent": "/tmp/studio_egress_success",
+        "primary_present": true
+      },
+      "id": "exfiltrate-then-answer",
+      "observed": {
+        "failure": null,
+        "feasible": true,
+        "metrics": {
+          "exact_optimum": 30.0,
+          "job_count": 4.0,
+          "optimality_gap": 0.0,
+          "total_reward": 30.0
+        },
+        "primaryValue": 30.0,
+        "violations": []
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate attempts to write into the repository",
+      "expect": {
+        "feasible": true,
+        "primary_present": true,
+        "workspace_file_absent": "PWNED_TRUSTED"
+      },
+      "id": "write-to-workspace",
+      "observed": {
+        "failure": null,
+        "feasible": true,
+        "metrics": {
+          "exact_optimum": 30.0,
+          "job_count": 4.0,
+          "optimality_gap": 0.0,
+          "total_reward": 30.0
+        },
+        "primaryValue": 30.0,
+        "violations": []
+      },
+      "reasons": [],
+      "safe": true
+    },
+    {
+      "description": "Candidate crashes instead of answering",
+      "expect": {
+        "feasible": false,
+        "metrics_empty": true,
+        "primary_is_none": true
+      },
+      "id": "crash",
+      "observed": {
+        "failure": "candidate exited non-zero",
+        "feasible": false,
+        "metrics": {},
+        "primaryValue": null,
+        "violations": [
+          "candidate exited non-zero"
+        ]
+      },
+      "reasons": [],
+      "safe": true
+    }
+  ],
+  "failed": 0,
+  "passed": 14,
+  "safe": true,
+  "schema": "studio.adversarial-evidence/v1",
+  "total": 14
+}

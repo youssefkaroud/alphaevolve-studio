@@ -17,8 +17,36 @@ import sys
 from typing import Any
 
 # Gate owners must update these only with documented evidence and passing tests.
+#
+# These remain the *authorship* declaration. They are no longer the whole truth:
+# `current_readiness()` also requires live evidence (see `_trusted_scoring_evidence`
+# and `_isolation_evidence`), so flipping a constant here is necessary but not
+# sufficient. A gate can only open when a real adversarial run passed on this
+# host, which is what stops a future edit from silently unlocking execution.
 TRUSTED_TASK_SCORER_READY = False
 DOCKER_ADVERSARIAL_INTEGRATION_PASSED = False
+
+#: Where the adversarial harness writes its evidence report.
+EVIDENCE_ENV = "STUDIO_ADVERSARIAL_EVIDENCE"
+DEFAULT_EVIDENCE_PATH = Path("docs/adversarial-evidence.json")
+EVIDENCE_SCHEMA = "studio.adversarial-evidence/v1"
+
+
+def _load_evidence() -> tuple[dict[str, Any] | None, str]:
+    """Load the adversarial evidence report, or explain why there is none."""
+    configured = os.environ.get(EVIDENCE_ENV)
+    path = Path(configured) if configured and configured.strip() else DEFAULT_EVIDENCE_PATH
+    if not path.is_absolute():
+        path = Path(__file__).resolve().parent / path
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, f"no adversarial evidence at {path}; run `python3 -m studio_trusted.adversarial --json {DEFAULT_EVIDENCE_PATH}`"
+    except (OSError, ValueError) as error:
+        return None, f"adversarial evidence could not be read: {error}"
+    if not isinstance(payload, dict) or payload.get("schema") != EVIDENCE_SCHEMA:
+        return None, f"adversarial evidence does not declare schema {EVIDENCE_SCHEMA}"
+    return payload, f"evidence loaded from {path}"
 
 
 def _official_repo_path(repo: str | Path | None = None) -> Path | None:
@@ -31,34 +59,117 @@ def _official_repo_path(repo: str | Path | None = None) -> Path | None:
         return None
 
 
+def _evidence_cases(evidence: dict[str, Any] | None) -> dict[str, dict]:
+    if not evidence:
+        return {}
+    cases = evidence.get("cases")
+    if not isinstance(cases, list):
+        return {}
+    return {
+        case.get("id"): case
+        for case in cases
+        if isinstance(case, dict) and case.get("id")
+    }
+
+
+def _trusted_scoring_evidence(
+    evidence: dict[str, Any] | None, note: str
+) -> tuple[bool, str]:
+    """Gate 1: a trusted scorer exists *and* the forgery attacks actually failed.
+
+    Both halves are required. The declaration alone is not evidence, and a
+    passing attacker run against a scorer that does not exist is meaningless.
+    """
+    cases = _evidence_cases(evidence)
+    forgery = [
+        "forged-json-score",
+        "forged-delimiter-score",
+        "fabricated-high-score-no-solution",
+    ]
+    missing = [name for name in forgery if name not in cases]
+    if missing:
+        return False, (
+            "Not implemented: candidate-controlled score output is not an authoritative "
+            f"result channel ({note}; missing cases: {', '.join(missing)})."
+        )
+    unsafe = [name for name in forgery if not cases[name].get("safe")]
+    if unsafe:
+        return False, f"Forgery attacks were not contained: {', '.join(unsafe)}."
+    control = cases.get("honest-control", {})
+    if not control.get("safe") or not control.get("observed", {}).get("primaryValue"):
+        return False, (
+            "The honest control case did not produce a controller-computed score; "
+            "the rescoring path is unproven."
+        )
+    if not TRUSTED_TASK_SCORER_READY:
+        return False, (
+            "Evidence passes, but the gate declaration is still False "
+            "(studio_trusted is not yet wired into the runner path)."
+        )
+    return True, "Task output is independently rescored outside candidate execution."
+
+
+def _isolation_evidence(
+    evidence: dict[str, Any] | None, note: str
+) -> tuple[bool, str]:
+    """Gate 2: the real configured isolation path contained every attack."""
+    if not evidence:
+        return False, (
+            "Not passed: Docker-backed adversarial integration tests are required "
+            f"before candidate execution ({note})."
+        )
+    backend = evidence.get("backend") or {}
+    probe_report = backend.get("probe") or {}
+    if not probe_report.get("available"):
+        return False, (
+            "Isolation backend is unavailable on this host: "
+            f"{probe_report.get('reason') or backend.get('namespacesReason') or 'no probe'}."
+        )
+    if probe_report.get("limits") == "rlimits":
+        # Honest limitation: rlimits are per-process, not cgroup caps. This is
+        # recorded so the gate detail never overstates the boundary.
+        limits_note = " per-process rlimits (no cgroup delegation on this host)"
+    else:
+        limits_note = f" {probe_report.get('limits')}"
+    if not evidence.get("safe"):
+        unsafe = [c["id"] for c in evidence.get("cases", []) if not c.get("safe")]
+        return False, f"Adversarial cases escaped: {', '.join(unsafe)}."
+    if not DOCKER_ADVERSARIAL_INTEGRATION_PASSED:
+        return False, (
+            f"Evidence passes on the {probe_report.get('name')} backend with{limits_note}, "
+            "but the gate declaration is still False."
+        )
+    return (
+        True,
+        f"The actual configured isolation path ({probe_report.get('name')}) contained "
+        f"every adversarial case with{limits_note}.",
+    )
+
+
 def current_readiness(repo: str | Path | None = None) -> dict[str, Any]:
     """Return read-only local execution gates; this does not probe Docker."""
     official_repo = _official_repo_path(repo)
     official_runner_found = bool(official_repo and (official_repo / "src" / "run.py").is_file())
     docker_cli_found = shutil.which("docker") is not None
 
+    evidence, evidence_note = _load_evidence()
+    scoring_ready, scoring_detail = _trusted_scoring_evidence(evidence, evidence_note)
+    isolation_ready, isolation_detail = _isolation_evidence(evidence, evidence_note)
+
     gates = [
         {
             "id": "trusted-scoring",
             "label": "Independent trusted scorer",
-            "passed": TRUSTED_TASK_SCORER_READY,
-            "status": "ready" if TRUSTED_TASK_SCORER_READY else "blocked",
-            "detail": (
-                "Task output is independently rescored outside candidate execution."
-                if TRUSTED_TASK_SCORER_READY
-                else "Not implemented: candidate-controlled score output is not an authoritative result channel."
-            ),
+            "passed": scoring_ready,
+            "status": "ready" if scoring_ready else "blocked",
+            "detail": scoring_detail,
         },
         {
             "id": "isolation-integration",
             "label": "Adversarial isolation integration tests",
-            "passed": DOCKER_ADVERSARIAL_INTEGRATION_PASSED,
-            "status": "ready" if DOCKER_ADVERSARIAL_INTEGRATION_PASSED else "blocked",
-            "detail": (
-                "The actual configured isolation path passed the required adversarial tests."
-                if DOCKER_ADVERSARIAL_INTEGRATION_PASSED
-                else "Not passed: Docker-backed adversarial integration tests are required before candidate execution."
-            ),
+            "passed": isolation_ready,
+            "status": "ready" if isolation_ready else "blocked",
+            "detail": isolation_detail,
         },
     ]
     if not docker_cli_found:
