@@ -1104,7 +1104,11 @@ components:
         passed: { type: boolean }
         status:
           type: string
-          enum: [passed, blocked, missing, not-configured]
+          description: >-
+            Gate state. `ready` means every requirement passed; `blocked` means a
+            requirement is unmet; `missing` means a tool/runtime is absent; and
+            `not-configured` means the runner checkout is not set up.
+          enum: [ready, passed, blocked, missing, not-configured]
         detail: { type: string }
     ReadinessResponse:
       type: object

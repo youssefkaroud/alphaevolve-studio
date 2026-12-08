@@ -29,6 +29,9 @@ def main(argv: list[str] | None = None) -> int:
         with open(program_path, encoding="utf-8") as handle:
             source = handle.read()
         exec(compile(source, program_path, "exec"), namespace)  # noqa: S102 - sandboxed
+    except SystemExit as exit_signal:
+        sys.stderr.write(f"candidate program exited during load (code {exit_signal.code})\n")
+        return 3
     except Exception as error:  # noqa: BLE001 - report, let the controller fail closed
         sys.stderr.write(f"candidate program failed to load: {type(error).__name__}: {error}\n")
         return 3

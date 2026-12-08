@@ -245,9 +245,16 @@ class RunnerFlagTests(unittest.TestCase):
         self.assertIn('"--trusted-scoring"', text)
         self.assertIn('choices=("off", "report", "enforce")', text)
 
-    def test_runner_defaults_to_report_not_enforce(self) -> None:
+    def test_runner_defaults_to_enforce(self) -> None:
+        # After the gate-1 approval, enforcement is the default: a run refuses to
+        # continue when the controller cannot confirm the candidate.
         text = (ROOT / "run_task.py").read_text(encoding="utf-8")
-        self.assertIn('default="report"', text)
+        self.assertIn('default="enforce"', text)
+
+    def test_dry_run_is_not_blocked_by_enforcement(self) -> None:
+        # No candidate runs in a dry run, so there is nothing to refuse.
+        text = (ROOT / "run_task.py").read_text(encoding="utf-8")
+        self.assertIn("mode == \"enforce\" and not dry_run", text)
 
     def test_help_text_mentions_the_blocks(self) -> None:
         completed = subprocess.run(
