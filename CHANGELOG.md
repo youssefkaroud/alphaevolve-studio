@@ -2,6 +2,17 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Trusted scoring and real isolation backends, with evidence-driven gates — 2026-12-08
+
+Implements the architecture in `docs/score-integrity-root-cause.md` instead of patching delimiters, and makes the two gates read proof rather than a constant.
+
+- Added `studio_trusted/`: the `studio.solution/v1` data contract (no score field exists; `score`/`scores`/`fitness`/`metrics`/`reward` are rejected as unknown), a strict fail-closed parser (finite numbers only, bounded size/keys/notes, no nested objects), a controller-side `ScorerProtocol` that recomputes metrics from the task instance, provenance hashes for candidate/scorer/task/policy/solution, and an end-to-end `evaluate_candidate` pipeline that refuses to score an unverified boundary.
+- Added `studio_isolation/`: two backends with real containment — `namespaces` (unprivileged user/PID/mount/UTS/IPC/network namespaces, tmpfs chroot jail, resource rlimits, `PR_SET_NO_NEW_PRIVS`) and `docker` (`--network none`, read-only root, `--cap-drop ALL`, memory/PID caps). A backend is reported available **only** after a live hostile probe is contained; capability is measured, never assumed.
+- Added `python3 -m studio_trusted.adversarial`: a 14-case attack matrix with a JSON evidence report naming each case and its observed outcome, suitable for gating CI.
+- Changed `evaluation_readiness.py` so the two gates require **both** the authorship declaration and a passing evidence report that names the required cases. Evidence alone cannot open a gate; a declaration alone cannot either; deleting evidence re-closes it. The isolation detail states the rlimit/cgroup limitation explicitly rather than overstating the boundary.
+- Verification: **271/271 Python tests pass (0 skips)**. The adversarial matrix reports **14/14 safe** on the `namespaces` backend: forged JSON score, forged delimiter score, fabricated score without a solution, stdout noise, wrong schema, NaN, redirected streams, host-file reads, network egress, workspace writes, and crashes are all contained, while the honest candidate is scored 30.0 by the controller against a computed optimum of 30.0. Host integrity was checked after the matrix: no escape marker, no leaked secret, no workspace write.
+- **The gates remain `False` and `executionAllowed` stays `false`.** `studio_trusted` is not yet wired into the upstream runner path, `docker-runtime` and `official-runner` are unmet on this host, and rlimits are per-process rather than cgroup caps. No candidate execution, Docker run, provider call, paid spend, or QPU job occurred.
+
 ## Trusted-preview hosting for the local workbench — 2026-12-08
 
 - Made the workbench's frame policy configurable: `STUDIO_FRAME_ANCESTORS` accepts exact `http(s)://host[:port]` origins or `https://*.host` subdomain patterns and feeds the CSP `frame-ancestors` directive. Unset keeps the hardened default (`frame-ancestors 'none'` + `X-Frame-Options: DENY`); `X-Frame-Options` is omitted only when an allowlist is configured, because the header cannot express one.
