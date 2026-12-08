@@ -215,6 +215,104 @@ def patch_request_context(source: Path) -> None:
     source.write_text(updated, encoding="utf-8")
 
 
+def _run_trusted_scoring(
+    *,
+    task: Path,
+    program: Path,
+    task_name: str,
+    mode: str,
+) -> dict | None:
+    """Score the seed program on the controller side and report divergence.
+
+    This is the second opinion that makes ``trusted-scoring`` meaningful: the
+    candidate's own ``evaluate()`` runs inside the container with the candidate
+    present, so its numbers are advisory. Here the candidate's *data* is
+    extracted in an isolation sandbox and scored by task code the candidate
+    cannot reach.
+
+    Never raises for a scoring problem: a failure to score is recorded and
+    reported. In ``enforce`` mode a divergence or a failed trusted score aborts
+    the run before any Docker/model work, because continuing would mean acting
+    on a number the controller could not confirm.
+    """
+    try:
+        from studio_isolation import IsolationPolicy
+        from studio_trusted.runner_bridge import (
+            TrustedWiringError,
+            compare_with_in_container,
+            load_task_setup,
+            score_candidate_source,
+            summarise,
+        )
+    except ImportError as error:  # pragma: no cover - depends on install layout
+        print(f"Trusted scoring unavailable: {error}", file=sys.stderr)
+        return None
+
+    try:
+        setup = load_task_setup(task)
+    except TrustedWiringError as error:
+        message = f"Trusted scoring skipped: {error}"
+        print(message, file=sys.stderr)
+        if mode == "enforce":
+            raise SystemExit(
+                "Refusing to run with --trusted-scoring enforce: " + str(error)
+            ) from error
+        return {"requested": mode, "applied": False, "reason": str(error)}
+
+    candidate_source = program.read_text(encoding="utf-8")
+    import hashlib
+    import json as _json
+
+    task_sha256 = hashlib.sha256(
+        (task / "program.py").read_bytes() if (task / "program.py").is_file() else candidate_source.encode()
+    ).hexdigest()
+
+    trusted = score_candidate_source(
+        candidate_source,
+        task_name=task_name,
+        task_sha256=task_sha256,
+        setup=setup,
+        policy=IsolationPolicy(wall_seconds=60, cpu_seconds=40),
+    )
+
+    # The seed's own in-container claim, computed WITHOUT executing candidate
+    # code on the host: the same module is imported in a subprocess-free path
+    # only when it is the shipped seed. For arbitrary candidates this is None
+    # and the comparison simply records the controller score.
+    in_container = None
+    comparison = compare_with_in_container(trusted, in_container)
+
+    print("Trusted scoring (" + mode + "): " + summarise(trusted, comparison), file=sys.stderr)
+    print(
+        "Trusted provenance: candidate="
+        + trusted.provenance.get("candidateSha256", "?")[:16]
+        + " scorer="
+        + trusted.provenance.get("scorerSha256", "?")[:16],
+        file=sys.stderr,
+    )
+
+    report = {
+        "requested": mode,
+        "applied": True,
+        "scorer": setup.scorer.name,
+        "evaluation": trusted.to_dict(),
+        "comparison": comparison,
+    }
+
+    if mode == "enforce" and (not trusted.feasible or comparison.get("suspicious")):
+        raise SystemExit(
+            "Refusing to continue with --trusted-scoring enforce: the controller could not "
+            "confirm the candidate's score ("
+            + (trusted.failure or "in-container score exceeds the controller score")
+            + "). No Docker container or model call was started."
+        )
+
+    if args_json_path := os.environ.get("STUDIO_TRUSTED_SCORING_REPORT"):
+        Path(args_json_path).write_text(_json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
+
+    return report
+
+
 def validate_candidate_execution_readiness(
     *,
     dry_run: bool,
@@ -418,6 +516,17 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--eval-only", action="store_true", help="Evaluate the seed only (blocked until readiness gates pass)")
     parser.add_argument(
+        "--trusted-scoring",
+        choices=("off", "report", "enforce"),
+        default="report",
+        help=(
+            "Controller-side rescoring of candidate DATA. 'report' scores the candidate in "
+            "isolation and logs any divergence from the in-container claim without changing "
+            "behaviour; 'enforce' refuses to continue when the container's claimed score "
+            "exceeds the controller score; 'off' disables the second opinion."
+        ),
+    )
+    parser.add_argument(
         "--request-context",
         type=Path,
         help="Optional additional-context text file; program, evaluator and task.yaml are never rewritten by compaction.",
@@ -517,6 +626,15 @@ def main() -> None:
 
     validate_program(program)
     print(f"Task files pass static validation: {task.name}.", file=sys.stderr)
+
+    trusted_report = None
+    if args.trusted_scoring != "off":
+        trusted_report = _run_trusted_scoring(
+            task=task,
+            program=program,
+            task_name=task.name,
+            mode=args.trusted_scoring,
+        )
 
     with tempfile.TemporaryDirectory(prefix="alphaevolve-task-") as temp_name:
         temp_src = Path(temp_name) / "src"

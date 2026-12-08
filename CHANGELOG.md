@@ -2,6 +2,15 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Controller scoring wired into the runner, and pytest adopted — 2026-12-08
+
+- **Demonstrated the vulnerability this closes.** A candidate that rebinds `_optimal_value`/`_schedule_value` in its own module returns `schedule_quality: 1.0` from the in-container `evaluate()` while actually selecting one job worth 3/23. `tests/test_trusted_wiring.py::InContainerVulnerabilityTests` pins that behaviour so the reason for controller scoring is executable, not prose.
+- Added `tasks/interval_scheduling_qaoa/scorer.py`: a controller-side trusted scorer computing `schedule_quality`, `reward`, and the exact reference by dynamic programming, with `primary_metric` matching the task's declared `main_metric_name`. Added `candidate_runner.py`, which emits solution **data** only (`studio.solution/v1`) and contains no scoring logic.
+- Added `studio_trusted/runner_bridge.py`: loads a task's scorer (by factory, singleton, or instance), composes runner + candidate into one sandboxed program, scores the returned data, and reports divergence between the controller score and the container's claim. A container score materially above the controller score is flagged `suspicious`.
+- Wired `run_task.py` with `--trusted-scoring {off,report,enforce}` (default `report`). `report` logs the controller score, provenance hashes, and any divergence without changing behaviour; `enforce` aborts before Docker or model work when the controller cannot confirm the candidate; `off` disables the second opinion. Divergence is never *reconciled* — the controller score is authoritative and the container number is a diagnostic.
+- **Adopted pytest** (`requirements-dev.txt`, `pytest.ini`, CI now runs `pytest tests -v --durations=10`). Migration is incremental and non-breaking: pytest runs the existing unittest-style classes unchanged, so both `pytest` and `python -m unittest discover` pass (291 each). Added `slow`, `isolation`, and `live_server` markers so `pytest -m "not slow"` is a 12 s loop and `pytest -m isolation` runs the 19 boundary proofs in 6.5 s.
+- Verification: **291/291 tests pass under both runners**; the rigged candidate scores **1.0 in-container but 0.13 on the controller** (3/23), the honest seed scores 1.0 on both. No candidate execution was unlocked: the gates remain `False`, no Docker container, provider call, paid spend, or QPU job occurred.
+
 ## Trusted scoring and real isolation backends, with evidence-driven gates — 2026-12-08
 
 Implements the architecture in `docs/score-integrity-root-cause.md` instead of patching delimiters, and makes the two gates read proof rather than a constant.

@@ -37,7 +37,7 @@ jobs:
           node-version: "22"
 
       - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+        run: python -m pip install --disable-pip-version-check -r requirements-dev.txt && python -m pytest tests -v --durations=10
 
       - name: Validate Studio tasks and templates
         run: python studio.py validate
