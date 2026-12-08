@@ -32,6 +32,76 @@ As of 2026-12-06, upstream [PR #2](https://github.com/google-deepmind/alphaevolv
 - A Docker integration test must run the attack cases through the actual configured container and verify the host-side score, not just unit-test a parser.
 - The test must not call a model or provider API.
 
+
+## Measured isolation primitives (this sandbox, 2026-12-08)
+
+Probed directly rather than assumed, because gate 2 needs a *real* boundary, not a parser test:
+
+| Primitive | Available | Evidence |
+| --- | --- | --- |
+| Docker / Podman / nerdctl / runc | **No** | not on `PATH`, no daemon |
+| User namespaces (unprivileged) | **Yes** | `unshare --user --map-root-user id` → `uid=0(root)` |
+| PID / mount / UTS / IPC / net namespaces | **Yes** | combined `unshare` succeeded |
+| Network namespace (kernel-level egress block) | **Yes** | `Errno 101 Network is unreachable`, DNS `gaierror -3` |
+| tmpfs + mount + chroot jail | **Yes** | minimal rootfs built and entered |
+| `prlimit` address-space / nproc / nofile / cpu | **Yes** | `MemoryError` at 496 MiB against a 512 MiB cap |
+| `PR_SET_NO_NEW_PRIVS` | **Yes** | `prctl` returned 0 |
+| cgroup v2 subtree control | **No** | `Permission denied` on `/sys/fs/cgroup` (not delegated) |
+| seccomp filter installed | Not needed yet | no filter library; `NoNewPrivs=1` set |
+
+Consequence: memory/PID limits must come from `prlimit` (per-process rlimits), not cgroups,
+because cgroup delegation is unavailable here. A `prlimit` cap is a per-process limit, so a
+candidate that forks can multiply total memory; the PID-namespace + combined caps make this
+bounded and detectable, and it is recorded as a residual limitation rather than claimed solved.
+
+## Implemented: `studio_trusted` and `studio_isolation` (2026-12-08)
+
+The architecture above is now code, not a plan. Two packages implement it:
+
+### `studio_trusted` — candidate output is data, never a score
+
+- `studio.solution/v1` envelope: `{schema, solution:{...}, notes}`. The contract
+  contains **no** score field, and `FORBIDDEN_SCORE_FIELDS` (`score`, `scores`,
+  `fitness`, `objective_value`, `metrics`, `reward`, …) makes an attempted score
+  injection an *unknown field* → fail closed.
+- Strict parser: single JSON object, exact schema, bounded size/keys/notes,
+  finite numbers only (NaN/Infinity rejected), nested objects rejected.
+- `ScorerProtocol`: a task-owned scorer running in the **controller** process
+  recomputes every metric from the instance. It validates indices itself and
+  never reads a value the candidate supplied.
+- Provenance binds `candidateSha256`, `scorerSha256`, `taskSha256`, `policy`,
+  optional `seed`, and `solutionSha256`, so a score cannot be transplanted.
+
+### `studio_isolation` — real boundary, proven per run
+
+Backends: `namespaces` (user/PID/mount/UTS/IPC/net namespaces, tmpfs chroot,
+rlimits, `no_new_privs`) and `docker` (`--network none`, read-only root,
+`--cap-drop ALL`, memory/PID caps). **A backend is only reported available if a
+live hostile probe was contained**, and a run whose boundary is unverified is
+refused rather than scored.
+
+### Evidence, and how the gates read it
+
+`python3 -m studio_trusted.adversarial --json docs/adversarial-evidence.json`
+runs a 14-case attack matrix. `evaluation_readiness.py` now requires **both**
+the authorship declaration **and** a passing evidence report naming the specific
+cases; either alone leaves the gate closed, and deleting the evidence re-closes
+it. Tested in `tests/test_readiness_evidence.py`.
+
+### What this does and does not establish
+
+Established, on this host, by executed tests: forged JSON scores, forged
+delimiter scores, fabricated scores without a solution, stdout noise, wrong
+schema, NaN, redirected streams, host-file reads, network egress, workspace
+writes, and crashes are all contained; the honest candidate is scored by the
+controller at 30.0 against a computed optimum of 30.0.
+
+**Not established:** the gates remain `False`. `studio_trusted` is not yet
+wired into the upstream runner path, so flipping the declaration would be
+premature; `docker-runtime` is absent; and rlimits are per-process, not cgroup
+caps, so a forking candidate can multiply its allowance. Kernel exploits are out
+of scope for every userspace backend — only a separate VM addresses that.
+
 ## Current boundary and next step
 
 This architecture is task-specific; it cannot be safely retrofitted into the upstream generic `evaluate() -> scores` contract by changing delimiter parsing alone. For Studio's existing AlphaEvolve-compatible tasks, keep the parser patch labelled defense-in-depth and independently validate results. A real fix requires a task contract plus evaluator/controller change, with the acceptance tests above. Until then, do not describe the evaluator as resistant to adversarial candidates.
