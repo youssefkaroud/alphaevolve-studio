@@ -65,6 +65,7 @@ public final class LocalStudioServer implements AutoCloseable {
   private final HttpServer server;
   private final ExecutorService executor;
   private final Set<String> allowedHosts;
+  private final String frameAncestors;
 
   private LocalStudioServer(Path root, Path webRoot, String python, String host, int port)
       throws IOException {
@@ -77,6 +78,7 @@ public final class LocalStudioServer implements AutoCloseable {
     }
     this.server = HttpServer.create(new InetSocketAddress(host, port), 32);
     this.allowedHosts = configuredAllowedHosts(host);
+    this.frameAncestors = configuredFrameAncestors();
     this.executor = Executors.newFixedThreadPool(4, runnable -> {
       Thread thread = new Thread(runnable, "studio-http");
       thread.setDaemon(false);
@@ -967,16 +969,75 @@ public final class LocalStudioServer implements AutoCloseable {
     return message;
   }
 
-  private static void setSecurityHeaders(Headers headers) {
+  private void setSecurityHeaders(Headers headers) {
     headers.set("X-Content-Type-Options", "nosniff");
-    headers.set("X-Frame-Options", "DENY");
     headers.set("Referrer-Policy", "no-referrer");
     headers.set("Cross-Origin-Resource-Policy", "same-origin");
     headers.set("Content-Security-Policy",
         "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-            + "img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+            + "img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors "
+            + frameAncestors);
+    // X-Frame-Options cannot express an allowlist; only emit it when nothing may frame us.
+    if ("'none'".equals(frameAncestors)) headers.set("X-Frame-Options", "DENY");
     headers.set("Cache-Control", "no-store");
   }
+
+  /**
+   * Frame policy for the same-origin UI. Defaults to {@code 'none'}, so nothing may embed this
+   * unauthenticated local service. A trusted preview environment can opt in by naming the
+   * origins that frame it: exact {@code http(s)} origins or {@code https://*.example.tld}
+   * subdomain patterns (both are CSP source expressions). Bare wildcards, quotes, schemes,
+   * and paths fail closed instead of silently widening the policy.
+   */
+  private static String configuredFrameAncestors() {
+    String configured = System.getenv("STUDIO_FRAME_ANCESTORS");
+    if (configured == null || configured.trim().isEmpty()) return "'none'";
+    List<String> sources = new ArrayList<>();
+    for (String raw : configured.split("[, ]+")) {
+      String source = raw.trim();
+      if (source.isEmpty()) continue;
+      String lowered = source.toLowerCase(Locale.ROOT);
+      if (source.length() > 200 || lowered.contains("'") || lowered.contains("*")
+          && !lowered.contains("://*.") || lowered.contains(";") || lowered.contains(",")) {
+        throw new IllegalArgumentException(
+            "STUDIO_FRAME_ANCESTORS accepts exact http(s) origins or https://*.host patterns only.");
+      }
+      String hostPart;
+      if (lowered.contains("://*.")) {
+        if (!lowered.startsWith("https://*.") && !lowered.startsWith("http://*.")) {
+          throw new IllegalArgumentException(
+              "STUDIO_FRAME_ANCESTORS wildcard patterns must be http(s)://*.<host>.");
+        }
+        hostPart = lowered.substring(lowered.indexOf("*.") + 2);
+        if (!hostPart.matches("[a-z0-9.-]+\\.[a-z]{2,}") || hostPart.startsWith(".")
+            || hostPart.contains("..")) {
+          throw new IllegalArgumentException(
+              "STUDIO_FRAME_ANCESTORS wildcard patterns must name a registrable domain.");
+        }
+        sources.add(lowered.substring(0, lowered.indexOf("*.") + 2) + hostPart);
+        continue;
+      }
+      URI origin;
+      try {
+        origin = URI.create(source);
+      } catch (IllegalArgumentException invalid) {
+        throw new IllegalArgumentException("STUDIO_FRAME_ANCESTORS contains an invalid origin.");
+      }
+      String originScheme = origin.getScheme();
+      if (origin.getHost() == null || origin.getUserInfo() != null || origin.getQuery() != null
+          || origin.getFragment() != null || (origin.getPath() != null && !origin.getPath().isEmpty())
+          || origin.getPort() < -1 || origin.getPort() > 65535
+          || !("http".equalsIgnoreCase(originScheme) || "https".equalsIgnoreCase(originScheme))) {
+        throw new IllegalArgumentException(
+            "STUDIO_FRAME_ANCESTORS accepts exact http(s) origins or https://*.host patterns only.");
+      }
+      sources.add(originScheme.toLowerCase(Locale.ROOT) + "://" + origin.getHost().toLowerCase(Locale.ROOT)
+          + (origin.getPort() == -1 ? "" : ":" + origin.getPort()));
+    }
+    if (sources.isEmpty()) return "'none'";
+    return "'self' " + String.join(" ", sources);
+  }
+
 
   private static void sendJson(HttpExchange exchange, int status, Object value) throws IOException {
     sendRawJson(exchange, status, JsonCodec.stringify(value));

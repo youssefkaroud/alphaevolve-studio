@@ -95,17 +95,20 @@ The browser has no API key input or storage. The REST schema has no credential f
 The service is unauthenticated and intended for a trusted local machine. The default loopback bind plus Host/Origin checks mitigate accidental remote access and DNS rebinding. Do not expose it publicly. If an approved workspace preview requires a non-loopback bind, use a trusted environment and allow only that environment's host, for example:
 
 ```bash
-STUDIO_HOST=0.0.0.0 STUDIO_ALLOWED_HOSTS=.e2b.app ./run_local_studio.sh
+STUDIO_HOST=0.0.0.0 STUDIO_ALLOWED_HOSTS='*.e2b.app,e2b.app' \
+STUDIO_FRAME_ANCESTORS='https://*.e2b.app' ./run_local_studio.sh
 ```
 
-The `.e2b.app` suffix example is for an isolated preview proxy; it is not a general deployment recommendation. Use platform-level access controls. Do not bind a home/workstation service to `0.0.0.0` on an untrusted network.
+`STUDIO_ALLOWED_HOSTS` widens the Host/Origin allowlist (comma-separated exact hosts, `*.suffix`, or `.suffix`). `STUDIO_FRAME_ANCESTORS` widens the CSP `frame-ancestors` directive so a preview iframe can embed the page; it accepts exact `http(s)://host[:port]` origins or `https://*.host` subdomain patterns only. Anything wider (`*`, `https://*`, path-bearing URLs, quotes) is rejected at startup and the server refuses to run, so the policy cannot silently loosen. When it is unset the default is `frame-ancestors 'none'` plus `X-Frame-Options: DENY`; with an allowlist set, `X-Frame-Options` is omitted because the header cannot express a list.
+
+The `.e2b.app` examples are for an isolated preview proxy; they are not a general deployment recommendation. Use platform-level access controls. Do not bind a home/workstation service to `0.0.0.0` on an untrusted network.
 
 ## Verification
 
 `tests/studio_server_harness.py` compiles the Java server on an ephemeral loopback port with an isolated temporary `STUDIO_LEDGER_DB` (leaving `.studio/` untouched):
 
-- `tests/test_local_studio_api.py` (9 tests) checks status/readiness, catalog, static validation, scaffold boundaries, request preview, the 423 execution gate, credential-field rejection, security headers, Host/Origin rejection, and live readiness re-reads.
+- `tests/test_local_studio_api.py` (10 tests) checks status/readiness, catalog, static validation, scaffold boundaries, request preview, the 423 execution gate, credential-field rejection, security headers, Host/Origin rejection, live readiness re-reads, and that a malformed `STUDIO_FRAME_ANCESTORS` refuses to start while exact origins and subdomain patterns are accepted.
 - `tests/test_openapi_contract.py` (9 tests) checks static parity (enums, input fields, vendored Swagger asset SHA-256s) and validates live JSON responses — including solve, idempotent run replay/conflict, quarantined untrusted claim, rankings, health rollup, and offline council deliberation — against their declared OpenAPI schemas.
-- `postman/AlphaEvolve-Studio-Local.postman_collection.json` (21 requests / 72 assertions (including a `text/toon` transcript and prompt-pack view assertions); see [`../postman/README.md`](../postman/README.md)) exercises the full multi-step workflow through `./run_local_studio.sh` and is rerunnable against the same database. Redocly lints `local_studio/web/openapi.yaml` statically in CI.
+- `postman/AlphaEvolve-Studio-Local.postman_collection.json` (21 requests / 72 assertions, including a `text/toon` transcript and prompt-pack view assertions; see [`../postman/README.md`](../postman/README.md)) exercises the full multi-step workflow through `./run_local_studio.sh` and is rerunnable against the same database. Redocly lints `local_studio/web/openapi.yaml` statically in CI.
 
 These tests use no Docker or provider API. They do not certify the upstream Docker evaluator or authorize candidate execution. For the optional Spring Boot sidecar, see [`../services/score-service/README.md`](../services/score-service/README.md) and `tests/test_score_service_parity.py`.

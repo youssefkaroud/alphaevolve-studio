@@ -2,6 +2,13 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Trusted-preview hosting for the local workbench — 2026-12-08
+
+- Made the workbench's frame policy configurable: `STUDIO_FRAME_ANCESTORS` accepts exact `http(s)://host[:port]` origins or `https://*.host` subdomain patterns and feeds the CSP `frame-ancestors` directive. Unset keeps the hardened default (`frame-ancestors 'none'` + `X-Frame-Options: DENY`); `X-Frame-Options` is omitted only when an allowlist is configured, because the header cannot express one.
+- The allowlist grammar is validated in the Java facade before the listener starts, so bare wildcards, `https://*`, path-bearing URLs, and directive injection (`'self'`, `;`) refuse to start instead of silently widening the policy. `STUDIO_ALLOWED_HOSTS` already provided the matching Host/Origin widening; both are documented together in `docs/local-web-workbench.md`.
+- Test harness: added `StudioServerHarness.launch_server()` (throwaway server with extra environment, one-line startup detection) and made teardown use `communicate()` so pipes are reaped. `test_local_studio_api` now also pins the default framing headers and proves the parser accepts exact origins/subdomain patterns while rejecting wider ones.
+- Verification: **214/214 Python tests passed (0 skips, no resource warnings under `-W error::ResourceWarning`)**; a live preview-style request (`Host`/`Origin` of the form `https://<port>-<id>.e2b.app`) returned 200 for `/`, `/api/v1/status`, `/api/v1/readiness`, `/api/v1/catalog`, `/openapi.yaml`, and `/docs`, `Sec-Fetch-Site: cross-site` still returned 403, a prompt pack returned 5 seats with TOON/XML views, and a `text/toon` transcript reached the validator. No candidate execution, Docker run, provider call, paid spend, or QPU job occurred.
+
 ## XML backbone, TOON wire views, aspect-oriented boundaries, and provider-agnostic runner — 2026-12-08
 
 - Added `studio_codec/`: a stdlib **TOON v4.4** codec (`toon.py`, canonical encoder plus strict bounded decoder: indentation, escape, duplicate-key, declared-count/width checks, byte/line/depth/node caps, no allocation from a declared `N`) and an **XML backbone** codec (`xml_backbone.py`, stdlib `ElementTree`, DTD/entity rejection, byte/depth/element/text caps, task text and evidence framed `role="data" untrusted="true"`). Both decode into the same JSON-model mapping used for canonical digests, SQLite rows, and REST bodies; JSON remains the default.
