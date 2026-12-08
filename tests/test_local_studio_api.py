@@ -43,14 +43,82 @@ class LocalStudioApiTests(StudioServerHarness, unittest.TestCase):
             "http://evil.example.com/path",
             "https://ok.example.com; script-src *",
         ):
-            process, stderr = self.launch_server({"STUDIO_FRAME_ANCESTORS": rejected})
+            process, stderr, port = self.launch_server({"STUDIO_FRAME_ANCESTORS": rejected})
+            self.assertIsNone(port, rejected)
             self.assertNotEqual(process.returncode, 0, f"{rejected!r} must not start a server")
             self.assertIn("STUDIO_FRAME_ANCESTORS", stderr, rejected)
         # Exact origins and CSP subdomain patterns are accepted.
         for accepted in ("https://8765-abc123.e2b.app", "https://*.e2b.app"):
-            process, stderr = self.launch_server({"STUDIO_FRAME_ANCESTORS": accepted})
+            process, stderr, port = self.launch_server({"STUDIO_FRAME_ANCESTORS": accepted})
             self.assertIsNone(process.poll(), f"{accepted!r} should start: {stderr}")
+            self.assertIsNotNone(port, accepted)
             process.kill()
+            process.wait(timeout=5)
+
+    def test_preview_host_serves_page_and_assets_but_still_refuses_cross_site(self) -> None:
+        """The exact configuration a trusted preview proxy uses must actually work end to end.
+
+        This is the regression that broke the last preview: the bind and Host/Origin allowlists
+        were widened, but framing was still DENY, so an embedding preview refused the page. Here
+        one server started with the preview configuration must serve the page, its assets, and a
+        bridge route to a proxied Host/Origin, must be embed-able, and must still refuse
+        cross-site browser requests.
+        """
+        process, stderr, port = self.launch_server(
+            {
+                "STUDIO_ALLOWED_HOSTS": "*.e2b.app,e2b.app",
+                "STUDIO_FRAME_ANCESTORS": "https://*.e2b.app",
+            },
+            keep_pipes=True,
+        )
+        try:
+            self.assertIsNone(process.poll(), f"preview configuration should start: {stderr}")
+            self.assertIsNotNone(port, stderr)
+            base = f"http://127.0.0.1:{port}"
+            preview_host = f"{port}-abc123.e2b.app"
+            proxy_headers = {
+                "Host": preview_host,
+                "Origin": f"https://{preview_host}",
+                "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-Dest": "iframe",
+                "Sec-Fetch-Site": "same-origin",
+            }
+
+            def fetch(path: str, headers: dict):
+                request = urllib.request.Request(base + path, headers=headers)
+                try:
+                    response = urllib.request.urlopen(request, timeout=25)
+                except urllib.error.HTTPError as error:
+                    return error.code, error.headers, error.read()
+                return response.code, response.headers, response.read()
+
+            for path, marker in (
+                ("/", b'id="gate-note"'),
+                ("/assets/studio.css", b""),
+                ("/assets/studio.js", b""),
+                ("/api/v1/status", b"apiKeyAcceptedByRestApi"),
+                ("/api/v1/catalog", b"interval_scheduling_qaoa"),
+            ):
+                status, headers, body = fetch(path, proxy_headers)
+                self.assertEqual(status, 200, f"{path} via preview Host")
+                self.assertIn(marker, body, path)
+                self.assertIsNone(headers.get("X-Frame-Options"), f"{path} sends X-Frame-Options")
+                self.assertIn(
+                    "frame-ancestors 'self' https://*.e2b.app",
+                    headers.get("Content-Security-Policy", ""),
+                    path,
+                )
+
+            status, _headers, body = fetch(
+                "/api/v1/status", {"Host": preview_host, "Sec-Fetch-Site": "cross-site"}
+            )
+            self.assertEqual(status, 403)
+            self.assertIn(b"Cross-site", body)
+        finally:
+            process.kill()
+            for stream in (process.stdout, process.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
             process.wait(timeout=5)
 
     def test_status_and_readiness_expose_no_key_and_fail_closed(self) -> None:

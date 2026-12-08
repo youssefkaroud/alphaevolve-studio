@@ -142,8 +142,12 @@ class StudioServerHarness:
         super().tearDownClass()
 
     @classmethod
-    def launch_server(cls, extra_env: dict | None = None, keep_pipes: bool = False) -> tuple[subprocess.Popen, str]:
-        """Start a throwaway server with extra environment, returning (process, stderr).
+    def launch_server(cls, extra_env: dict | None = None, keep_pipes: bool = False) -> tuple[subprocess.Popen, str, int | None]:
+        """Start a throwaway server with extra environment.
+
+        Returns ``(process, stderr_text, port)``. A rejected configuration exits before printing
+        anything, so ``port`` is ``None`` and ``stderr_text`` carries the refusal.
+        
 
         Used to prove that a malformed security configuration fails closed instead of
         starting with a widened policy. The caller owns the process.
@@ -188,18 +192,19 @@ class StudioServerHarness:
         if not events:
             process.kill()
             process.wait(timeout=5)
-            return process, (process.stderr.read() or "")
+            return process, (process.stderr.read() or ""), None
         line = process.stdout.readline().strip()
         if not line.startswith("LISTENING "):
             process.kill()
             process.wait(timeout=5)
-            return process, (process.stderr.read() or "")
+            return process, (process.stderr.read() or ""), None
+        port = int(line.rsplit(":", 1)[1])
         if not keep_pipes:
             # Detach the pipes: the caller owns the process and is expected to kill it.
             for stream in (process.stdout, process.stderr):
                 if stream is not None:
                     stream.close()
-        return process, ""
+        return process, "", port
 
     def request(self, method: str, path: str, payload=None, headers: dict | None = None, raw_body: bytes | None = None):
         request_headers = dict(headers or {})
