@@ -12,7 +12,7 @@ More fundamentally, a generic `evaluate()` result containing a score is only a c
 
 ## Existing upstream proposal
 
-As of 2026-12-06, upstream [PR #2](https://github.com/google-deepmind/alphaevolve/pull/2) is open and not merged. It proposes a fresh random token per evaluation and parsing after the first token. This is a useful fail-closed mitigation for the reported predictable-token/`atexit` attack, but it is not a root-cause fix. A candidate can shadow global `print`, echo the token when the wrapper prints it, then substitute forged JSON on the wrapper's next print. `tests/test_result_parser_patch.py` models this parser behavior; it is not an integration test against the PR branch or Docker. See [`upstream-recognition-plan.md`](upstream-recognition-plan.md) for a proposed, unsent maintainer follow-up.
+As of 2026-12-06, upstream [PR #2](https://github.com/google-deepmind/alphaevolve/pull/2) is open and not merged. It proposes a fresh random token per evaluation and parsing after the first token. This is a useful fail-closed mitigation for the reported predictable-token/`atexit` attack, but it is not a root-cause fix. A candidate can shadow global `print`, echo the token when the wrapper prints it, then substitute forged JSON on the wrapper's next print. `tests/test_result_parser_patch.py` models this parser behavior; it is not an integration test against the PR branch or Docker. AlphaEvolve Studio does not claim to have supplied or fixed the upstream issue.
 
 ## Root-cause target architecture
 

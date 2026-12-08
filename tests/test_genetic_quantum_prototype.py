@@ -18,6 +18,8 @@ from prototypes.genetic_quantum.quantum import (
     StatevectorSimulator,
     cut_value,
     evaluate_qaoa,
+    exact_max_cut,
+    grid_search_qaoa_p1,
 )
 
 
@@ -36,6 +38,8 @@ class NeuroevolutionPrototypeTests(unittest.TestCase):
         self.assertLessEqual(result.mean_squared_error, 0.01)
         self.assertGreaterEqual(result.generations, 1)
         self.assertLessEqual(result.generations, 100)
+        self.assertEqual(result.evaluations, result.generations * 64)
+        self.assertEqual(len(result.best_loss_by_generation), result.generations)
         self.assertTrue(
             all(
                 current <= previous
@@ -52,6 +56,47 @@ class NeuroevolutionPrototypeTests(unittest.TestCase):
             run_evolution(seed=19, config=config),
             run_evolution(seed=19, config=config),
         )
+
+    def test_generation_and_evaluation_counts_exclude_unscored_population(self) -> None:
+        result = run_evolution(
+            seed=23,
+            config=EvolutionConfig(
+                population_size=16,
+                generations=3,
+                target_mean_squared_error=0.0,
+                stop_on_target=False,
+            ),
+        )
+        self.assertEqual(result.generations, 3)
+        self.assertEqual(result.evaluations, 48)
+        self.assertEqual(len(result.best_loss_by_generation), 3)
+
+    def test_plateau_restart_experiment_is_seed_reproducible(self) -> None:
+        config = EvolutionConfig(
+            population_size=16,
+            generations=20,
+            mutation_probability=0.0,
+            target_mean_squared_error=0.0,
+            stagnation_patience=2,
+            restart_fraction=0.25,
+            stop_on_target=False,
+        )
+        first = run_evolution(seed=5, config=config)
+        second = run_evolution(seed=5, config=config)
+        self.assertEqual(first, second)
+        self.assertEqual(first.evaluations, 16 * 20)
+        self.assertTrue(
+            all(1 <= generation < first.generations
+                for generation in first.stagnation_restart_generations)
+        )
+
+    def test_config_rejects_non_finite_or_invalid_adaptive_settings(self) -> None:
+        with self.assertRaises(ValueError):
+            EvolutionConfig(initial_mutation_sigma=float("nan"))
+        with self.assertRaises(ValueError):
+            EvolutionConfig(restart_fraction=0.0)
+        with self.assertRaises(ValueError):
+            EvolutionConfig(stagnation_patience=-1)
 
     def test_network_rejects_invalid_shape(self) -> None:
         with self.assertRaises(ValueError):
@@ -74,6 +119,27 @@ class QuantumInterfacePrototypeTests(unittest.TestCase):
             MaxCutGraph(num_nodes=2, edges=((0, 1), (1, 0)))
         with self.assertRaises(ValueError):
             cut_value("0x", graph)
+
+    def test_exact_classical_maxcut_baseline_removes_complement_duplicates(self) -> None:
+        optimum = exact_max_cut(self.graph)
+        self.assertEqual(optimum.optimal_value, 2)
+        self.assertEqual(optimum.assignments_evaluated, 4)
+        self.assertEqual(len(optimum.optimal_bitstrings), 3)
+        self.assertTrue(all(bitstring[0] == "0" for bitstring in optimum.optimal_bitstrings))
+        with self.assertRaisesRegex(ValueError, "at most 20 nodes"):
+            exact_max_cut(MaxCutGraph(num_nodes=21, edges=()))
+
+    def test_qaoa_p1_grid_sweep_is_bounded_reproducible_and_classically_scored(self) -> None:
+        first = grid_search_qaoa_p1(self.graph, grid_size=8)
+        second = grid_search_qaoa_p1(self.graph, grid_size=8)
+        self.assertEqual(first, second)
+        self.assertEqual(first.evaluations, 64)
+        self.assertEqual(len(first.parameters.gammas), 1)
+        self.assertEqual(len(first.parameters.betas), 1)
+        self.assertGreaterEqual(first.exact_mean_cut, 0.0)
+        self.assertLessEqual(first.exact_mean_cut, exact_max_cut(self.graph).optimal_value)
+        with self.assertRaisesRegex(ValueError, "at most 8 nodes"):
+            grid_search_qaoa_p1(MaxCutGraph(num_nodes=9, edges=()), grid_size=2)
 
     def test_statevector_backend_is_deterministic_and_labeled_simulator(self) -> None:
         backend = StatevectorSimulator()

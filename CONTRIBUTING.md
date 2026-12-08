@@ -1,0 +1,38 @@
+# Contributing
+
+Thanks for helping improve AlphaEvolve Studio. This is an independent, local-first project; see [`GOVERNANCE.md`](GOVERNANCE.md) for ownership and scope. Contributions do not imply Google DeepMind affiliation or endorsement.
+
+## Before opening a pull request
+
+- For substantial changes, open an issue first to agree on scope and safety implications.
+- Keep examples synthetic. Do not include credentials, customer data, proprietary prompts, private task files, or unreviewed run logs.
+- Preserve the local-only browser/API boundary: no model keys in the web client, no browser-initiated provider calls, and no public deployment of the unauthenticated local server.
+- Do not enable candidate execution or weaken readiness checks. Trusted scoring and Docker-backed adversarial isolation remain required first.
+- Label genetic/neuroevolution and quantum-interface work as experimental. The current QAOA example is a classical statevector simulation, not a QPU run or evidence of quantum advantage.
+- Add or update tests and documentation. Disclose third-party code/assets and verify that you have rights to contribute them; update `THIRD_PARTY_NOTICES.md` when appropriate.
+
+## Local checks
+
+Use Python 3.10+, JDK 11+, and Node.js 22+ for the complete local check set. No provider key or Docker daemon is required for these checks.
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 studio.py validate
+bash -n run_secure.sh run_local_studio.sh run_java_studio_client.sh
+node --check local_studio/web/assets/studio.js
+npx --yes newman@6.2.1 run postman/AlphaEvolve-Studio-Local.postman_collection.json \
+  --env-var 'baseUrl=http://127.0.0.1:8765' --reporters cli
+npx --yes @redocly/cli@2.87.0 lint --extends minimal \
+  --skip-rule operation-2xx-response local_studio/web/openapi.yaml
+```
+
+For the Postman/Newman command, start Studio first with `./run_local_studio.sh`. The evaluation request is expected to return HTTP 423. The one skipped Redocly style rule reflects that the fail-closed evaluation endpoint intentionally has no success response.
+
+## Pull request expectations
+
+- Explain the problem, change, tests, and user-visible impact.
+- Keep changes focused and reviewable; do not bundle unrelated experiments.
+- Do not claim trusted candidate scores, model improvement, quantum advantage, or security properties that the tests do not establish.
+- A maintainer review is required before merge. A passing test suite alone is not evaluator-security approval.
+
+The project has not established a separate contributor license agreement. Contributions must be original or properly licensed, and maintainers may request rights clarification before merging.

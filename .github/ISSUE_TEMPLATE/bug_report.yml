@@ -1,0 +1,34 @@
+name: Bug report
+description: Report a reproducible issue in the local workbench
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: "Do not include API keys, private task data, customer information, or sensitive logs."
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Include the command or screen and the observed behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal reproduction
+      description: Use synthetic data only. Do not include secrets or proprietary source.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: OS, Python version, JDK version
+    validations:
+      required: false

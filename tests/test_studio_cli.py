@@ -21,7 +21,10 @@ class CatalogTests(unittest.TestCase):
     def test_catalog_lists_current_tasks_and_templates(self) -> None:
         tasks = studio.discover_assets("task")
         templates = studio.discover_assets("template")
-        self.assertEqual({item["slug"] for item in tasks}, {"sonar_fusion", "studio_budget_patch"})
+        self.assertEqual(
+            {item["slug"] for item in tasks},
+            {"interval_scheduling_qaoa", "sonar_fusion", "studio_budget_patch"},
+        )
         self.assertEqual(
             {item["slug"] for item in templates},
             {"deep_learning", "python", "sensor_fusion", "scheduling"},

@@ -54,8 +54,24 @@ class EvolutionConfig:
     initial_mutation_sigma: float = 0.55
     final_mutation_sigma: float = 0.08
     target_mean_squared_error: float = 0.01
+    # Optional diversity aid. Zero disables restarts and preserves the original
+    # annealed-mutation baseline; a positive value injects random immigrants
+    # after this many consecutive generations without a new best score.
+    stagnation_patience: int = 0
+    restart_fraction: float = 0.15
+    restart_mutation_sigma: float = 1.1
+    stop_on_target: bool = True
 
     def __post_init__(self) -> None:
+        integer_fields = {
+            "population_size": self.population_size,
+            "generations": self.generations,
+            "tournament_size": self.tournament_size,
+            "elites": self.elites,
+            "stagnation_patience": self.stagnation_patience,
+        }
+        if any(isinstance(value, bool) or not isinstance(value, int) for value in integer_fields.values()):
+            raise ValueError("population, generation, tournament, elite, and patience settings must be integers")
         if self.population_size < 4:
             raise ValueError("population_size must be at least 4")
         if self.generations < 1:
@@ -64,11 +80,22 @@ class EvolutionConfig:
             raise ValueError("tournament_size must be between 2 and population_size")
         if not 1 <= self.elites < self.population_size:
             raise ValueError("elites must be between 1 and population_size - 1")
-        if not 0.0 <= self.mutation_probability <= 1.0:
-            raise ValueError("mutation_probability must be between 0 and 1")
-        if self.initial_mutation_sigma <= 0 or self.final_mutation_sigma <= 0:
-            raise ValueError("mutation sigmas must be positive")
-        if not math.isfinite(self.target_mean_squared_error) or self.target_mean_squared_error < 0:
+        if self.stagnation_patience < 0:
+            raise ValueError("stagnation_patience must be zero (disabled) or positive")
+        if isinstance(self.mutation_probability, bool) or not math.isfinite(self.mutation_probability) or not 0.0 <= self.mutation_probability <= 1.0:
+            raise ValueError("mutation_probability must be finite and between 0 and 1")
+        sigmas = (self.initial_mutation_sigma, self.final_mutation_sigma, self.restart_mutation_sigma)
+        if any(isinstance(value, bool) or not math.isfinite(value) or value <= 0 for value in sigmas):
+            raise ValueError("mutation sigmas must be finite and positive")
+        if isinstance(self.restart_fraction, bool) or not math.isfinite(self.restart_fraction) or not 0.0 < self.restart_fraction <= 1.0:
+            raise ValueError("restart_fraction must be finite and in (0, 1]")
+        if not isinstance(self.stop_on_target, bool):
+            raise ValueError("stop_on_target must be a boolean")
+        if (
+            isinstance(self.target_mean_squared_error, bool)
+            or not math.isfinite(self.target_mean_squared_error)
+            or self.target_mean_squared_error < 0
+        ):
             raise ValueError("target_mean_squared_error must be finite and non-negative")
 
 
@@ -80,7 +107,9 @@ class EvolutionResult:
     mean_squared_error: float
     correct_examples: int
     generations: int
+    evaluations: int
     best_loss_by_generation: tuple[float, ...]
+    stagnation_restart_generations: tuple[int, ...]
     seed: int
 
 
@@ -125,37 +154,76 @@ def _accuracy(genome: Sequence[float]) -> int:
 def run_evolution(
     *, seed: int = 0, config: EvolutionConfig | None = None
 ) -> EvolutionResult:
-    """Evolve network weights locally; the same seed/config gives the same run."""
+    """Evolve network weights locally; the same seed/config gives the same run.
+
+    ``stagnation_patience`` optionally enables a diversity aid: after a fixed
+    number of generations without a new best score, replace a bounded fraction
+    of the non-elite population with fresh random genomes and temporarily raise
+    the mutation scale. It is an experimental search heuristic, not a guarantee
+    of better scores.
+    """
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ValueError("seed must be an integer")
     settings = config or EvolutionConfig()
     rng = random.Random(seed)
-    population = [
-        tuple(rng.uniform(-1.0, 1.0) for _ in range(PARAMETER_COUNT))
-        for _ in range(settings.population_size)
-    ]
+
+    def random_genome() -> tuple[float, ...]:
+        return tuple(rng.uniform(-1.0, 1.0) for _ in range(PARAMETER_COUNT))
+
+    population = [random_genome() for _ in range(settings.population_size)]
     loss_history: list[float] = []
+    restart_generations: list[int] = []
+    evaluations = 0
+    best_loss = math.inf
+    best_genome = population[0]
+    stagnant_generations = 0
+    completed_generations = 0
 
     for generation_index in range(settings.generations):
         ranked = sorted(
             ((score_network(genome), genome) for genome in population),
             key=lambda item: item[0],
         )
-        best_loss, best_genome = ranked[0]
+        evaluations += len(population)
+        generation_best_loss, generation_best_genome = ranked[0]
+        if generation_best_loss < best_loss - 1e-12:
+            best_loss = generation_best_loss
+            best_genome = generation_best_genome
+            stagnant_generations = 0
+        else:
+            stagnant_generations += 1
+
+        # Elitism makes this a global-best history, not just a per-generation
+        # trace. It should remain monotone non-increasing.
         loss_history.append(best_loss)
-        correct = _accuracy(best_genome)
         completed_generations = generation_index + 1
-        if best_loss <= settings.target_mean_squared_error and correct == len(XOR_EXAMPLES):
-            return EvolutionResult(
-                genome=tuple(best_genome),
-                mean_squared_error=best_loss,
-                correct_examples=correct,
-                generations=completed_generations,
-                best_loss_by_generation=tuple(loss_history),
-                seed=seed,
-            )
+        correct = _accuracy(best_genome)
+        if (
+            settings.stop_on_target
+            and best_loss <= settings.target_mean_squared_error
+            and correct == len(XOR_EXAMPLES)
+        ):
+            break
+        # Do not create an unscored final population: generations and evaluation
+        # counts now describe exactly the populations included in the result.
+        if completed_generations == settings.generations:
+            break
 
         next_population = [genome for _loss, genome in ranked[:settings.elites]]
+        restart_due = (
+            settings.stagnation_patience > 0
+            and stagnant_generations >= settings.stagnation_patience
+        )
+        if restart_due:
+            available_slots = settings.population_size - len(next_population)
+            immigrant_count = min(
+                available_slots,
+                max(1, math.ceil(available_slots * settings.restart_fraction)),
+            )
+            next_population.extend(random_genome() for _ in range(immigrant_count))
+            restart_generations.append(completed_generations)
+            stagnant_generations = 0
+
         # Restrict parent selection to the current better half, while keeping
         # tournament selection stochastic within that pool.
         parent_pool = ranked[: max(settings.tournament_size, settings.population_size // 2)]
@@ -169,6 +237,8 @@ def run_evolution(
             settings.initial_mutation_sigma * (1.0 - progress)
             + settings.final_mutation_sigma * progress
         )
+        if restart_due:
+            sigma = max(sigma, settings.restart_mutation_sigma)
         while len(next_population) < settings.population_size:
             parent_a = select_parent()
             parent_b = select_parent()
@@ -182,18 +252,13 @@ def run_evolution(
             next_population.append(tuple(child))
         population = next_population
 
-    ranked = sorted(
-        ((score_network(genome), genome) for genome in population),
-        key=lambda item: item[0],
-    )
-    best_loss, best_genome = ranked[0]
-    if not loss_history or best_loss < loss_history[-1]:
-        loss_history.append(best_loss)
     return EvolutionResult(
         genome=tuple(best_genome),
         mean_squared_error=best_loss,
         correct_examples=_accuracy(best_genome),
-        generations=settings.generations,
+        generations=completed_generations,
+        evaluations=evaluations,
         best_loss_by_generation=tuple(loss_history),
+        stagnation_restart_generations=tuple(restart_generations),
         seed=seed,
     )

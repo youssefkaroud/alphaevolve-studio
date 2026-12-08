@@ -15,6 +15,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from studio_search.config import parse_studio_search
+
 HERE = Path(__file__).resolve().parent
 VERSION = "0.2.0-dev"
 
@@ -196,6 +198,11 @@ def _validate_config(task_dir: Path, errors: list[str], warnings: list[str]) -> 
             if not isinstance(modules.get(module_name), str) or not modules[module_name].strip():
                 errors.append(f"modules.{module_name} must be a non-empty string")
 
+    try:
+        parse_studio_search(config)
+    except ValueError as exc:
+        errors.append(str(exc))
+
     requirements_path = task_dir / "requirements.txt"
     if not requirements_path.is_file():
         warnings.append("requirements.txt is absent; this is allowed for standard-library-only tasks")
@@ -274,6 +281,7 @@ def _print_dashboard() -> int:
     print("  python3 studio.py doctor --repo /path/to/alphaevolve")
     print("  python3 studio.py validate")
     print("  python3 studio.py request-preview tasks/my_task")
+    print("  python3 studio.py solve tasks/interval_scheduling_qaoa")
     print("  python3 studio.py new my_task --type scheduling")
     print("  python3 studio.py run tasks/my_task --repo /path/to/alphaevolve --dry-run")
     print("  python3 studio.py test")
@@ -455,6 +463,90 @@ def _request_preview(task_arg: str, context_arg: str | None, as_json: bool) -> i
     return 0
 
 
+def _solve_task(task_arg: str, as_json: bool) -> int:
+    """Run a task's local binary-quadratic solver without executing task code."""
+    task = Path(task_arg).expanduser()
+    if not task.is_absolute() and not task.exists():
+        task = HERE / task
+    task = task.resolve()
+    config_path = task / "task.yaml"
+    if not task.is_dir() or not config_path.is_file():
+        print("Solve needs a task directory containing task.yaml.", file=sys.stderr)
+        return 2
+    try:
+        config = _load_yaml(config_path)
+        search = parse_studio_search(config)
+    except (RuntimeError, ValueError) as exc:
+        print(f"Task configuration is invalid: {exc}", file=sys.stderr)
+        return 2
+    if search is None or search.solver is None:
+        print("This task has no studio_search.solver configuration.", file=sys.stderr)
+        return 2
+
+    settings = search.solver
+    from studio_search.qubo import solve_qubo
+
+    try:
+        solution = solve_qubo(
+            settings.problem,
+            method=settings.method,
+            seed=settings.seed,
+            shots=settings.shots,
+            grid_size=settings.grid_size,
+            population_size=settings.population_size,
+            generations=settings.generations,
+        )
+    except (ArithmeticError, ValueError) as exc:
+        print(f"Local solver failed: {exc}", file=sys.stderr)
+        return 2
+
+    if settings.method == "qaoa":
+        backend = "local statevector simulator (classical CPU)"
+        label = "QAOA p=1"
+    elif settings.method == "hybrid":
+        backend = "local statevector simulator (classical CPU) + genetic algorithm"
+        label = "hybrid QAOA p=1 + genetic search"
+    else:
+        backend = "classical genetic algorithm"
+        label = "genetic search"
+    result = {
+        "task": str(config.get("name") or task.name),
+        "problem": settings.problem.name,
+        "method": settings.method,
+        "method_label": label,
+        "backend": backend,
+        "quantum_hardware_used": False,
+        "candidate_code_executed": False,
+        "provider_calls_made": False,
+        "solution": solution.to_dict(),
+    }
+    if as_json:
+        print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
+        return 0
+
+    print(f"Local task solver: {result['task']}")
+    print("=" * (18 + len(result["task"])))
+    print(f"Problem: {settings.problem.name}")
+    print(f"Method: {label}")
+    print(f"Backend: {backend}")
+    print(f"Objective: {solution.objective:.8g}")
+    print(f"Best assignment: {solution.bitstring}")
+    print("Selected variables: " + (", ".join(solution.selected_variables) or "(none)"))
+    print(f"Objective evaluations / shots: {solution.evaluations}")
+    if solution.exact_objective is not None:
+        print(f"Exact classical reference: {solution.exact_objective:.8g}")
+        if solution.exact_bitstrings:
+            print("Exact reference assignments: " + ", ".join(solution.exact_bitstrings))
+    if solution.qaoa_expected_objective is not None:
+        print(f"QAOA expected objective at selected angles: {solution.qaoa_expected_objective:.8g}")
+        print(f"Sampled mean objective: {solution.qaoa_sampled_mean:.8g}")
+        print("QAOA angles (gamma, then beta): " + ", ".join(f"{angle:.6g}" for angle in solution.qaoa_parameters))
+        top_samples = sorted(solution.sample_counts, key=lambda item: (-item[1], item[0]))[:8]
+        print("Most frequent samples: " + ", ".join(f"{bits} × {count}" for bits, count in top_samples))
+    print("No task program, model provider, or quantum hardware was executed.")
+    return 0
+
+
 def _report(task_arg: str, tail: int) -> int:
     task = Path(task_arg).expanduser()
     if not task.is_absolute() and not task.exists():
@@ -529,6 +621,11 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--probe-docker", action="store_true", help="Run read-only 'docker info' against the local daemon")
 
     subparsers.add_parser("test", help="Run the no-model standard-library regression suite")
+    solve = subparsers.add_parser(
+        "solve", help="Run a task-configured local genetic or QAOA solver without executing task code"
+    )
+    solve.add_argument("task", help="Task directory with studio_search.solver in task.yaml")
+    solve.add_argument("--json", action="store_true", help="Emit machine-readable solver results")
     report = subparsers.add_parser("report", help="Show local run-log metadata; log contents stay hidden by default")
     report.add_argument("task", help="Task directory")
     report.add_argument("--tail", type=int, default=0, help="Explicitly display the last N log lines (may contain sensitive data)")
@@ -566,6 +663,8 @@ def main(argv: list[str] | None = None) -> int:
         return _doctor(args.repo, args.probe_docker)
     if args.command == "test":
         return _run_tests()
+    if args.command == "solve":
+        return _solve_task(args.task, args.json)
     if args.command == "report":
         if args.tail < 0 or args.tail > 500:
             parser.error("--tail must be between 0 and 500")
