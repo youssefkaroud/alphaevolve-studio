@@ -101,41 +101,13 @@ _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 _UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _CODE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 
-_CREDENTIAL_TEXT_RE = re.compile(
-    "|".join(
-        [
-            r"AIza[0-9A-Za-z_-]{20,}",
-            r"sk-[0-9A-Za-z_-]{20,}",
-            r"ghp_[0-9A-Za-z]{20,}",
-            r"github_pat_[0-9A-Za-z_]{20,}",
-            r"xox[baprs]-[0-9A-Za-z-]{10,}",
-            r"AKIA[0-9A-Z]{16}",
-            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----",
-            r"(?:GEMINI|GOOGLE|OPENAI|ANTHROPIC|SUPABASE)_API_KEY[ ]*[:=][ ]*[^ ,;\s]{8,}",
-            r"postgres(?:ql)?://[^\s/:@]{1,128}:[^\s/@]{1,256}@",
-        ]
-    ),
-    re.IGNORECASE,
+# Single-source credential rules live in studio_aspects.credentials; aliases
+# preserve the Python <-> Spring PayloadGuard parity contract.
+from studio_aspects.credentials import (  # noqa: E402
+    CREDENTIAL_TEXT_RE as _CREDENTIAL_TEXT_RE,
+    FORBIDDEN_KEYS as _FORBIDDEN_KEYS,
+    is_forbidden_key as _is_forbidden_key,
 )
-_FORBIDDEN_KEYS = {
-    "apikey",
-    "api_key",
-    "token",
-    "accesstoken",
-    "access_token",
-    "secret",
-    "clientsecret",
-    "client_secret",
-    "password",
-    "authorization",
-    "privatekey",
-    "private_key",
-    "servicekey",
-    "service_key",
-    "command",
-    "shell",
-    "cmd",
-}
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
@@ -155,6 +127,13 @@ class CredentialRejectedError(LedgerError):
 class LedgerPayloadTooLargeError(LedgerError):
     status = 413
     code = "payload_too_large"
+
+
+class UnsupportedMediaTypeError(LedgerError):
+    """Body could not be decoded in the negotiated wire format (HTTP 415)."""
+
+    status = 415
+    code = "unsupported_media_type"
 
 
 class DomainInvariantError(LedgerError):
@@ -193,8 +172,7 @@ def guard_payload(value: Any, *, path: str = "request") -> None:
     """Reject credential-bearing field names and common secret patterns recursively."""
     if isinstance(value, Mapping):
         for key, item in value.items():
-            normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", str(key)).lower()
-            if str(key).lower() in _FORBIDDEN_KEYS or normalized in _FORBIDDEN_KEYS:
+            if _is_forbidden_key(key):
                 raise CredentialRejectedError(
                     f"{path} contains a credential or command field ({key}); remove it before sending."
                 )
