@@ -24,7 +24,34 @@ class LocalStudioApiTests(StudioServerHarness, unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"Make better code", body)
         self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
-        self.assertIn("connect-src 'self'", headers.get("Content-Security-Policy", ""))
+        csp = headers.get("Content-Security-Policy", "")
+        self.assertIn("connect-src 'self'", csp)
+        # Default posture: the unauthenticated local service may not be framed by anyone.
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertEqual(headers.get("X-Frame-Options"), "DENY")
+
+    def test_frame_ancestors_env_is_exact_origin_or_subdomain_only(self) -> None:
+        # A trusted preview may name exact origins or a subdomain pattern; anything wider or
+        # malformed must refuse to start rather than widen the policy.
+        for rejected in (
+            "*",
+            "https://*",
+            "https://*.com",
+            "'none'",
+            "'self'",
+            "http://",
+            "http://evil.example.com/path",
+            "https://ok.example.com; script-src *",
+        ):
+            process, stderr = self.launch_server({"STUDIO_FRAME_ANCESTORS": rejected})
+            self.assertNotEqual(process.returncode, 0, f"{rejected!r} must not start a server")
+            self.assertIn("STUDIO_FRAME_ANCESTORS", stderr, rejected)
+        # Exact origins and CSP subdomain patterns are accepted.
+        for accepted in ("https://8765-abc123.e2b.app", "https://*.e2b.app"):
+            process, stderr = self.launch_server({"STUDIO_FRAME_ANCESTORS": accepted})
+            self.assertIsNone(process.poll(), f"{accepted!r} should start: {stderr}")
+            process.kill()
+            process.wait(timeout=5)
 
     def test_status_and_readiness_expose_no_key_and_fail_closed(self) -> None:
         status, _headers, body = self.get("/api/v1/status")
