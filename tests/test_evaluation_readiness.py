@@ -23,7 +23,12 @@ class EvaluationReadinessTests(unittest.TestCase):
         self.assertFalse(result["providerCallsMade"])
         self.assertEqual(result["mode"], "gated-local-evolution")
         gates = {gate["id"]: gate for gate in result["gates"]}
-        self.assertFalse(gates["trusted-scoring"]["passed"])
+        # trusted-scoring was approved on 2026-12-08 (3/3 tasks migrated with
+        # parity, adversarial matrix passing, enforce as the runner default).
+        # Isolation stays blocked: no Docker-backed run on this host and rlimits
+        # are per-process rather than cgroup caps.
+        self.assertTrue(gates["trusted-scoring"]["passed"])
+        self.assertEqual(gates["trusted-scoring"]["status"], "ready")
         self.assertFalse(gates["isolation-integration"]["passed"])
 
     def test_docker_and_runner_alone_do_not_open_candidate_execution(self) -> None:
@@ -52,7 +57,10 @@ class EvaluationReadinessTests(unittest.TestCase):
             code = evaluation_readiness.main(["--require-ready"])
         self.assertEqual(code, 3)
         self.assertIn("Candidate execution is blocked", stderr.getvalue())
-        self.assertIn("Independent trusted scorer", stderr.getvalue())
+        # The message must name the gates that are actually still blocked, and
+        # must not claim a passing gate is holding execution back.
+        self.assertIn("Adversarial isolation integration tests", stderr.getvalue())
+        self.assertNotIn("Independent trusted scorer", stderr.getvalue())
 
     def test_runner_gate_blocks_candidate_execution_but_allows_dry_run(self) -> None:
         self.assertIsNone(run_task.validate_candidate_execution_readiness(dry_run=True))

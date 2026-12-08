@@ -133,7 +133,9 @@ class LocalStudioApiTests(StudioServerHarness, unittest.TestCase):
         readiness = json.loads(body)
         self.assertFalse(readiness["executionAllowed"])
         gates = {item["id"]: item for item in readiness["gates"]}
-        self.assertFalse(gates["trusted-scoring"]["passed"])
+        # trusted-scoring is approved; the remaining blocker is isolation, which
+        # keeps executionAllowed false regardless of the scoring gate.
+        self.assertTrue(gates["trusted-scoring"]["passed"])
         self.assertFalse(gates["isolation-integration"]["passed"])
 
     def test_request_preview_uses_same_local_conservative_compactor(self) -> None:

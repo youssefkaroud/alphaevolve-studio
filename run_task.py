@@ -221,6 +221,7 @@ def _run_trusted_scoring(
     program: Path,
     task_name: str,
     mode: str,
+    dry_run: bool = False,
 ) -> dict | None:
     """Score the seed program on the controller side and report divergence.
 
@@ -299,7 +300,7 @@ def _run_trusted_scoring(
         "comparison": comparison,
     }
 
-    if mode == "enforce" and (not trusted.feasible or comparison.get("suspicious")):
+    if mode == "enforce" and not dry_run and (not trusted.feasible or comparison.get("suspicious")):
         raise SystemExit(
             "Refusing to continue with --trusted-scoring enforce: the controller could not "
             "confirm the candidate's score ("
@@ -518,7 +519,7 @@ def main() -> None:
     parser.add_argument(
         "--trusted-scoring",
         choices=("off", "report", "enforce"),
-        default="report",
+        default="enforce",
         help=(
             "Controller-side rescoring of candidate DATA. 'report' scores the candidate in "
             "isolation and logs any divergence from the in-container claim without changing "
@@ -634,6 +635,7 @@ def main() -> None:
             program=program,
             task_name=task.name,
             mode=args.trusted_scoring,
+            dry_run=args.dry_run,
         )
 
     with tempfile.TemporaryDirectory(prefix="alphaevolve-task-") as temp_name:

@@ -18,12 +18,22 @@ from typing import Any
 
 # Gate owners must update these only with documented evidence and passing tests.
 #
-# These remain the *authorship* declaration. They are no longer the whole truth:
-# `current_readiness()` also requires live evidence (see `_trusted_scoring_evidence`
-# and `_isolation_evidence`), so flipping a constant here is necessary but not
-# sufficient. A gate can only open when a real adversarial run passed on this
-# host, which is what stops a future edit from silently unlocking execution.
-TRUSTED_TASK_SCORER_READY = False
+# These are the *authorship* declaration, not the whole truth: `current_readiness()`
+# also requires live evidence (see `_trusted_scoring_evidence` and
+# `_isolation_evidence`) plus full controller-scorer coverage, so a constant flip
+# alone cannot unlock execution. That is what stops a future edit from silently
+# opening a gate.
+#
+# trusted-scoring: declared ready on 2026-12-08 after
+#   - 3/3 tasks migrated to `studio.solution/v1` with host-side scorers,
+#   - exact parity with each task's in-container evaluator to 1e-9,
+#   - the 14-case adversarial matrix passing (forged JSON/delimiter scores,
+#     fabricated scores, NaN, stdout noise, redirected streams all contained),
+#   - `--trusted-scoring enforce` made the runner default.
+# Isolation remains declared False: the namespace backend contains every attack
+# on this host, but Docker-backed adversarial integration has not run here and
+# rlimits are per-process rather than cgroup caps.
+TRUSTED_TASK_SCORER_READY = True
 DOCKER_ADVERSARIAL_INTEGRATION_PASSED = False
 
 #: Where the adversarial harness writes its evidence report.

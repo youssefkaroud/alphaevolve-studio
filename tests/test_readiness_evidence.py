@@ -23,14 +23,23 @@ import evaluation_readiness as readiness  # noqa: E402
 def load_module_copy(directory: Path, *, trusted: bool, isolation: bool):
     """Import a patched copy of evaluation_readiness from an isolated directory."""
     source = (ROOT / "evaluation_readiness.py").read_text(encoding="utf-8")
-    source = source.replace(
-        "TRUSTED_TASK_SCORER_READY = False",
+    # The committed declaration may itself be True, so force each value
+    # regardless of what it currently reads.
+    import re as _re
+
+    source = _re.sub(
+        r"^TRUSTED_TASK_SCORER_READY = (?:True|False)$",
         f"TRUSTED_TASK_SCORER_READY = {trusted}",
-        1,
-    ).replace(
-        "DOCKER_ADVERSARIAL_INTEGRATION_PASSED = False",
+        source,
+        count=1,
+        flags=_re.M,
+    )
+    source = _re.sub(
+        r"^DOCKER_ADVERSARIAL_INTEGRATION_PASSED = (?:True|False)$",
         f"DOCKER_ADVERSARIAL_INTEGRATION_PASSED = {isolation}",
-        1,
+        source,
+        count=1,
+        flags=_re.M,
     )
     target = directory / "evaluation_readiness_copy.py"
     target.write_text(source, encoding="utf-8")
