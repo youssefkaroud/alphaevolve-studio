@@ -5,6 +5,16 @@ set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 JAVAC_BIN="${JAVAC:-$(command -v javac || true)}"
 JAVA_BIN="${JAVA:-$(command -v java || true)}"
+# Fall back to a JDK installed outside PATH (common in sandboxes/CI images) before giving up.
+if [[ -z "$JAVAC_BIN" || -z "$JAVA_BIN" ]]; then
+  for candidate in ${STUDIO_JDK_HOME:+"$STUDIO_JDK_HOME"} /tmp/jdk-full /usr/lib/jvm/* "${JAVA_HOME:-}"; do
+    if [[ -n "$candidate" && -x "$candidate/bin/javac" && -x "$candidate/bin/java" ]]; then
+      JAVAC_BIN="$candidate/bin/javac"
+      JAVA_BIN="$candidate/bin/java"
+      break
+    fi
+  done
+fi
 if [[ -z "${PYTHON_BIN:-}" ]]; then
   if [[ -x "$HERE/.venv/bin/python" ]]; then
     PYTHON_BIN="$HERE/.venv/bin/python"
