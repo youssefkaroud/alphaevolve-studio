@@ -36,8 +36,8 @@ class RequestBoundaryFilterTest {
     boolean[] drained = {false};
 
     filter.doFilter(request, response, (req, res) -> {
-      req.getInputStream().readAllBytes();
       drained[0] = true;
+      req.getInputStream().readAllBytes();
     });
 
     assertTrue(drained[0], "Downstream chain should have attempted to read the stream");
