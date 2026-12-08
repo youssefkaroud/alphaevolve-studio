@@ -101,8 +101,8 @@ jobs:
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             {
-              grep -h -E 'AssertionFailedError|ComparisonFailure|expected:|Status expected|No value at JSON path|JSON path|Caused by:|Exception:' \
-                target/surefire-reports/*.txt 2>/dev/null | head -30 || true
+              grep -h -E 'AssertionFailedError|ComparisonFailure|expected:|Status expected|No value at JSON path|JSON path|Caused by:|Exception:|at org\.alphaevolve\.studio\.scores\..*Test\.java:' \
+                target/surefire-reports/*.txt 2>/dev/null | sed 's/^[[:space:]]*at /  at /' | head -45 || true
               grep -E '^\[ERROR\]' "$RUNNER_TEMP/score-mvn.log" | head -25 || true
             } | sed 's/^\[ERROR\] //' | tr -d '\r' | while IFS= read -r line; do
               printf '::error::%s\n' "${line//%/%25}"
