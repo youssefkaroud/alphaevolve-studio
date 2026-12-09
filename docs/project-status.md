@@ -1,34 +1,50 @@
 # Project status
 
-AlphaEvolve Studio is the independent project maintained at [`@youssefkaroud`](https://github.com/youssefkaroud). This repository is its official public home. It is not affiliated with, endorsed by, or maintained by Google DeepMind.
+**Release state:** local-first source release, Apache-2.0. Rights and provenance
+review for this standalone scope is complete; see [`LICENSE`](../LICENSE) and
+[`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 
-**Project status:** local-first source release. Rights and provenance review for this published standalone scope is complete. See [`LICENSE`](../LICENSE) and [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+AlphaEvolve Studio is an independent project maintained by
+[@youssefkaroud](https://github.com/youssefkaroud). It is not affiliated with,
+endorsed by, or maintained by Google DeepMind.
 
-## Included
+## Execution gates
 
-- Terminal and local web workbenches for task scaffolding, static validation, and request previews, plus offline Swagger UI at `/docs` backed by an OAS 3.0.3 contract.
-- Per-task genetic candidate-population selection in the terminal AlphaEvolve adapter.
-- Local genetic, QAOA, and hybrid solvers for declarative QUBO task configurations.
-- A provenance-bound SQLite ledger (`studio_ledger/`) for servers, idempotent runs, trust-tier-isolated model/solver scores, observed run health, and archived council sessions, exposed through `studio.py` and `/api/v1/*`.
-- A deterministic five-mindset advisory AI council (`studio_council/`) with rubric-first framing, evidence- and decision-bound principle citations, cross-review, single-model prompt packs, and guarded transcript ingest that cannot open execution gates (see [`ai-council-and-scores.md`](ai-council-and-scores.md)).
-- An optional Spring Boot 3.3 / Java 17 score sidecar ([`services/score-service/`](../services/score-service/)) implementing the same domain on H2 (PostgreSQL mode) or PostgreSQL/Supabase, parity-tested against `studio_ledger` and verified with `mvn verify` in CI.
-- Task templates, offline integration tests (including live OpenAPI response validation and a 20-request Newman suite), and separate research prototypes. Evidence and open gaps are tracked in [`project-review.md`](project-review.md).
+The workbench separates *authoring and analysis* from *running candidate
+programs*. That separation is enforced in [`evaluation_readiness.py`](../evaluation_readiness.py)
+rather than documented as intent.
 
-## Search integrations
+| Gate | State | Meaning |
+| --- | --- | --- |
+| `trusted-scoring` | **ready** | All 3 tasks score on the host and reproduce their in-container evaluator exactly |
+| `isolation-integration` | blocked | Namespace backend contains every adversarial case; the Docker-backed cgroup boundary has not run |
+| `docker-runtime` | missing | No Docker CLI on the host |
+| `official-runner` | not configured | No separate `ALPHAEVOLVE_REPO` checkout |
 
-- **Candidate population:** a task can select tournament-based parent selection and elitist replacement. The upstream LLM/diff step remains the offspring proposal operator, and the task's configured evaluator remains the scoring path. The adapter changes only a temporary upstream checkout copy. It is not AST-level program crossover and does not remove the candidate-execution gate.
-- **QUBO solver:** `studio.py solve TASK` runs the task-selected solver without importing or executing `program.py`. Genetic search is classical; QAOA runs on a local classical statevector simulator. QAOA is limited to 12 variables and p=1 in this integration. Small-instance exact classical results are shown for comparison.
-- **Example:** [`tasks/interval_scheduling_qaoa/`](../tasks/interval_scheduling_qaoa/) configures genetic candidate selection and a QAOA solver for the same eight-job weighted scheduling instance. This is an integration check, not a performance or quantum-advantage claim.
+`executionAllowed` is therefore **false**. Run `python3 evaluation_readiness.py`
+for the live state; it reads the gates rather than restating them.
 
-## Separate research demos
+**What this means in practice:** configuring a run, validating tasks, solving
+declared QUBO coefficients, recording scores, and consulting the council all work
+today. Executing a candidate program does not, and will not until the remaining
+gates pass.
 
-- **Neuroevolution:** a 37-parameter `2-4-4-1` network trained on four XOR examples. The optional plateau-restart experiment has mixed toy-scale results; it is not established as a general improvement.
-- **Max-Cut:** a classical statevector simulator, exact small-graph baseline, and bounded p=1 angle sweep. No QPU or provider is connected.
+## Scope
 
-## Execution status
+Included: task scaffolding and static validation, terminal and web workbenches,
+genetic/QAOA/hybrid solvers for declarative QUBO tasks, a provenance-bound SQLite
+ledger, an advisory five-seat council, and an optional Spring Boot score sidecar.
 
-Candidate-program execution is disabled until trusted scoring and adversarial isolation are approved. Genetic candidate search therefore remains staged behind the existing terminal readiness gate. Model-driven runs remain terminal-only through the hidden-key wrapper and require explicit per-run paid-call consent. The web/API workbench makes no provider calls. Context compaction is previewable and opt-in, with the original request retained as fallback.
+Excluded: a model provider call path reachable from the browser or REST API, QPU
+hardware execution, AST-level crossover of candidate source, and any claim of
+quantum advantage. See [`project-review.md`](project-review.md) for verified
+evidence and open gaps.
 
-The local QUBO `solve` command is an offline, declarative solver path; it does not run candidate code and does not bypass the candidate-execution gate. It uses no model provider or quantum hardware.
+## Known limitations
 
-For setup, tests, and commands, see the [README](../README.md). For implementation limits, see [`quantum-genetic-architecture-brief.md`](quantum-genetic-architecture-brief.md).
+- QAOA is a classical statevector simulation bounded to 12 variables and p=1. It
+  is a correctness fixture, not a performance benchmark.
+- Genetic QUBO search is classical; no scaling claim is made.
+- Isolation is enforced by namespaces with per-process rlimits on this host, not
+  cgroup caps. Kernel exploits are out of scope for every userspace backend.
+- The local REST service is unauthenticated and must stay on loopback.

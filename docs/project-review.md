@@ -8,7 +8,21 @@
 
 **`approve_local` for offline use** (task authoring/scaffolding, static validation, request-size preview, bounded declarative QUBO solving, advisory council deliberation/prompt packs, and trust-tiered observation recording).
 
-**`blocked` for candidate-program evolution** (`critic` veto, mirrored directly from [`evaluation_readiness.py`](../evaluation_readiness.py): `TRUSTED_TASK_SCORER_READY = False`, `DOCKER_ADVERSARIAL_INTEGRATION_PASSED = False`). Local QUBO `solve` runs only coefficients declared in `task.yaml` on classical CPU; it neither imports/executes `program.py` nor relaxes candidate-execution gates.
+**`blocked` for candidate-program evolution.** [`evaluation_readiness.py`](../evaluation_readiness.py)
+still returns `executionAllowed: false` because three gates remain unmet:
+`isolation-integration` (the Docker-backed, cgroup-capped boundary has not run
+here), `docker-runtime` (no Docker on this host), and `official-runner` (no
+separate `ALPHAEVOLVE_REPO` checkout).
+
+Gate 1 (`trusted-scoring`) is **open** as of 2026-12-08, on the strength of a
+documented evidence chain rather than a threshold edit: all 3 tasks score on the
+host, each reproduces its in-container evaluator to the last digit, and the
+14-case adversarial matrix passes. `DOCKER_ADVERSARIAL_INTEGRATION_PASSED`
+remains `False`.
+
+Opening gate 1 does **not** permit candidate execution. Local QUBO `solve` runs
+only coefficients declared in `task.yaml` on classical CPU; it neither imports nor
+executes `program.py`.
 
 ## What exists today (single-owner inventory)
 
@@ -33,7 +47,7 @@ All results below are from commands actually executed on 2026-12-08 (Python suit
 
 | Check | Observed result | What it proves | What it does **not** prove |
 | --- | --- | --- | --- |
-| `pytest tests` and `python -m unittest discover -s tests` (JDK on `PATH`) | **339 tests pass under pytest, 325 under unittest, 0 failures** (~36 s; 217 subtests). The sandbox and live-server tests are marked `slow`/`isolation`/`live_server`, so `pytest -m "not slow"` gives a 12 s loop. | | Stdlib domain/store, CLI, council, both wire codecs, aspect weaver, provider registry, Java REST + client, live OAS subset validation, parser patch model, sidecar parity + real `JavacTask.parse()` syntax check all pass | Docker container isolation; Spring dependency resolution (covered by CI job below) |
+| `pytest tests` and `python -m unittest discover -s tests` (JDK on `PATH`) | **324 tests pass under pytest, 327 under unittest, 0 failures** (~36 s; 217 subtests). The sandbox and live-server tests are marked `slow`/`isolation`/`live_server`, so `pytest -m "not slow"` gives a 12 s loop. | | Stdlib domain/store, CLI, council, both wire codecs, aspect weaver, provider registry, Java REST + client, live OAS subset validation, parser patch model, sidecar parity + real `JavacTask.parse()` syntax check all pass | Docker container isolation; Spring dependency resolution (covered by CI job below) |
 | `tests/test_council_wire_formats.py` | **15/15 OK** | JSON/TOON/XML pack views decode to the same object; CLI `--emit`/`--format`; `council-ingest` from stdin in all three; `format:toon` bridge; malformed alternate body → `415 unsupported_media_type`; Java `text/toon` ingest 201 and `text/plain` 415; all three validated transcripts converge on one canonical content key | Third-party TOON interoperability; non-Python decode paths |
 | `tests/test_toon_codec.py` | **22/22 OK** + 400-case randomized round-trip | TOON encoder/decoder limits, escapes, strict errors, and float typing (`1.0`/`0.0`/`-0.0` distinct from `1`/`0`) hold | Formal spec conformance suite from the reference implementation |
 | `test_openapi_contract` + `test_local_studio_api` | **18/18 OK** against a live compiled `LocalStudioServer` on an ephemeral loopback port and temp `STUDIO_LEDGER_DB` | Served JSON responses conform to declared OAS 3.0 schemas (including `allOf` claim extension and `SolutionMethod` labels); credential/Host/Origin/423 boundaries hold | Full JSON Schema / OAS conformance suite beyond the tested subset; production hardening |
@@ -84,7 +98,7 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 
 - Provenance-bound, tier-isolated recording for servers, runs, scores, health rollups, and advisory council sessions across CLI and local REST, with idempotent retry/conflict semantics.
 - Deterministic offline five-mindset review plus a single-model prompt pack and guarded transcript ingest that cannot escalate gates.
-- Served OAS 3.0.3 contract + offline `/docs` UI, live response-schema tests, and a rerunnable 20-request Postman/Newman workflow.
+- Served OAS 3.0.3 contract + offline `/docs` UI, live response-schema tests, and a rerunnable 21-request / 72-assertion Postman/Newman workflow.
 - Parity-checked Spring Boot sidecar with Flyway `V1`, Hibernate `validate`, fail-closed boundary flags, bounded parsing/streaming, and safe `{error, code}` handling.
 - Lossless JSON ⇄ TOON v4.4 ⇄ XML round-trips over the council prompt pack and transcript, including identical canonical SHA-256 digests and a documented integral-float deviation in TOON.
 - One credential/secrets rule set shared by the ledger domain, request optimizer, runner, shell launchers, and the mirrored Spring `PayloadGuard`, enforced once per boundary by the `studio_aspects` weaver.

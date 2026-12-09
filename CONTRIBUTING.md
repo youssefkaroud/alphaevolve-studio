@@ -16,7 +16,8 @@ Thanks for helping improve AlphaEvolve Studio. This is an independent, local-fir
 Use Python 3.10+, JDK 11+, and Node.js 22+ for the complete local check set. No provider key or Docker daemon is required for these checks.
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m pytest tests -q          # preferred; pytest is a dependency of the dev extra
+python3 -m unittest discover -s tests  # unittest-compatible fallback
 python3 studio.py validate
 bash -n run_secure.sh run_local_studio.sh run_java_studio_client.sh \
   services/score-service/run_score_service.sh
@@ -28,7 +29,7 @@ npx --yes @redocly/cli@2.87.0 lint --extends minimal \
   --skip-rule operation-2xx-response local_studio/web/openapi.yaml
 ```
 
-For the Postman/Newman command, start Studio first with `STUDIO_LEDGER_DB="$(mktemp -d)/ledger.sqlite3" ./run_local_studio.sh` (see [`postman/README.md`](postman/README.md)); the 20-request collection is safe to re-run against that database. The evaluation request is expected to return HTTP 423. The one skipped Redocly style rule reflects that the fail-closed evaluation endpoint intentionally has no success response.
+For the Postman/Newman command, start Studio first with `STUDIO_LEDGER_DB="$(mktemp -d)/ledger.sqlite3" ./run_local_studio.sh` (see [`postman/README.md`](postman/README.md)); the 21-request collection is safe to re-run against that database. The evaluation request is expected to return HTTP 423. The one skipped Redocly style rule reflects that the fail-closed evaluation endpoint intentionally has no success response.
 
 If you change `services/score-service/`, also run its JDK 17 + Maven check (required in CI):
 
