@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB.svg)](requirements-studio.txt)
 [![Java](https://img.shields.io/badge/java-17%2B-007396.svg)](services/score-service)
-[![Tests](https://img.shields.io/badge/tests-351%20passing-brightgreen.svg)](tests)
+[![CI](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml/badge.svg?branch=main)](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml)
 [![Execution](https://img.shields.io/badge/candidate%20execution-blocked-critical.svg)](evaluation_readiness.py)
 
 Independent project. Not affiliated with, endorsed by, or maintained by Google DeepMind.
@@ -182,12 +182,14 @@ python3 evaluation_readiness.py      # live state, read from the gates
 ## Tests
 
 ```bash
-python3 -m pytest tests -q                 # 351 passed, 17 skipped
+python3 -m pytest tests -q                 # full suite
 python3 -m pytest tests -m "not slow" -q   # 12 s loop
 python3 -m unittest discover -s tests      # unittest-compatible runner
 ```
 
-The 17 skips are JDK-dependent and run in CI with Temurin 17.
+The CI badge above carries the current status rather than a number that
+changes with every test added. Tests that need a JDK skip when none is
+installed and run in CI with Temurin 17.
 
 ## Repository layout
 
