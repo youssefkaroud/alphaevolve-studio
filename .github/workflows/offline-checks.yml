@@ -56,6 +56,9 @@ jobs:
       - name: Validate Studio tasks and templates
         run: python studio.py validate
 
+      - name: Check documentation prose for AI-writing markers
+        run: python tools/ai_style_check.py --limit 2.0
+
       - name: Check shell and browser JavaScript syntax
         run: |
           bash -n run_secure.sh run_local_studio.sh run_java_studio_client.sh \
