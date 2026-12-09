@@ -179,10 +179,25 @@ def _isolation_evidence(
     if not evidence.get("safe"):
         unsafe = [c["id"] for c in evidence.get("cases", []) if not c.get("safe")]
         return False, f"Adversarial cases escaped: {', '.join(unsafe)}."
+    # State what the boundary actually demonstrably holds, not just that a case
+    # count passed. A reader deciding whether to trust `executionAllowed` needs
+    # to know which attacks were contained and where the boundary stops.
+    contained_note = ""
+    if probe_report.get("blocks_network"):
+        contained_note = (
+            " Network egress was contained: direct-IP TCP and UDP both return "
+            "ENETUNREACH with loopback down, so the jail has no route and no "
+            "host-loopback channel (a DNS failure alone would not prove this)."
+        )
+    if probe_report.get("encloses_host_fs"):
+        contained_note += " The host filesystem and workspace are absent from the jail view."
+
     if not DOCKER_ADVERSARIAL_INTEGRATION_PASSED:
         return False, (
             f"Evidence passes on the {probe_report.get('name')} backend with{limits_note}, "
-            "but the gate declaration is still False."
+            "but the gate declaration is still False: the Docker-backed adversarial "
+            "integration has not run, so the cgroup-capped boundary is unproven here."
+            + contained_note
         )
     return (
         True,
