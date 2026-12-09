@@ -17,7 +17,7 @@ Studio's [score-integrity root-cause note](score-integrity-root-cause.md) docume
 | SQLite store | [`studio_ledger/schema.sql`](../studio_ledger/schema.sql), [`studio_ledger/store.py`](../studio_ledger/store.py) | WAL transactions, FK/CHECK constraints, idempotent writes, `model_score_rankings` view, health & score summaries |
 | Council engine | [`studio_council/`](../studio_council/) | 15 principles, 5-criterion rubric, framed `CouncilContext`, 4 independent specialists + adversarial cross-review + arbiter synthesis, transcript validator, single-model prompt pack |
 | CLI | [`studio.py`](../studio.py) | `solve [--record]`, `council [--solve] [--prompt-pack] [--record]`, `council-ingest`, `ledger …` |
-| Local REST bridge | [`studio_api.py`](../studio_api.py), [`LocalStudioServer.java`](../local_studio/src/main/java/org/alphaevolve/studio/local/LocalStudioServer.java) | 17 stdin→stdout ledger/council/solve ops under `/api/v1/*` on the stdlib Java workbench |
+| Local REST bridge | [`studio_api.py`](../studio_api.py), [`LocalStudioServer.java`](../local_studio/src/main/java/org/alphaevolve/studio/local/LocalStudioServer.java) | 18 stdin→stdout ledger/council/solve ops under `/api/v1/*` on the stdlib Java workbench |
 | Interactive contract | [`local_studio/web/openapi.yaml`](../local_studio/web/openapi.yaml), [`local_studio/web/swagger/`](../local_studio/web/swagger/) | OAS 3.0.3 spec + offline vendored Swagger UI at `/docs` |
 | Optional sidecar | [`services/score-service/`](../services/score-service/) | Spring Boot 3.3 / Java 17 + JPA + Flyway implementation of the same domain on H2 (PostgreSQL mode) or PostgreSQL/Supabase |
 
