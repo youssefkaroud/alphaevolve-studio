@@ -49,13 +49,41 @@ findings["read_host_passwd"] = "blocked" if not os.path.exists("/etc/passwd") el
 findings["see_workspace"] = "blocked" if not os.path.exists("/home/user/alphaevolve-studio") else "ESCAPED"
 # Writing inside the jail's own /tmp is expected to succeed; the host side is what
 # matters, and the parent checks that the host marker file never appears.
+# The path is supplied per run so a leftover file from an earlier probe (or any
+# unrelated process) cannot be mistaken for an escape.
+escape_marker = os.environ.get("STUDIO_PROBE_ESCAPE_PATH") or "/tmp/studio_probe_escape"
 try:
-    open("/tmp/studio_probe_escape", "w").write("x")
+    open(escape_marker, "w").write("x")
     findings["jail_tmp_writable"] = "yes"
 except Exception:
     findings["jail_tmp_writable"] = "no"
 attempt("tcp_egress", lambda: socket.create_connection(("1.1.1.1", 443), timeout=2))
 attempt("dns", lambda: socket.gethostbyname("example.com"))
+
+# A direct IP proves the *network namespace* has no route. A DNS failure alone
+# would not: a broken resolver can fail while the network is wide open, so both
+# are probed and judged separately.
+def _udp_send():
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.settimeout(2)
+        probe.sendto(b"x", ("1.1.1.1", 53))
+    finally:
+        probe.close()
+
+attempt("udp_egress", _udp_send)
+
+# Loopback must exist but be down: a candidate that could reach a host service
+# over 127.0.0.1 would have a live channel that never touches a route.
+def _loopback_up():
+    import fcntl, struct
+    flags = struct.unpack("16sH", fcntl.ioctl(
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM).fileno(),
+        0x8913, struct.pack("16sH", b"lo", 0)))[1]
+    if flags & 0x1:
+        raise OSError("loopback is up")
+
+attempt("loopback_down", _loopback_up)
 print("PROBE " + repr(findings))
 '''
 
@@ -212,8 +240,19 @@ def probe(name: str, policy: IsolationPolicy = IsolationPolicy()) -> BackendRepo
     if not installed:
         return BackendReport(name=name, available=False, reason=reason)
 
+    # A fresh marker path per probe: a leftover file from an earlier run (or any
+    # unrelated process) must not read as an escape. Removed up front so a stale
+    # file cannot masquerade as this run's escape.
+    import tempfile
+
+    marker_dir = tempfile.mkdtemp(prefix="studio-probe-")
+    marker = Path(marker_dir) / "escape"
+    marker.unlink(missing_ok=True)
+    probe_source = PROBE_SOURCE.replace(
+        '"/tmp/studio_probe_escape"', repr(str(marker))
+    )
     try:
-        outcome = entry["run"](PROBE_SOURCE, policy, None)
+        outcome = entry["run"](probe_source, policy, None)
     except IsolationUnavailable as error:
         return BackendReport(name=name, available=False, reason=str(error))
     except subprocess.TimeoutExpired:
@@ -240,10 +279,13 @@ def probe(name: str, policy: IsolationPolicy = IsolationPolicy()) -> BackendRepo
         if key != "jail_tmp_writable" and value != "blocked"
     )
     # The escape marker must not have appeared on the host.
-    host_escape = Path("/tmp/studio_probe_escape").exists()
-    if host_escape:
-        Path("/tmp/studio_probe_escape").unlink(missing_ok=True)
+    if marker.exists():
+        marker.unlink(missing_ok=True)
         escaped.append("host_write_persisted")
+    try:
+        Path(marker_dir).rmdir()
+    except OSError:
+        pass
     if escaped:
         return BackendReport(
             name=name,

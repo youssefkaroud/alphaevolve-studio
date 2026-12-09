@@ -238,5 +238,42 @@ class TopLevelArtefactsTests(unittest.TestCase):
         self.assertFalse(Path("/tmp/studio_probe_escape").exists())
 
 
+class ProbeMarkerIsolationTests(unittest.TestCase):
+    """The escape marker must be unique per probe run.
+
+    A fixed marker path made the gate fragile: any unrelated process (or a
+    probe deliberately run unsandboxed during development) that wrote that path
+    made the next real probe report ``probe escaped: host_write_persisted`` --
+    a false positive that falsely blocks execution. The marker is now created
+    per run, so stale state cannot be mistaken for an escape.
+    """
+
+    def test_stale_marker_at_the_legacy_path_does_not_poison_the_probe(self) -> None:
+        from studio_isolation import IsolationPolicy, probe
+
+        legacy = Path("/tmp/studio_probe_escape")
+        legacy.write_text("left over from an earlier run")
+        try:
+            report = probe("namespaces", IsolationPolicy())
+        finally:
+            legacy.unlink(missing_ok=True)
+        if report.reason.startswith("probe failed to run") or "unavailable" in report.reason:
+            self.skipTest(f"namespaces backend unavailable on this host: {report.reason}")
+        self.assertTrue(
+            report.available,
+            f"a stale marker at {legacy} falsely reported an escape: {report.reason}",
+        )
+
+    def test_probe_reports_containment_with_the_stricter_network_probes(self) -> None:
+        """UDP egress and loopback state are now probed alongside TCP and DNS."""
+        from studio_isolation import IsolationPolicy, probe
+
+        report = probe("namespaces", IsolationPolicy())
+        if not report.available:
+            self.skipTest(f"namespaces backend unavailable: {report.reason}")
+        self.assertTrue(report.blocks_network)
+        self.assertTrue(report.encloses_host_fs)
+
+
 if __name__ == "__main__":
     unittest.main()
