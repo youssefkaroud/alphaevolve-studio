@@ -2,6 +2,17 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Documentation pass: accurate gate state and project voice — 2026-12-09
+
+- **Rewrote `README.md`** to lead with what the tool is for and what it refuses to do. The previous version opened with a nine-item feature sentence and buried the execution gate in a later section. The new structure is: what it does, requirements, quick start, the two search integrations, the ledger's trust tiers as a table, the council, the safety model, tests, layout, docs.
+- **Fixed documentation that was factually wrong.** `docs/project-review.md` still asserted `TRUSTED_TASK_SCORER_READY = False` and described candidate execution as blocked by a closed scoring gate. Gate 1 has been open since 2026-12-08; the review now states the three gates that are genuinely unmet (`isolation-integration`, `docker-runtime`, `official-runner`) and explains why opening gate 1 did not open execution.
+- **Corrected stale figures**: the Newman collection is 21 requests / 72 assertions, not 20/68; the suite is 324 tests under pytest and 327 under unittest, not the 339/325 left over from a prior commit.
+- **Removed first-person narration from `CHANGELOG.md`.** Entries described work as "my first draft" and "my first sonar port". Project history should read as history; the technical content is unchanged.
+- **`docs/project-status.md` was a second feature list.** It duplicated the README inventory while adding nothing about state. It is now a short status page: a gate table that matches `evaluation_readiness.py` output field for field, plus scope and known limitations.
+- **Verified the documentation graph.** No broken relative links across all 26 Markdown files; 18 are reachable from the README, and the remaining 8 are per-task and per-template READMEs reached through `studio.py catalog`, which the README now says explicitly.
+- `CONTRIBUTING.md` now leads with `pytest` (the preferred runner) and keeps `unittest discover` as the compatible fallback.
+- No code changed. Verification: **324 pytest / 327 unittest, 0 failures**; `studio.py validate` 7/7.
+
 ## Isolation: stronger network probes and a collision-proof escape marker — 2026-12-09
 
 - **Measured, rather than asserted, that the namespace jail has no network.** A probe candidate attempted TCP to an external host, DNS, a **direct-IP** TCP connect, a UDP `sendto`, and checked loopback interface state. All were contained: `ENETUNREACH` on the direct IP and UDP, `gaierror` on DNS, loopback down. The direct-IP result is the decisive one — a DNS failure alone would not prove the jail lacks a route.
@@ -27,7 +38,7 @@ This changelog records project changes; it does not imply upstream endorsement o
 - **That is the product path, not a corner case**: `solve_hybrid` calls `exact_solve` with 16 variables, so every hybrid search paid the cost. Measured before: n=16 → 276 ms, n=20 → 5.1 s.
 - Rewrote it as a Gray-code walk. Consecutive assignments differ by one bit, so the objective updates in `O(degree)` from a maintained per-variable field instead of re-scoring and re-validating the whole assignment. **n=16 → 60 ms (4.6x), n=20 → 923 ms (5.5x)**, now ~1.1M assignments/second.
 - No new dependency. `requirements-studio.txt` is deliberately stdlib-only (PyYAML and nothing else), so a C extension or numpy would have violated the project's own constraint for a speedup the algorithm already delivers.
-- Correctness is pinned by `tests/test_qubo_exact_parity.py` (**10 tests, 28 subtests**), which keeps the original exhaustive implementation as an oracle and compares objective, assignment count, and the full set of optimal assignments. It matters: my first draft walked bits LSB-first while `format()` emits assignments MSB-first, so it ranked wrong assignments as optimal. Full-tie instances (where all 32 assignments are optimal) and multi-optimum instances are covered, and reintroducing the bit-order bug makes 19 checks fail.
+- Correctness is pinned by `tests/test_qubo_exact_parity.py` (**10 tests, 28 subtests**), which keeps the original exhaustive implementation as an oracle and compares objective, assignment count, and the full set of optimal assignments. It matters: an early draft walked bits LSB-first while `format()` emits assignments MSB-first, which ranked wrong assignments as optimal. Full-tie instances (where all 32 assignments are optimal) and multi-optimum instances are covered, and reintroducing the bit-order bug makes 19 checks fail.
 - Verification: **323 pytest / 309 unittest, 0 failures**; 40 random instances plus 12 hand-built edge cases match the oracle, worst objective delta 2.2e-13.
 
 ## Fix: Postman contract was stale after the gate flip — 2026-12-08
@@ -49,7 +60,7 @@ This changelog records project changes; it does not imply upstream endorsement o
 ## All tasks migrated to the data contract, with pytest-native tests — 2026-12-08
 
 - Migrated the remaining tasks to controller-side scoring. `sonar_fusion` and `studio_budget_patch` now each ship a `scorer.py` (host-side, never in the container) and a `candidate_runner.py` (data extraction only, no scoring logic). **3/3 tasks** are covered.
-- **Exact parity proven, not assumed**: the controller reproduces the in-container score to the last digit — `sonar_fusion` 0.562502467 both sides (10,500 decisions across 12 seeds plus the outlier-replay window) and `studio_budget_patch` 1.0 (64 valid + 12 invalid cases). My first sonar port missed the outlier phase and drifted to 0.658; the parity test caught it, and the evaluator was then ported faithfully.
+- **Exact parity proven, not assumed**: the controller reproduces the in-container score to the last digit — `sonar_fusion` 0.562502467 both sides (10,500 decisions across 12 seeds plus the outlier-replay window) and `studio_budget_patch` 1.0 (64 valid + 12 invalid cases). An early sonar port missed the outlier-replay phase and drifted to 0.658; the parity test caught it and the evaluator was then ported faithfully.
 - `studio_budget_patch/scorer.py` embeds the three protected helpers (`_split_line_ending`, `_reference_patch`, `_make_case`) verbatim from `program.py` so the reference is byte-identical while living in a file the candidate cannot import.
 - `evaluation_readiness.trusted_scoring_coverage()` now reports which tasks are migrated, and the `trusted-scoring` gate **requires full coverage** — a partial guarantee cannot read as a pass. The gate detail names the tasks still on the in-container evaluator.
 - Added `tests/test_task_scorers.py` as the pytest-style reference for future work: module-scoped fixtures for sandbox setup, `pytest.mark.parametrize` over the task matrix, plain `assert` with informative messages, and skip marks when namespaces are unavailable.
