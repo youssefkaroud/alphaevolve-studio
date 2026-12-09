@@ -47,3 +47,7 @@ Changes to shared enums, trust-tier rules, identifier rules, or ledger columns m
 - A maintainer review is required before merge. A passing test suite alone is not evaluator-security approval.
 
 The project has not established a separate contributor license agreement. Contributions must be original or properly licensed, and maintainers may request rights clarification before merging.
+
+## Accessibility
+
+UI changes should preserve the properties listed in [`ACCESSIBILITY.md`](ACCESSIBILITY.md). If you change markup, re-check the measured table there and update it.

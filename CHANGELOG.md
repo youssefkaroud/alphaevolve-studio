@@ -2,6 +2,14 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Accessibility statement — 2026-12-09
+
+- Added `ACCESSIBILITY.md`, the one file GitHub's community-standards checklist reported as missing. It covers the terminal dashboard, the browser workbench, and the documentation, and names five real limitations rather than promising future work.
+- **The first draft was wrong, and measuring caught it.** It claimed `NO_COLOR` support, `<th scope>` tables, `prefers-color-scheme`, and `<fieldset>` grouping. None of those exist: `studio.py` emits zero ANSI escapes, and the workbench has 0 `<table>`, 0 `<th>`, 0 `prefers-color-scheme`, and 0 `<fieldset>`. The statement now reports measured values only, and lists each absence under limitations.
+- Added `tests/test_accessibility_statement.py` (**12 tests**) which re-measures every claim: the terminal still has no escape sequences, the workbench still has no external assets, and the entries listed as *absent* are still absent. Adding a table or colour-scheme support now fails a test until the document is updated.
+- Added `.github/ISSUE_TEMPLATE/accessibility.md` so barriers are reported with the assistive technology in use.
+- Linked from `README.md` and `CONTRIBUTING.md`; the contributing guide now requires UI changes to keep the measured table accurate.
+
 ## Prose linter for AI-writing markers — 2026-12-09
 
 - Added `tools/ai_style_check.py`, which scores every Markdown file against the markers documented by WikiProject AI Cleanup's "Signs of AI writing", the vocabulary studies, and the structural observations detection research keeps reproducing: inflated lexis, throat-clearing hedges, stock transitions at sentence start, vague attribution, generic openers, "not just X but Y" parallelism, trailing participles that announce significance, Title Case headings, and sentence-length uniformity (burstiness).
