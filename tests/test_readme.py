@@ -84,6 +84,31 @@ class ClaimTests(unittest.TestCase):
                         f"layout block names {token}, which does not exist",
                     )
 
+    def test_diagram_operation_count_matches_the_registry(self) -> None:
+        """A count painted into the diagram is a claim like any other.
+
+        ``aspects.describe`` was added after the bridge shipped, which left
+        "17 stdin->stdout ops" in the diagram and the docs while the code
+        registered 18. Derive the number from OPERATIONS so the diagram
+        cannot silently disagree with the registry again.
+        """
+        import studio_api
+
+        declared = len(studio_api.OPERATIONS)
+        quoted = {
+            int(n)
+            for n in re.findall(r"(\d+) stdin→stdout ops", _readme())
+        }
+        if not quoted:
+            self.skipTest("the diagram states no operation count")
+        for number in sorted(quoted):
+            with self.subTest(quoted=number):
+                self.assertEqual(
+                    number,
+                    declared,
+                    f"README claims {number} operations; the registry has {declared}",
+                )
+
     def test_relative_links_resolve(self) -> None:
         broken = []
         for match in re.finditer(r"\]\(([^)#][^)]*)\)", _readme()):
