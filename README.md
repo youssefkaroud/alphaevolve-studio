@@ -1,184 +1,238 @@
+<div align="center">
+
 # AlphaEvolve Studio
 
-A local workbench for authoring, validating, and scoring optimization tasks for the
-AlphaEvolve runner, with everything running on your own machine.
+**Author, validate, and score optimization tasks — locally, with the gate closed by default.**
 
-> **Not affiliated with Google DeepMind.** AlphaEvolve Studio is an independent
-> project maintained by [@youssefkaroud](https://github.com/youssefkaroud). The
-> upstream AlphaEvolve source is separate and is not included here.
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.10%2B-3776AB.svg)](requirements-studio.txt)
+[![Java](https://img.shields.io/badge/java-17%2B-007396.svg)](services/score-service)
+[![CI](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml/badge.svg?branch=main)](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml)
+[![Execution](https://img.shields.io/badge/candidate%20execution-blocked-critical.svg)](evaluation_readiness.py)
 
-## What it does
+Independent project. Not affiliated with, endorsed by, or maintained by Google DeepMind.
 
-Studio covers the work around an optimization run rather than the run itself:
+</div>
 
-| Capability | Where |
-| --- | --- |
-| Task scaffolding and static validation | `studio.py`, `templates/` |
-| Terminal dashboard and CLI | `studio.py` |
-| Local web API with offline Swagger UI | `local_studio/`, `studio_api.py` |
-| Genetic, QAOA, and hybrid solvers for declarative QUBO tasks | `studio_search/` |
-| Provenance-bound score and run ledger (SQLite) | `studio_ledger/` |
-| Advisory multi-seat council with guarded transcript ingest | `studio_council/` |
-| Optional Spring Boot score sidecar on H2 or PostgreSQL | `services/score-service/` |
-| Standalone research demos (not wired into task execution) | [`prototypes/genetic_quantum/`](prototypes/genetic_quantum/README.md) |
+---
 
-**Candidate-program execution is disabled.** Studio ships with an execution gate
-that fails closed: `executionAllowed` stays `false` until trusted scoring and
-adversarial isolation are both satisfied. The local solvers optimize coefficients
-declared in `task.yaml` and never execute a task's `program.py`.
+Studio is the workbench around an optimization run: it scaffolds tasks, validates
+them, solves the declarative parts, and records every score with its provenance.
+It deliberately does **not** execute candidate programs — that path is gated and
+stays closed until trusted scoring and adversarial isolation both pass.
 
-## Requirements
+```mermaid
+flowchart LR
+    subgraph authoring["Authoring"]
+        A["task.yaml<br/>+ program.py"]:::task
+        B["studio.py<br/>scaffold · validate"]:::cli
+    end
 
-- Python 3.10+
-- JDK 11+ for the web workbench and REST API
-- JDK 17+ and Maven 3.9+ only if you want the optional Spring sidecar
+    subgraph solve["Local solving"]
+        C["studio_search<br/>genetic · QAOA · hybrid"]:::solver
+        D["QUBO coefficients<br/>(declarative only)"]:::data
+    end
 
-Install the one runtime dependency used for YAML parsing:
+    subgraph record["Recording"]
+        E["studio_ledger<br/>SQLite · WAL · trust tiers"]:::store
+        F["studio_council<br/>advisory deliberation"]:::council
+    end
+
+    subgraph serve["Serving"]
+        G["studio_api.py<br/>17 stdin→stdout ops"]:::api
+        H["LocalStudioServer<br/>/api/v1 · /docs"]:::web
+    end
+
+    subgraph gate["Execution gate"]
+        I{"evaluation_readiness<br/>executionAllowed"}:::gate
+        J["studio_isolation<br/>namespaces · docker"]:::iso
+        K["studio_trusted<br/>controller scoring"]:::trust
+    end
+
+    A --> B
+    B --> D
+    D --> C
+    C --> E
+    B --> E
+    F --> E
+    E --> G
+    G --> H
+    H --> I
+    I -- "blocked" --> J
+    I -- "blocked" --> K
+    K -. "3/3 parity" .-> I
+    J -. "14/14 contained" .-> I
+
+    classDef task fill:#1f2937,stroke:#60a5fa,color:#e5e7eb
+    classDef cli fill:#1f2937,stroke:#34d399,color:#e5e7eb
+    classDef solver fill:#1f2937,stroke:#a78bfa,color:#e5e7eb
+    classDef data fill:#111827,stroke:#6b7280,color:#9ca3af
+    classDef store fill:#1f2937,stroke:#fbbf24,color:#e5e7eb
+    classDef council fill:#1f2937,stroke:#f472b6,color:#e5e7eb
+    classDef api fill:#1f2937,stroke:#38bdf8,color:#e5e7eb
+    classDef web fill:#1f2937,stroke:#38bdf8,color:#e5e7eb
+    classDef gate fill:#7f1d1d,stroke:#ef4444,color:#fee2e2
+    classDef iso fill:#1f2937,stroke:#ef4444,color:#e5e7eb
+    classDef trust fill:#1f2937,stroke:#ef4444,color:#e5e7eb
+```
+
+The red box is the point. `evaluationAllowed` is `false` and stays that way until
+three gates pass. Everything else in the diagram works today.
+
+## Install
+
+Studio needs Python 3.10+ and a JDK 11+ for the web workbench. There is one
+runtime dependency, used for YAML parsing.
 
 ```bash
+git clone https://github.com/youssefkaroud/alphaevolve-studio.git
+cd alphaevolve-studio
 python3 -m pip install -r requirements-studio.txt
 ```
 
-## Quick start
+No Maven, no `npm install`, no CDN, no API key, no external database. The optional
+Spring sidecar needs JDK 17+ and Maven 3.9+.
 
-```bash
-python3 studio.py                                  # terminal dashboard
-python3 studio.py catalog                          # list tasks and templates (each has its own README)
-python3 studio.py validate                         # validate tasks and templates
-python3 studio.py solve tasks/interval_scheduling_qaoa
-python3 studio.py new my_task --type python
-```
+## Try it
 
-The `solve` command runs the solver configured in the task's `task.yaml`. For
-`interval_scheduling_qaoa` that is a QAOA p=1 sweep on a local classical
-statevector simulator; exact classical results are included for comparison.
+| Command | What happens |
+| --- | --- |
+| `python3 studio.py` | Terminal dashboard |
+| `python3 studio.py catalog` | List tasks and templates |
+| `python3 studio.py validate` | Validate every task and template |
+| `python3 studio.py solve tasks/interval_scheduling_qaoa` | Run the task's configured solver |
+| `python3 studio.py council tasks/interval_scheduling_qaoa --intent local_solve` | Convene the advisory council |
+| `python3 studio.py ledger rankings --task interval_scheduling_qaoa` | Query recorded scores by trust tier |
+| `./run_local_studio.sh` | Web workbench on `127.0.0.1:8765` |
 
-### Web workbench
+The `solve` command optimizes coefficients declared in `task.yaml` on a local
+classical simulator. It does not import `program.py`, call a model provider, or
+submit a QPU job.
 
-```bash
-./run_local_studio.sh
-```
+## What each part does
 
-Open <http://127.0.0.1:8765> for the workbench and
-<http://127.0.0.1:8765/docs> for Swagger UI. The interface is served from
-vendored assets with no CDN, and the service binds to loopback only.
+<table>
+<tr><td width="50%" valign="top">
 
-## Task-configurable search
+**Task layer**
+- `task.yaml` declares the contract
+- `templates/` scaffolds new tasks
+- `studio.py validate` checks structure and parses code without executing it
 
-A task can declare an optional top-level `studio_search` block in `task.yaml`.
+**Search**
+- `candidate_search: genetic` — tournament selection, elitist replacement
+- `solver: genetic | qaoa | hybrid` — optimizes declared QUBO coefficients
+- QAOA is a classical statevector simulation, ≤12 variables, p=1
 
-**Candidate population** (`candidate_search.method: genetic`) selects parents by
-tournament and replaces the population elitistically. The upstream prompt/diff
-step still proposes offspring and the configured evaluator still scores them.
-This is population management, not AST-level crossover of source code.
+</td><td width="50%" valign="top">
 
-**QUBO solver** (`solver.method: genetic`, `qaoa`, or `hybrid`) optimizes the
-coefficients in `task.yaml`. It never imports or executes the task program.
+**Provenance**
+- Every score carries a trust tier
+- Rankings never mix verified with diagnostic results
+- Idempotent writes: `200` replay, `409` conflict
 
-QAOA here means a **classical statevector simulation**, bounded to 12 binary
-variables and a p=1 angle grid. There is no QPU adapter and no quantum-advantage
-claim. Genetic search is a classical algorithm.
+**Advisory council**
+- Five seats over a shared rubric
+- Cross-review by claim ID
+- Consensus is always advisory, never a gate
 
-## Provenance ledger
+</td></tr>
+</table>
 
-`solve --record`, `council --record`, and `studio.py ledger …` store
-provenance-bound observations in SQLite under `.studio/` (override with
-`STUDIO_LEDGER_DB`). Writes are idempotent by key plus a normalized content
-digest: a replay returns `200`, a conflicting reuse of a key returns `409`.
+## Trust tiers
 
-Rankings are partitioned by `(task, metric, trust_tier)` so that a verified
-result is never mixed with a diagnostic one:
+The ledger refuses to blend results of different quality. This is the whole
+reason it exists.
 
 | Tier | Meaning | Ranked |
-| --- | --- | --- |
-| `exact_classical` | Exhaustive reference | yes |
-| `trusted_rescore` | Rescored outside the candidate | yes |
-| `local_simulator` | Classical simulation | diagnostics only |
-| `classical_heuristic` | Genetic or other heuristic | diagnostics only |
-| `advisory_council` | Council opinion | audit only |
-| `untrusted_candidate_claim` | Claimed by a candidate | audit only |
+| :--- | :--- | :---: |
+| `exact_classical` | Exhaustive reference | ✅ |
+| `trusted_rescore` | Rescored outside the candidate | ✅ |
+| `local_simulator` | Classical simulation | diagnostics |
+| `classical_heuristic` | Genetic or other heuristic | diagnostics |
+| `advisory_council` | Council opinion | audit |
+| `untrusted_candidate_claim` | Claimed by a candidate | audit |
 
-## Advisory council
+## The execution gate
 
-`studio.py council` runs five seats (Conductor, Evolutionary Explorer, QUBO and
-Evidence Scientist, Integrity and Safety Adversary, Synthesizer) over a rubric,
-then cross-reviews against claim IDs and produces a verdict with explicit
-`necessary`, `notNecessary`, `optional`, `gaps`, `dropped`, and `dissent` buckets.
+`evaluation_readiness.py` is the single place that decides whether candidate code
+may run. It fails closed, and it reads evidence rather than a constant.
 
-Deliberation can run with no model call at all (`--prompt-pack` exports the brief),
-and `council-ingest` validates an incoming transcript against live readiness.
-Safety is re-derived from `evaluation_readiness.py` on every ingest, so a
-transcript cannot open an execution gate. Consensus is always advisory.
+| Gate | State | Why |
+| :--- | :--- | :--- |
+| `trusted-scoring` | **ready** | 3/3 tasks score on the host, exact parity with each in-container evaluator |
+| `isolation-integration` | blocked | Namespaces contain all 14 adversarial cases; the Docker/cgroup boundary has not run |
+| `docker-runtime` | missing | No Docker on this host |
+| `official-runner` | `not-configured` | No separate `ALPHAEVOLVE_REPO` checkout |
+
+```bash
+python3 evaluation_readiness.py      # live state, read from the gates
+```
 
 ## Safety model
 
-- **Candidate execution is blocked.** The gate is in `evaluation_readiness.py`
-  and is enforced by `run_task.py`. `--trusted-scoring` defaults to `enforce`, so
-  a run refuses to continue when the controller cannot confirm a candidate's score.
-- **No credentials in the browser or REST layer.** The API has no key field, rejects
-  credential headers, and makes no provider calls.
-- **Paid model calls need explicit per-run consent** through the terminal wrapper
-  (`--allow-paid-model-calls`). That flag is consent, not a spending cap.
-- **Keep the service on loopback.** The local API is unauthenticated by design.
-
-Read `GET /api/v1/readiness` or run `python3 evaluation_readiness.py` to see the
-current gate state.
+- **Candidate execution is blocked.** `--trusted-scoring` defaults to `enforce`; a
+  non-dry run refuses to continue when the controller cannot confirm a score.
+- **No credentials in the browser or REST layer.** The API has no key field,
+  rejects credential headers, and makes no provider calls.
+- **Paid model calls need explicit per-run consent** via `--allow-paid-model-calls`.
+  That flag is consent, not a spending cap.
+- **Keep it on loopback.** The local API is unauthenticated by design.
 
 ## Tests
 
 ```bash
-python3 -m pytest tests -q                        # full suite
-python3 -m pytest tests -m "not slow" -q          # fast loop
-python3 -m unittest discover -s tests             # unittest-compatible runner
+python3 -m pytest tests -q                 # full suite
+python3 -m pytest tests -m "not slow" -q   # 12 s loop
+python3 -m unittest discover -s tests      # unittest-compatible runner
 ```
 
-The suite covers the domain and store, CLI, council protocol, both wire codecs,
-the aspect weaver, the provider registry, the Java REST surface, live OpenAPI
-response validation, and parity between the Python ledger and the Spring sidecar.
-Tests that need a JDK or Docker skip cleanly when those are unavailable.
+The CI badge above carries the current status rather than a number that
+changes with every test added. Tests that need a JDK skip when none is
+installed and run in CI with Temurin 17.
 
 ## Repository layout
 
 ```
 studio.py               CLI and terminal dashboard
-studio_api.py           stdin/stdout ops behind the Java REST layer
 evaluation_readiness.py fail-closed execution gate
 run_task.py             task runner; enforces trusted scoring
-run_secure.sh           terminal wrapper for live model runs
 studio_ledger/          provenance store and domain model
 studio_council/         advisory deliberation
-studio_search/          genetic and QAOA solvers for declarative QUBO
+studio_search/          genetic, QAOA, and hybrid solvers
 studio_isolation/       namespace and Docker sandbox backends
 studio_trusted/         controller-side scoring and adversarial matrix
 studio_aspects/         cross-cutting boundary weaver
 studio_codec/           TOON and XML wire formats
 studio_providers/       provider selection, key names only
-tasks/                  task instances
-templates/              task scaffolding
 local_studio/           Java web server and browser assets
 services/score-service/ optional Spring Boot sidecar
+tasks/  templates/      task instances and scaffolding
 docs/                   design notes, review, and evidence
 prototypes/             standalone research demos
 ```
 
 ## Documentation
 
-- [`docs/ai-council-and-scores.md`](docs/ai-council-and-scores.md) — council protocol, trust tiers, surface parity
-- [`docs/local-web-workbench.md`](docs/local-web-workbench.md) — REST surface and error shapes
-- [`docs/terminal-workbench.md`](docs/terminal-workbench.md) — command reference
-- [`docs/score-integrity-root-cause.md`](docs/score-integrity-root-cause.md) — why trusted scoring exists
-- [`docs/project-status.md`](docs/project-status.md) — current gate state and scope
-- [`docs/project-review.md`](docs/project-review.md) — verified evidence and open gaps
-- [`docs/quantum-genetic-architecture-brief.md`](docs/quantum-genetic-architecture-brief.md) — how the search integration fits together
-- [`CHANGELOG.md`](CHANGELOG.md) — release history
-- [`SUPPORT.md`](SUPPORT.md) — where to ask questions
+| Document | Contents |
+| :--- | :--- |
+| [docs/project-status.md](docs/project-status.md) | Live gate state, scope, limitations |
+| [docs/project-review.md](docs/project-review.md) | Verified evidence and open gaps |
+| [docs/ai-council-and-scores.md](docs/ai-council-and-scores.md) | Council protocol, trust tiers, surface parity |
+| [docs/local-web-workbench.md](docs/local-web-workbench.md) | REST surface and error shapes |
+| [docs/terminal-workbench.md](docs/terminal-workbench.md) | Command reference |
+| [docs/score-integrity-root-cause.md](docs/score-integrity-root-cause.md) | Why trusted scoring exists |
+| [docs/quantum-genetic-architecture-brief.md](docs/quantum-genetic-architecture-brief.md) | How the search integration fits |
+| [ACCESSIBILITY.md](ACCESSIBILITY.md) | Supported environments and known barriers |
+| [CHANGELOG.md](CHANGELOG.md) | Release history |
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). Security reports go through
-[`SECURITY.md`](SECURITY.md); participation is covered by
-[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports go through
+[SECURITY.md](SECURITY.md); participation is covered by
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Accessibility barriers have their own
+[issue template](.github/ISSUE_TEMPLATE/accessibility.md).
 
 ## License
 
-Apache-2.0. See [`LICENSE`](LICENSE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+Apache-2.0 — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
