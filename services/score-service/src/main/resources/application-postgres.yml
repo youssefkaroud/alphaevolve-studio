@@ -1,0 +1,28 @@
+# PostgreSQL / Supabase profile. Credentials come ONLY from the process environment
+# or secret manager; never put them in YAML, .env.example, or source control.
+#
+# Supabase notes:
+# - Use the direct (5432) or session-pooler endpoint for Flyway migrations
+#   (SCORE_FLYWAY_URL) so advisory locks and DDL run in one session.
+# - For the transaction pooler (6543), append ?prepareThreshold=0 to
+#   SPRING_DATASOURCE_URL and keep SCORE_DB_POOL_SIZE small (default 5).
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${SCORE_DB_POOL_SIZE:5}
+      connection-timeout: 10000
+      validation-timeout: 3000
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    url: ${SCORE_FLYWAY_URL:${SPRING_DATASOURCE_URL}}
+    user: ${SCORE_FLYWAY_USERNAME:${SPRING_DATASOURCE_USERNAME}}
+    password: ${SCORE_FLYWAY_PASSWORD:${SPRING_DATASOURCE_PASSWORD}}
+    locations: classpath:db/migration
+    validate-on-migrate: true

@@ -19,23 +19,33 @@ MAX_INPUT_BYTES = 1_500_000
 MAX_FIELD_BYTES = 750_000
 FIELDS = ("objective", "taskContract", "protectedCode", "evaluator", "context")
 PROTECTED_FIELDS = ("objective", "taskContract", "protectedCode", "evaluator")
+from studio_aspects.credentials import (  # noqa: E402
+    CREDENTIAL_TEXT_RE as _CREDENTIAL_LIKE_TEXT,
+    compact_key as _normalized_key,
+)
+
+# Unknown top-level/nested preview fields (including shell/command) are
+# separately rejected by preview_request's allowlist below.
 FORBIDDEN_KEYS = {
     "apikey",
     "api_key",
+    "apitoken",
+    "api_token",
+    "accesstoken",
+    "access_token",
     "geminiapikey",
     "gemini_api_key",
+    "openaiapikey",
+    "openai_api_key",
+    "anthropicapikey",
+    "anthropic_api_key",
     "credentials",
     "secret",
+    "clientsecret",
+    "client_secret",
+    "password",
+    "authorization",
 }
-_CREDENTIAL_LIKE_TEXT = re.compile(
-    r"(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{20,}|"
-    r"(?:GEMINI|GOOGLE)_API_KEY[ ]*[:=][ ]*[^ ,;]{12,})",
-    re.IGNORECASE,
-)
-
-
-def _normalized_key(value: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", value.casefold())
 
 
 def _scan_for_forbidden_keys(value: Any, location: str = "request") -> None:

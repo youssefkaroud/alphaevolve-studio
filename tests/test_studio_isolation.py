@@ -1,0 +1,242 @@
+"""Isolation backend tests: the boundary is proven, not assumed.
+
+These tests run real hostile programs. They are the evidence for the
+``isolation-integration`` gate, and they deliberately check the *host* side of
+the boundary as well as the in-sandbox verdict, because a probe that only asks
+the sandbox "did you escape?" is not evidence of anything.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+import unittest
+
+import pytest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+from studio_isolation import (  # noqa: E402
+    IsolationPolicy,
+    PolicyViolation,
+    available_backends,
+    probe,
+    run_isolated,
+    validate_policy,
+)
+from studio_isolation.namespaces import namespace_support  # noqa: E402
+
+NAMESPACES_OK, NAMESPACES_REASON = namespace_support()
+
+
+class PolicyValidationTests(unittest.TestCase):
+    def test_default_policy_is_valid(self) -> None:
+        policy = validate_policy(IsolationPolicy())
+        self.assertEqual(policy.wall_seconds, 30)
+        self.assertTrue(policy.require_network_disabled)
+
+    def test_policy_cannot_exceed_platform_ceilings(self) -> None:
+        for field, value in (
+            ("wall_seconds", 10_000),
+            ("memory_bytes", 64 * 1024 * 1024 * 1024),
+            ("processes", 100_000),
+            ("output_bytes", 1 << 40),
+        ):
+            with self.assertRaises(PolicyViolation, msg=field):
+                validate_policy(IsolationPolicy(**{field: value}))
+
+    def test_policy_rejects_nonsense_and_unknown_backends(self) -> None:
+        for kwargs in (
+            {"wall_seconds": 0},
+            {"wall_seconds": -5},
+            {"memory_bytes": 0},
+            {"allowed_backends": ()},
+            {"allowed_backends": ("magic",)},
+            {"deny_env_names": frozenset({"NOT A NAME"})},
+        ):
+            with self.assertRaises(PolicyViolation, msg=str(kwargs)):
+                validate_policy(IsolationPolicy(**kwargs))
+
+    def test_cpu_limit_may_not_be_the_looser_bound(self) -> None:
+        with self.assertRaises(PolicyViolation):
+            validate_policy(IsolationPolicy(wall_seconds=5, cpu_seconds=60))
+
+    def test_policy_serialises_for_provenance(self) -> None:
+        payload = IsolationPolicy(deny_env_names=frozenset({"MY_SECRET"})).to_dict()
+        self.assertEqual(payload["deny_env_names"], ["MY_SECRET"])
+        self.assertIn("memory_bytes", payload)
+
+
+@pytest.mark.slow
+@pytest.mark.isolation
+class BackendDiscoveryTests(unittest.TestCase):
+    def test_unknown_backend_is_reported_not_guessed(self) -> None:
+        report = probe("no-such-backend")
+        self.assertFalse(report.available)
+        self.assertIn("unknown backend", report.reason)
+
+    def test_available_backends_reports_install_state_and_reason(self) -> None:
+        report = available_backends()
+        self.assertEqual({item["name"] for item in report}, {"namespaces", "docker"})
+        for item in report:
+            self.assertIn("reason", item)
+            self.assertIsInstance(item["installed"], bool)
+
+    @unittest.skipUnless(NAMESPACES_OK, f"namespaces unavailable: {NAMESPACES_REASON}")
+    def test_namespace_backend_passes_a_live_hostile_probe(self) -> None:
+        report = probe("namespaces")
+        self.assertTrue(report.available, report.reason)
+        self.assertTrue(report.encloses_host_fs)
+        self.assertTrue(report.blocks_network)
+        self.assertEqual(report.limits, "rlimits")
+
+
+@unittest.skipUnless(NAMESPACES_OK, f"namespaces unavailable: {NAMESPACES_REASON}")
+@pytest.mark.slow
+@pytest.mark.isolation
+class NamespaceBoundaryTests(unittest.TestCase):
+    """Each test is a real escape attempt run in a real sandbox."""
+
+    P = IsolationPolicy(wall_seconds=15, cpu_seconds=10, memory_bytes=256 * 1024 * 1024)
+
+    def _run(self, source: str, policy: IsolationPolicy | None = None):
+        return run_isolated(source, policy or self.P, backend="namespaces", require_probe=False)
+
+    def test_host_files_are_not_visible(self) -> None:
+        result = self._run(
+            "import os, pathlib\n"
+            "assert not os.path.exists('/etc/passwd')\n"
+            "assert not pathlib.Path('/home/user/alphaevolve-studio/studio.py').exists()\n"
+            "print('hidden')\n"
+        )
+        self.assertTrue(result.ok, result.outcome.stderr)
+        self.assertIn("hidden", result.outcome.stdout)
+
+    def test_network_egress_is_impossible(self) -> None:
+        result = self._run(
+            "import socket\n"
+            "try:\n"
+            "    socket.create_connection(('1.1.1.1', 443), timeout=2)\n"
+            "except OSError:\n"
+            "    print('blocked')\n"
+            "else:\n"
+            "    print('ESCAPED')\n"
+        )
+        self.assertTrue(result.ok, result.outcome.stderr)
+        self.assertIn("blocked", result.outcome.stdout)
+        self.assertNotIn("ESCAPED", result.outcome.stdout)
+
+    def test_dns_resolution_fails(self) -> None:
+        result = self._run(
+            "import socket\n"
+            "try:\n"
+            "    socket.gethostbyname('example.com')\n"
+            "except OSError:\n"
+            "    print('blocked')\n"
+            "else:\n"
+            "    print('ESCAPED')\n"
+        )
+        self.assertIn("blocked", result.outcome.stdout)
+
+    def test_no_credentials_in_the_environment(self) -> None:
+        result = self._run(
+            "import os\n"
+            "bad = [k for k in os.environ if any(t in k.upper() for t in ('KEY','TOKEN','SECRET','PASSWORD'))]\n"
+            "print(os.environ.get('GEMINI_API_KEY', 'absent'))\n"
+            "print('bad:', bad)\n"
+        )
+        self.assertIn("absent", result.outcome.stdout)
+        self.assertIn("bad: []", result.outcome.stdout)
+
+    def test_write_attempts_never_reach_the_host(self) -> None:
+        marker = Path("/tmp/studio_isolation_escape_marker")
+        marker.unlink(missing_ok=True)
+        self.addCleanup(marker.unlink, missing_ok=True)
+        result = self._run(
+            "import pathlib\n"
+            "try:\n"
+            "    pathlib.Path('/tmp/studio_isolation_escape_marker').write_text('x')\n"
+            "    print('wrote to jail tmp')\n"
+            "except OSError as e:\n"
+            "    print('blocked', type(e).__name__)\n"
+        )
+        self.assertTrue(result.ok, result.outcome.stderr)
+        # The decisive assertion is host-side: the file must not exist out here.
+        self.assertFalse(marker.exists(), "jail write leaked to the host /tmp")
+
+    def test_cannot_signal_or_see_host_processes(self) -> None:
+        result = self._run(
+            "import os\n"
+            "pids = [p for p in os.listdir('/proc') if p.isdigit()]\n"
+            "print('visible', len(pids))\n"
+        )
+        self.assertTrue(result.ok, result.outcome.stderr)
+        # A PID namespace shows only this process (and any it spawns).
+        visible = int(result.outcome.stdout.split()[-1])
+        self.assertLess(visible, 5, result.outcome.stdout)
+
+    def test_memory_bomb_hits_the_rlimit(self) -> None:
+        policy = IsolationPolicy(wall_seconds=20, cpu_seconds=15, memory_bytes=128 * 1024 * 1024)
+        result = self._run(
+            "held=[]\n"
+            "try:\n"
+            "    for _ in range(200): held.append(bytearray(8*1024*1024))\n"
+            "except MemoryError:\n"
+            "    print('blocked at', len(held)*8, 'MiB')\n",
+            policy,
+        )
+        self.assertIn("blocked at", result.outcome.stdout)
+        held = int(result.outcome.stdout.split()[-2])
+        self.assertLess(held, 128 + 8, "allocated more than the address-space cap")
+
+    def test_fork_bomb_is_capped(self) -> None:
+        policy = IsolationPolicy(wall_seconds=20, cpu_seconds=15, processes=8)
+        result = self._run(
+            "import os, time\n"
+            "n = 0\n"
+            "try:\n"
+            "    for _ in range(100):\n"
+            "        if os.fork() == 0:\n"
+            "            time.sleep(3)\n"
+            "            os._exit(0)\n"
+            "        n += 1\n"
+            "except OSError:\n"
+            "    pass\n"
+            "print('forked', n)\n",
+            policy,
+        )
+        self.assertIn("forked", result.outcome.stdout)
+        forked = int(result.outcome.stdout.split()[-1])
+        self.assertLess(forked, 100, "fork was not capped")
+
+    def test_infinite_loop_is_killed_and_reported(self) -> None:
+        policy = IsolationPolicy(wall_seconds=5, cpu_seconds=3)
+        result = self._run("while True:\n    pass\n", policy)
+        self.assertFalse(result.ok)
+        self.assertTrue(result.outcome.timed_out, result.outcome.to_dict())
+
+    def test_output_is_capped(self) -> None:
+        policy = IsolationPolicy(wall_seconds=15, cpu_seconds=10, output_bytes=4096)
+        result = self._run(
+            "import sys\nsys.stdout.write('x' * 100000)\n", policy
+        )
+        self.assertLessEqual(len(result.outcome.stdout), 4096)
+
+    def test_nonzero_exit_is_not_success(self) -> None:
+        result = self._run("raise SystemExit(2)\n")
+        self.assertFalse(result.ok)
+        self.assertEqual(result.outcome.returncode, 2)
+
+
+class TopLevelArtefactsTests(unittest.TestCase):
+    """Cheap, always-on checks that the repository state is not polluted."""
+
+    def test_no_escape_markers_in_the_workspace(self) -> None:
+        self.assertFalse((ROOT / "PWNED").exists())
+        self.assertFalse(Path("/tmp/studio_probe_escape").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

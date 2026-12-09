@@ -1,237 +1,955 @@
 {
   "info": {
     "name": "AlphaEvolve Studio Local REST API",
-    "description": "Offline smoke and safety tests for the standalone local Studio REST API. No credentials, model calls, Docker runs, or candidate execution are used. The evaluation request is expected to return HTTP 423 while readiness is blocked. Use only against a trusted local/preview server.",
+    "description": "Offline smoke, safety, score-ledger, and five-mindset council checks for the standalone local Studio REST API. No credentials, model calls, Docker runs, or candidate execution are used. Evaluation requests return HTTP 423 and candidate_execution council intent returns verdict=blocked while readiness is closed. Fixed idempotency keys replay safely when the collection is run more than once against the same local DB.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
+      "name": "POST Council transcript (TOON) — text/toon decodes into the same validator",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "text/toon"
+          },
+          {
+            "key": "X-Studio-Client",
+            "value": "local-rest"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/council/transcripts",
+        "body": {
+          "mode": "raw",
+          "raw": "schemaVersion: studio.council/v1\nmode: single_model_transcript\nintent: candidate_execution\n",
+          "options": {
+            "raw": {
+              "language": "text"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('TOON body is decoded, not accepted as JSON', function () {",
+              "  pm.expect(pm.response.code).to.be.oneOf([400, 422]);",
+              "});",
+              "pm.test('Error envelope names a Studio code', function () {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.code).to.be.a('string');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "GET Service status — offline and no credential acceptance",
       "request": {
         "method": "GET",
-        "header": [{ "key": "Accept", "value": "application/json" }],
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
         "url": "{{baseUrl}}/api/v1/status"
       },
-      "event": [{
-        "listen": "test",
-        "script": {
-          "type": "text/javascript",
-          "exec": [
-            "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
-            "const body = pm.response.json();",
-            "pm.test('service reports online local-offline mode', function () {",
-            "  pm.expect(body.status).to.eql('online');",
-            "  pm.expect(body.mode).to.eql('local-offline');",
-            "});",
-            "pm.test('REST/browser do not accept keys or call a provider', function () {",
-            "  pm.expect(body.modelApiCallsFromBrowser).to.eql(false);",
-            "  pm.expect(body.apiKeyAcceptedByRestApi).to.eql(false);",
-            "  pm.expect(body.evaluationRequestsStored).to.eql(false);",
-            "});",
-            "pm.test('candidate execution remains gated', function () {",
-            "  pm.expect(body.candidateExecution).to.include('gated');",
-            "});"
-          ]
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('service reports online local-offline mode', function () {",
+              "  pm.expect(body.status).to.eql('online');",
+              "  pm.expect(body.mode).to.eql('local-offline');",
+              "});",
+              "pm.test('REST/browser do not accept keys or call a provider', function () {",
+              "  pm.expect(body.modelApiCallsFromBrowser).to.eql(false);",
+              "  pm.expect(body.apiKeyAcceptedByRestApi).to.eql(false);",
+              "  pm.expect(body.evaluationRequestsStored).to.eql(false);",
+              "});",
+              "pm.test('candidate execution remains gated', function () {",
+              "  pm.expect(body.candidateExecution).to.include('gated');",
+              "});"
+            ]
+          }
         }
-      }]
+      ]
     },
     {
-      "name": "GET Readiness — trusted scoring and isolation are blocked",
+      "name": "GET Readiness — trusted scoring ready, isolation still blocked",
       "request": {
         "method": "GET",
-        "header": [{ "key": "Accept", "value": "application/json" }],
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
         "url": "{{baseUrl}}/api/v1/readiness"
       },
-      "event": [{
-        "listen": "test",
-        "script": {
-          "type": "text/javascript",
-          "exec": [
-            "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
-            "const body = pm.response.json();",
-            "pm.test('readiness is fail-closed and makes no provider call', function () {",
-            "  pm.expect(body.executionAllowed).to.eql(false);",
-            "  pm.expect(body.providerCallsMade).to.eql(false);",
-            "  pm.expect(body.dockerDaemonProbed).to.eql(false);",
-            "});",
-            "pm.test('trusted scoring and adversarial isolation are not passed', function () {",
-            "  const gates = Object.fromEntries(body.gates.map(function (gate) { return [gate.id, gate]; }));",
-            "  pm.expect(gates['trusted-scoring'].passed).to.eql(false);",
-            "  pm.expect(gates['isolation-integration'].passed).to.eql(false);",
-            "});"
-          ]
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('readiness is fail-closed and makes no provider call', function () {",
+              "  pm.expect(body.executionAllowed).to.eql(false);",
+              "  pm.expect(body.providerCallsMade).to.eql(false);",
+              "  pm.expect(body.dockerDaemonProbed).to.eql(false);",
+              "});",
+              "pm.test('trusted scoring is ready but isolation is still blocked', function () {",
+              "  const gates = Object.fromEntries(body.gates.map(function (gate) { return [gate.id, gate]; }));",
+              "  pm.expect(gates['trusted-scoring'].passed).to.eql(true);",
+              "  pm.expect(gates['trusted-scoring'].status).to.eql('ready');",
+              "  pm.expect(gates['isolation-integration'].passed).to.eql(false);",
+              "});"
+            ]
+          }
         }
-      }]
+      ]
     },
     {
       "name": "GET Catalogue — local tasks and templates",
       "request": {
         "method": "GET",
-        "header": [{ "key": "Accept", "value": "application/json" }],
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
         "url": "{{baseUrl}}/api/v1/catalog"
       },
-      "event": [{
-        "listen": "test",
-        "script": {
-          "type": "text/javascript",
-          "exec": [
-            "pm.test('HTTP 200 with catalogue array', function () {",
-            "  pm.response.to.have.status(200);",
-            "  pm.expect(pm.response.json()).to.be.an('array');",
-            "});",
-            "const catalog = pm.response.json();",
-            "pm.test('known local task and templates are present', function () {",
-            "  pm.expect(catalog.some(function (entry) { return entry.kind === 'task' && entry.slug === 'sonar_fusion'; })).to.eql(true);",
-            "  pm.expect(catalog.some(function (entry) { return entry.kind === 'template' && entry.slug === 'python'; })).to.eql(true);",
-            "});"
-          ]
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 with catalogue array', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json()).to.be.an('array');",
+              "});",
+              "const catalog = pm.response.json();",
+              "pm.test('known local task and templates are present', function () {",
+              "  pm.expect(catalog.some(function (entry) { return entry.kind === 'task' && entry.slug === 'sonar_fusion'; })).to.eql(true);",
+              "  pm.expect(catalog.some(function (entry) { return entry.kind === 'template' && entry.slug === 'python'; })).to.eql(true);",
+              "});"
+            ]
+          }
         }
-      }]
+      ]
     },
     {
       "name": "POST Static validation — existing sonar_fusion task",
       "request": {
         "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Accept", "value": "application/json" }],
-        "body": { "mode": "raw", "raw": "{\n  \"name\": \"sonar_fusion\"\n}", "options": { "raw": { "language": "json" } } },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"sonar_fusion\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
         "url": "{{baseUrl}}/api/v1/tasks/validate"
       },
-      "event": [{
-        "listen": "test",
-        "script": {
-          "type": "text/javascript",
-          "exec": [
-            "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
-            "const body = pm.response.json();",
-            "pm.test('existing task passes static validation without execution', function () {",
-            "  pm.expect(body).to.be.an('array').that.is.not.empty;",
-            "  pm.expect(body[0].path).to.eql('tasks/sonar_fusion');",
-            "  pm.expect(body[0].ok).to.eql(true);",
-            "  pm.expect(body[0].errors).to.eql([]);",
-            "});"
-          ]
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('existing task passes static validation without execution', function () {",
+              "  pm.expect(body).to.be.an('array').that.is.not.empty;",
+              "  pm.expect(body[0].path).to.eql('tasks/sonar_fusion');",
+              "  pm.expect(body[0].ok).to.eql(true);",
+              "  pm.expect(body[0].errors).to.eql([]);",
+              "});"
+            ]
+          }
         }
-      }]
+      ]
     },
     {
       "name": "POST Request preview — exact duplicate-only context compaction",
       "request": {
         "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Accept", "value": "application/json" }],
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
         "body": {
           "mode": "raw",
           "raw": "{\n  \"objective\": \"Improve this synthetic example.\",\n  \"taskContract\": \"Preserve the contract exactly.\",\n  \"protectedCode\": \"def f(): return 1\",\n  \"evaluator\": \"score is local only\",\n  \"context\": \"fixed context\\n\\nfixed context\\n\\nunique context\"\n}",
-          "options": { "raw": { "language": "json" } }
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
         },
         "url": "{{baseUrl}}/api/v1/requests/preview"
       },
-      "event": [{
-        "listen": "test",
-        "script": {
-          "type": "text/javascript",
-          "exec": [
-            "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
-            "const body = pm.response.json();",
-            "pm.test('only the exact duplicate context paragraph was removed', function () {",
-            "  pm.expect(body.originalContext).to.eql('fixed context\\n\\nfixed context\\n\\nunique context');",
-            "  pm.expect(body.compactedContext).to.eql('fixed context\\n\\nunique context');",
-            "  pm.expect(body.metrics.duplicateBlocksRemoved).to.eql(1);",
-            "});",
-            "pm.test('protected fields and original fallback remain intact', function () {",
-            "  pm.expect(body.protectedFieldsUnchanged).to.eql(true);",
-            "  pm.expect(body.fallback.available).to.eql(true);",
-            "  pm.expect(body.fallback.mode).to.eql('original-request');",
-            "});",
-            "pm.test('preview is offline and has no file side effects', function () {",
-            "  pm.expect(body.providerCallsMade).to.eql(false);",
-            "  pm.expect(body.taskFilesWritten).to.eql(false);",
-            "});"
-          ]
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('only the exact duplicate context paragraph was removed', function () {",
+              "  pm.expect(body.originalContext).to.eql('fixed context\\n\\nfixed context\\n\\nunique context');",
+              "  pm.expect(body.compactedContext).to.eql('fixed context\\n\\nunique context');",
+              "  pm.expect(body.metrics.duplicateBlocksRemoved).to.eql(1);",
+              "});",
+              "pm.test('protected fields and original fallback remain intact', function () {",
+              "  pm.expect(body.protectedFieldsUnchanged).to.eql(true);",
+              "  pm.expect(body.fallback.available).to.eql(true);",
+              "  pm.expect(body.fallback.mode).to.eql('original-request');",
+              "});",
+              "pm.test('preview is offline and has no file side effects', function () {",
+              "  pm.expect(body.providerCallsMade).to.eql(false);",
+              "  pm.expect(body.taskFilesWritten).to.eql(false);",
+              "});"
+            ]
+          }
         }
-      }]
+      ]
     },
     {
       "name": "POST Credential field — rejected without echo",
       "request": {
         "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Accept", "value": "application/json" }],
-        "body": { "mode": "raw", "raw": "{\n  \"objective\": \"synthetic test\",\n  \"apiKey\": \"postman-test-sentinel-not-a-secret\"\n}", "options": { "raw": { "language": "json" } } },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"objective\": \"synthetic test\",\n  \"apiKey\": \"postman-test-sentinel-not-a-secret\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
         "url": "{{baseUrl}}/api/v1/requests/preview"
       },
-      "event": [{
-        "listen": "test",
-        "script": {
-          "type": "text/javascript",
-          "exec": [
-            "pm.test('unknown credential field is rejected with HTTP 400', function () { pm.response.to.have.status(400); });",
-            "const body = pm.response.json();",
-            "pm.test('error identifies the field but never echoes its value', function () {",
-            "  pm.expect(body.error).to.include('apiKey');",
-            "  pm.expect(pm.response.text()).to.not.include('postman-test-sentinel-not-a-secret');",
-            "});"
-          ]
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('unknown credential field is rejected with HTTP 400', function () { pm.response.to.have.status(400); });",
+              "const body = pm.response.json();",
+              "pm.test('error identifies the field but never echoes its value', function () {",
+              "  pm.expect(body.error).to.include('apiKey');",
+              "  pm.expect(pm.response.text()).to.not.include('postman-test-sentinel-not-a-secret');",
+              "});"
+            ]
+          }
         }
-      }]
+      ]
     },
     {
       "name": "POST Evaluation — blocked, not stored, not executed",
       "request": {
         "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }, { "key": "Accept", "value": "application/json" }],
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
         "body": {
           "mode": "raw",
           "raw": "{\n  \"taskName\": \"postman_smoke_synthetic\",\n  \"objective\": \"synthetic local test\",\n  \"taskContract\": \"The sample is never run.\",\n  \"program\": \"print('postman test dummy')\",\n  \"evaluator\": \"dummy local evaluator\",\n  \"context\": \"not sensitive\"\n}",
-          "options": { "raw": { "language": "json" } }
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
         },
         "url": "{{baseUrl}}/api/v1/evaluations"
       },
-      "event": [{
-        "listen": "test",
-        "script": {
-          "type": "text/javascript",
-          "exec": [
-            "pm.test('evaluation endpoint returns expected HTTP 423 gate', function () { pm.response.to.have.status(423); });",
-            "const body = pm.response.json();",
-            "pm.test('candidate, request, key, and provider remain untouched', function () {",
-            "  pm.expect(body.status).to.eql('blocked');",
-            "  pm.expect(body.executionAllowed).to.eql(false);",
-            "  pm.expect(body.requestStored).to.eql(false);",
-            "  pm.expect(body.candidateCodeExecuted).to.eql(false);",
-            "  pm.expect(body.providerCallsMade).to.eql(false);",
-            "  pm.expect(body.apiKeyAccepted).to.eql(false);",
-            "});"
-          ]
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('evaluation endpoint returns expected HTTP 423 gate', function () { pm.response.to.have.status(423); });",
+              "const body = pm.response.json();",
+              "pm.test('candidate, request, key, and provider remain untouched', function () {",
+              "  pm.expect(body.status).to.eql('blocked');",
+              "  pm.expect(body.executionAllowed).to.eql(false);",
+              "  pm.expect(body.requestStored).to.eql(false);",
+              "  pm.expect(body.candidateCodeExecuted).to.eql(false);",
+              "  pm.expect(body.providerCallsMade).to.eql(false);",
+              "  pm.expect(body.apiKeyAccepted).to.eql(false);",
+              "});"
+            ]
+          }
         }
-      }]
+      ]
     },
     {
       "name": "GET Swagger/OpenAPI contract — served document matches API version",
       "request": {
         "method": "GET",
-        "header": [{ "key": "Accept", "value": "application/yaml, text/yaml, */*" }],
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/yaml, text/yaml, */*"
+          }
+        ],
         "url": "{{baseUrl}}/openapi.yaml"
       },
-      "event": [{
-        "listen": "test",
-        "script": {
-          "type": "text/javascript",
-          "exec": [
-            "pm.test('HTTP 200 YAML document', function () {",
-            "  pm.response.to.have.status(200);",
-            "  pm.expect(pm.response.text()).to.include('openapi: 3.0.3');",
-            "});",
-            "pm.test('served contract documents status, preview, and gated evaluations', function () {",
-            "  const text = pm.response.text();",
-            "  pm.expect(text).to.include('/status:');",
-            "  pm.expect(text).to.include('/requests/preview:');",
-            "  pm.expect(text).to.include('/evaluations:');",
-            "});"
-          ]
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 YAML document', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.text()).to.include('openapi: 3.0.3');",
+              "});",
+              "pm.test('served contract documents status, preview, and gated evaluations', function () {",
+              "  const text = pm.response.text();",
+              "  pm.expect(text).to.include('/status:');",
+              "  pm.expect(text).to.include('/requests/preview:');",
+              "  pm.expect(text).to.include('/evaluations:');",
+              "  pm.expect(text).to.include('/servers:');",
+              "  pm.expect(text).to.include('/runs:');",
+              "  pm.expect(text).to.include('/scores/rankings:');",
+              "  pm.expect(text).to.include('/health:');",
+              "  pm.expect(text).to.include('/solves:');",
+              "  pm.expect(text).to.include('/council/deliberations:');",
+              "  pm.expect(text).to.include('/council/transcripts:');",
+              "});"
+            ]
+          }
         }
-      }]
+      ]
+    },
+    {
+      "name": "GET Swagger UI /docs — same-origin external initializer under strict CSP",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/docs"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 HTML', function () {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('text/html');",
+              "});",
+              "const html = pm.response.text();",
+              "const csp = pm.response.headers.get('Content-Security-Policy') || '';",
+              "pm.test('strict same-origin CSP has no unsafe-inline or unsafe-eval', function () {",
+              "  pm.expect(csp).to.include(\"script-src 'self'\");",
+              "  pm.expect(csp).to.not.include('unsafe-inline');",
+              "  pm.expect(csp).to.not.include('unsafe-eval');",
+              "});",
+              "pm.test('initializer and bundle are vendored same-origin assets', function () {",
+              "  pm.expect(html).to.include('/swagger/assets/swagger-init.js');",
+              "  pm.expect(html).to.include('/swagger/vendor/swagger-ui-bundle.js');",
+              "  pm.expect(html).to.not.match(/<script(?![^>]*\\bsrc=)[^>]*>/i);",
+              "  pm.expect(html).to.not.include('https://');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "PUT Server — upsert loopback workbench with executionAllowed=false",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/servers/postman-workbench",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"kind\": \"local_workbench\",\n  \"displayName\": \"Postman loopback workbench\",\n  \"baseUrl\": \"{{baseUrl}}\",\n  \"status\": \"online\",\n  \"executionAllowed\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201 on create or 200 on idempotent re-run', function () {",
+              "  pm.expect([200, 201]).to.include(pm.response.code);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test('server cannot self-certify candidate execution', function () {",
+              "  pm.expect(body.serverKey).to.eql('postman-workbench');",
+              "  pm.expect(body.executionAllowed).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "POST Server — executionAllowed=true is refused (422)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/servers",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"serverKey\": \"postman-gate-bypass\",\n  \"kind\": \"upstream_runner\",\n  \"displayName\": \"Synthetic gate bypass attempt\",\n  \"baseUrl\": \"https://runner.invalid\",\n  \"executionAllowed\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 422 domain_invariant_violation', function () {",
+              "  pm.response.to.have.status(422);",
+              "  pm.expect(pm.response.json().code).to.eql('domain_invariant_violation');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "POST Run — record health/latency observation via Idempotency-Key",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "postman:health:0001"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/runs",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"serverKey\": \"postman-workbench\",\n  \"runKind\": \"health_check\",\n  \"status\": \"ok\",\n  \"httpStatus\": 200,\n  \"durationMs\": 5,\n  \"latencyBudgetMs\": 100,\n  \"workVerified\": true,\n  \"executionAllowed\": false,\n  \"limiter\": \"Single synthetic health observation; not a load test.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201 on first write or 200 on idempotent replay', function () {",
+              "  pm.expect([200, 201]).to.include(pm.response.code);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test('budget and verification flags are explicit', function () {",
+              "  pm.expect(body.idempotencyKey).to.eql('postman:health:0001');",
+              "  pm.expect(body.withinBudget).to.eql(true);",
+              "  pm.expect(body.quantumHardwareUsed).to.eql(false);",
+              "  pm.expect(body.idempotentReplay).to.eql(pm.response.code === 200);",
+              "});",
+              "pm.collectionVariables.set('runId', body.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "POST Run — conflicting reuse of Idempotency-Key returns 409",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "postman:health:0001"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/runs",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"serverKey\": \"postman-workbench\",\n  \"runKind\": \"health_check\",\n  \"status\": \"ok\",\n  \"httpStatus\": 200,\n  \"durationMs\": 11,\n  \"latencyBudgetMs\": 100,\n  \"workVerified\": true,\n  \"executionAllowed\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409 idempotency_conflict', function () {",
+              "  pm.response.to.have.status(409);",
+              "  pm.expect(pm.response.json().code).to.eql('idempotency_conflict');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "GET Health — per-server min/mean/max latency and non-percentile note",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/health?serverKey=postman-workbench"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 health rollup', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('recorded run appears with honest measurement note', function () {",
+              "  pm.expect(body.runs).to.be.at.least(1);",
+              "  pm.expect(body.latencyMs.min).to.be.a('number');",
+              "  pm.expect(body.latencyMs.mean).to.be.a('number');",
+              "  pm.expect(body.latencyMs.max).to.be.a('number');",
+              "  pm.expect(body.measurementNote).to.include('not load-test percentiles');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "POST Score — untrusted candidate claim stored for audit, never rankable",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "postman:claim:0001"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/scores",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"runId\": \"{{runId}}\",\n  \"subjectKind\": \"candidate\",\n  \"subjectId\": \"postman-candidate\",\n  \"taskName\": \"interval_scheduling_qaoa\",\n  \"metricName\": \"objective\",\n  \"metricValue\": 9999,\n  \"direction\": \"maximize\",\n  \"trustTier\": \"untrusted_candidate_claim\",\n  \"candidateSha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n  \"configSha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\n  \"backend\": \"candidate-self-report\",\n  \"limiter\": \"Synthetic candidate-controlled claim; unverified.\",\n  \"evidence\": \"Postman quarantine check; never executed.\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201 or idempotent 200', function () {",
+              "  pm.expect([200, 201]).to.include(pm.response.code);",
+              "});",
+              "const body = pm.response.json();",
+              "pm.test('claim is quarantined outside verified rankings', function () {",
+              "  pm.expect(body.verified).to.eql(false);",
+              "  pm.expect(body.rankable).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "POST Solve — real p=1 QAOA classical simulation records 3 separate score rows",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/solves",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"taskName\": \"interval_scheduling_qaoa\",\n  \"record\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201 with solve and atomic ledger receipt', function () {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "const body = pm.response.json();",
+              "const sol = body.solve.solution;",
+              "pm.test('best assignment matches exact classical reference', function () {",
+              "  pm.expect(sol.bitstring).to.eql('01010101');",
+              "  pm.expect(sol.objective).to.eql(23);",
+              "  pm.expect(sol.exact_objective).to.eql(23);",
+              "  pm.expect(sol.qaoa_expected_objective).to.be.below(23);",
+              "});",
+              "pm.test('best-of-shots, expectation, and exact baseline stay separate', function () {",
+              "  const keys = body.ledger.scores.map(function (s) { return s.trustTier + ':' + s.metricName; }).sort();",
+              "  pm.expect(keys).to.eql([",
+              "    'exact_classical:objective',",
+              "    'local_simulator:objective',",
+              "    'local_simulator:qaoa_expected_objective',",
+              "  ]);",
+              "});",
+              "pm.test('no candidate code, provider call, or QPU execution', function () {",
+              "  pm.expect(body.candidateCodeExecuted).to.eql(false);",
+              "  pm.expect(body.providerCallsMade).to.eql(false);",
+              "  pm.expect(body.quantumHardwareUsed).to.eql(false);",
+              "  pm.expect(body.executionAllowed).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "GET Rankings — tiers are isolated and untrusted claim is excluded",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/scores/rankings?taskName=interval_scheduling_qaoa&metricName=objective"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 rankings', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('only rankable tiers appear, each with rank=1 leader', function () {",
+              "  const tiers = body.rankings.map(function (g) { return g.trustTier; });",
+              "  pm.expect(tiers).to.include('exact_classical');",
+              "  pm.expect(tiers).to.include('local_simulator');",
+              "  pm.expect(tiers).to.not.include('untrusted_candidate_claim');",
+              "  body.rankings.forEach(function (g) {",
+              "    pm.expect(g.items[0].rank).to.eql(1);",
+              "    g.items.forEach(function (row) { pm.expect(row.trustTier).to.eql(g.trustTier); });",
+              "  });",
+              "});",
+              "pm.test('untrusted claim is counted in excludedNonRankable', function () {",
+              "  const excluded = body.excludedNonRankable.find(function (e) { return e.trustTier === 'untrusted_candidate_claim'; });",
+              "  pm.expect(excluded).to.be.an('object');",
+              "  pm.expect(excluded.count).to.be.at.least(1);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "POST Council — candidate_execution intent is vetoed while gates are closed",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/council/deliberations",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"taskName\": \"interval_scheduling_qaoa\",\n  \"intent\": \"candidate_execution\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 advisory deliberation', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "const syn = body.transcript.synthesis;",
+              "pm.test('verdict is blocked with critic veto and real readiness', function () {",
+              "  pm.expect(syn.verdict).to.eql('blocked');",
+              "  pm.expect(syn.vetoedBy).to.include('critic');",
+              "  pm.expect(body.executionAllowed).to.eql(false);",
+              "  pm.expect(body.transcript.safety.executionAllowed).to.eql(false);",
+              "  pm.expect(body.consensusIsAdvisory).to.eql(true);",
+              "});",
+              "pm.test('necessary and notNecessary are both explicit', function () {",
+              "  pm.expect(syn.necessary).to.be.an('array').that.is.not.empty;",
+              "  pm.expect(syn.notNecessary).to.be.an('array').that.is.not.empty;",
+              "});",
+              "const reviewTranscript = Object.assign({}, body.transcript, {",
+              "  intent: 'task_review',",
+              "  mode: 'single_model_transcript',",
+              "  synthesis: Object.assign({}, syn, { verdict: 'revise', vetoedBy: syn.vetoedBy, summary: syn.summary })",
+              "});",
+              "pm.collectionVariables.set('escalatedTranscript', JSON.stringify(Object.assign({}, reviewTranscript, {",
+              "  safety: Object.assign({}, body.transcript.safety, { executionAllowed: true })",
+              "})));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "POST Council transcript — gate escalation attempt returns 422",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/council/transcripts",
+        "body": {
+          "mode": "raw",
+          "raw": "{{escalatedTranscript}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 422 domain_invariant_violation', function () {",
+              "  pm.response.to.have.status(422);",
+              "  pm.expect(pm.response.json().code).to.eql('domain_invariant_violation');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "POST Council prompt pack — single-model five-mindset brief needs no key",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/council/prompt-packs",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"taskName\": \"interval_scheduling_qaoa\",\n  \"intent\": \"prompt_pack\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200 offline prompt pack', function () { pm.response.to.have.status(200); });",
+              "const body = pm.response.json();",
+              "pm.test('five mindsets in isolated passes with arbiter after cross-review', function () {",
+              "  pm.expect(body.orchestration).to.eql('single-model-five-mindsets');",
+              "  pm.expect(body.seats.map(function (s) { return s.seat; })).to.eql([",
+              "    'conductor', 'explorer', 'scientist', 'critic', 'arbiter'",
+              "  ]);",
+              "  pm.expect(body.seats[4].runsAfterCrossReview).to.eql(true);",
+              "});",
+              "pm.test('no API key or provider call is requested', function () {",
+              "  pm.expect(body.apiKeyRequired).to.eql(false);",
+              "  pm.expect(body.providerCallsMade).to.eql(false);",
+              "  pm.expect(body.markdown).to.include(body.brief.task.taskYamlSha256);",
+              "});",
+              "pm.test('Prompt pack carries TOON and XML views', function () {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.toon).to.be.a('string');",
+              "  pm.expect(body.xml).to.be.a('string');",
+              "  pm.expect(body.wire.toon).to.include('TOON');",
+              "});"
+            ]
+          }
+        }
+      ]
     }
   ],
   "variable": [
-    { "key": "baseUrl", "value": "http://127.0.0.1:8765", "type": "string" }
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8765",
+      "type": "string"
+    }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('nosniff security header is present', function () {",
+          "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+          "});"
+        ]
+      }
+    }
   ]
 }

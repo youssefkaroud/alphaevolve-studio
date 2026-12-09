@@ -37,30 +37,120 @@ jobs:
           node-version: "22"
 
       - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          set +e
+          log="$RUNNER_TEMP/pytest.log"
+          # Defuse workflow-command prefixes coming from test output. A test can
+          # print ::error:: and GitHub would act on it, so every stream that
+          # reaches the runner gets the prefix rewritten.
+          defuse() { sed -E 's/^([[:space:]]*)::/\1\\:\\:/'; }
+          python -m pip install --disable-pip-version-check -r requirements-dev.txt
+          python -m pytest tests -v --durations=10 2>&1 | defuse | tee "$log"
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            python .github/scripts/publish_failure_output.py "$log" "$rc" --label pytest
+          fi
+          exit "$rc"
 
       - name: Validate Studio tasks and templates
         run: python studio.py validate
 
       - name: Check shell and browser JavaScript syntax
         run: |
-          bash -n run_secure.sh run_local_studio.sh run_java_studio_client.sh
+          bash -n run_secure.sh run_local_studio.sh run_java_studio_client.sh \
+            services/score-service/run_score_service.sh
           node --check local_studio/web/assets/studio.js
+          node --check local_studio/web/swagger/assets/swagger-init.js
 
       - name: Smoke-test the loopback REST API
         shell: bash
         run: |
-          set -euo pipefail
+          # A single EXIT trap does both jobs: only one trap can be installed,
+          # so cleanup and failure-publishing must share it or one is lost.
+          set -uo pipefail
+          log="$RUNNER_TEMP/smoke.log"
+          server_pid=""
+          : >"$log"
+          smoke() {
+            curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 \
+              http://127.0.0.1:8765/api/v1/readiness >/dev/null
+            npx --yes newman@6.2.1 run postman/AlphaEvolve-Studio-Local.postman_collection.json \
+              --env-var 'baseUrl=http://127.0.0.1:8765' --reporters cli
+            npx --yes @redocly/cli@2.87.0 lint --extends minimal \
+              --skip-rule operation-2xx-response local_studio/web/openapi.yaml
+          }
+          finish() {
+            rc=$?
+            if [ -n "$server_pid" ]; then
+              kill "$server_pid" 2>/dev/null || true
+              wait "$server_pid" 2>/dev/null || true
+            fi
+            if [ "$rc" -ne 0 ]; then
+              python .github/scripts/publish_failure_output.py "$log" "$rc" --label smoke
+            fi
+            exit "$rc"
+          }
+          trap finish EXIT
+          set -e
+          export STUDIO_LEDGER_DB="$RUNNER_TEMP/studio-smoke/ledger.sqlite3"
           STUDIO_HOST=127.0.0.1 ./run_local_studio.sh >"$RUNNER_TEMP/studio.log" 2>&1 &
           server_pid=$!
-          cleanup() {
-            kill "$server_pid" 2>/dev/null || true
-            wait "$server_pid" 2>/dev/null || true
-          }
-          trap cleanup EXIT
-          curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 \
-            http://127.0.0.1:8765/api/v1/readiness >/dev/null
-          npx --yes newman@6.2.1 run postman/AlphaEvolve-Studio-Local.postman_collection.json \
-            --env-var 'baseUrl=http://127.0.0.1:8765' --reporters cli
-          npx --yes @redocly/cli@2.87.0 lint --extends minimal \
-            --skip-rule operation-2xx-response local_studio/web/openapi.yaml
+          defuse() { sed -E 's/^([[:space:]]*)::/\1\\:\\:/'; }
+          smoke 2>&1 | defuse | tee "$log"
+          exit "${PIPESTATUS[0]}"
+
+  score-service:
+    name: Spring score sidecar (Flyway + Hibernate validate + MockMvc)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/score-service
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 and cache Maven
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Run sidecar unit and H2 integration tests
+        shell: bash
+        run: |
+          set +e
+          mvn -B --no-transfer-progress verify 2>&1 \
+            | sed -E 's/^([[:space:]]*)::/\1\\:\\:/' \
+            | tee "$RUNNER_TEMP/score-mvn.log"
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            {
+              echo "### score-service failure summary"
+              echo '```text'
+              grep -h -E 'Tests run:|<<< FAILURE|<<< ERROR' target/surefire-reports/*.txt 2>/dev/null | head -60 || true
+              grep -E '^\[ERROR\]' "$RUNNER_TEMP/score-mvn.log" | head -60 || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            {
+              grep -h -E 'AssertionFailedError|ComparisonFailure|expected:|Status expected|No value at JSON path|JSON path|Caused by:|Exception:|at org\.alphaevolve\.studio\.scores\..*Test\.java:' \
+                target/surefire-reports/*.txt 2>/dev/null | sed 's/^[[:space:]]*at /  at /' | head -45 || true
+              grep -E '^\[ERROR\]' "$RUNNER_TEMP/score-mvn.log" | head -25 || true
+            } | sed 's/^\[ERROR\] //' | tr -d '\r' | while IFS= read -r line; do
+              printf '::error::%s\n' "${line//%/%25}"
+            done
+            python "$GITHUB_WORKSPACE/.github/scripts/publish_failure_output.py" \
+              "$RUNNER_TEMP/score-mvn.log" "$rc" --label score-service
+          fi
+          exit "$rc"
+
+      - name: Upload Surefire reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: score-service-surefire-reports
+          path: services/score-service/target/surefire-reports/
+          if-no-files-found: ignore
+          retention-days: 7

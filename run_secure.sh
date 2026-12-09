@@ -6,20 +6,52 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ORIGINAL_ARGS=("$@")
 
 if [[ $# -lt 1 ]]; then
-  echo "Usage: $0 TASK_DIR --repo /path/to/alphaevolve [--dry-run | --eval-only] [--request-context PATH [--compact-request-context]] [--budget 40] [--model MODEL] [--allow-paid-model-calls]" >&2
+  echo "Usage: $0 TASK_DIR --repo /path/to/alphaevolve [--dry-run | --eval-only] [--request-context PATH [--compact-request-context]] [--budget 40] [--provider gemini|openai|generic-openai|anthropic|custom] [--model MODEL] [--base-url URL] [--api-key-env NAME] [--allow-paid-model-calls]" >&2
   exit 2
 fi
 
 DRY_RUN=0
 EVAL_ONLY=0
 ALLOW_PAID=0
-for arg in "$@"; do
-  case "$arg" in
+PROVIDER=gemini
+for ((i = 0; i < ${#ORIGINAL_ARGS[@]}; i++)); do
+  case "${ORIGINAL_ARGS[$i]}" in
     --dry-run) DRY_RUN=1 ;;
     --eval-only) EVAL_ONLY=1 ;;
     --allow-paid-model-calls) ALLOW_PAID=1 ;;
+    --provider)
+      if (( i + 1 < ${#ORIGINAL_ARGS[@]} )); then
+        PROVIDER="${ORIGINAL_ARGS[$((i + 1))]}"
+      fi
+      ;;
+    --provider=*) PROVIDER="${ORIGINAL_ARGS[$i]#--provider=}" ;;
   esac
 done
+case "$PROVIDER" in
+  gemini) KEY_ENV=GEMINI_API_KEY; KEY_LABEL="Gemini API key" ;;
+  openai) KEY_ENV=OPENAI_API_KEY; KEY_LABEL="OpenAI API key" ;;
+  anthropic) KEY_ENV=ANTHROPIC_API_KEY; KEY_LABEL="Anthropic API key" ;;
+  generic-openai|custom) KEY_ENV=STUDIO_MODEL_API_KEY; KEY_LABEL="$PROVIDER model API key" ;;
+  *)
+    echo "Unknown --provider '$PROVIDER'; choose gemini, openai, generic-openai, anthropic, or custom." >&2
+    exit 2
+    ;;
+esac
+# An explicit --api-key-env NAME wins (name only; the value is read at runtime).
+for ((i = 0; i < ${#ORIGINAL_ARGS[@]}; i++)); do
+  case "${ORIGINAL_ARGS[$i]}" in
+    --api-key-env)
+      if (( i + 1 < ${#ORIGINAL_ARGS[@]} )); then
+        KEY_ENV="${ORIGINAL_ARGS[$((i + 1))]}"
+      fi
+      ;;
+    --api-key-env=*) KEY_ENV="${ORIGINAL_ARGS[$i]#--api-key-env=}" ;;
+  esac
+done
+if [[ ! "$KEY_ENV" =~ ^[A-Z_][A-Z0-9_]{1,63}$ ]]; then
+  echo "--api-key-env must be an environment variable name like OPENAI_API_KEY." >&2
+  exit 2
+fi
 
 if [[ "$DRY_RUN" == "1" && "$EVAL_ONLY" == "1" ]]; then
   echo "--dry-run and --eval-only cannot be combined." >&2
@@ -65,13 +97,16 @@ if [[ "$DRY_RUN" == "0" && "${AE_DOCKER_REEXEC:-0}" != "1" ]] && ! docker info >
   exit 1
 fi
 
-if [[ "$DRY_RUN" == "0" && "$EVAL_ONLY" == "0" && -z "${GEMINI_API_KEY:-}" ]]; then
-  read -rsp "Gemini API key (input hidden): " GEMINI_API_KEY
+# Hidden-key prompt stays strictly after the readiness gate and Docker probe.
+if [[ "$DRY_RUN" == "0" && "$EVAL_ONLY" == "0" && -z "${!KEY_ENV:-}" ]]; then
+  read -rsp "$KEY_LABEL (input hidden): " SECRET_INPUT
   echo
-  export GEMINI_API_KEY
+  printf -v "$KEY_ENV" '%s' "$SECRET_INPUT"
+  export "$KEY_ENV"
+  unset SECRET_INPUT
 fi
 
-cleanup() { unset GEMINI_API_KEY; }
+cleanup() { unset "$KEY_ENV"; }
 trap cleanup EXIT
 
 PYTHON_BIN="${PYTHON_BIN:-python3}"

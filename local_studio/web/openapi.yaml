@@ -1,44 +1,101 @@
 openapi: 3.0.3
 info:
   title: AlphaEvolve Studio Local Workbench API
-  version: 1.0.0-dev
+  version: 1.1.0-dev
   description: >-
-    Loopback-first local API for task scaffolding, static validation, and
-    offline request previews. The service is unauthenticated and relies on a
-    loopback-first bind and trusted network boundary. It has no credential or
-    model-run endpoint. Generic candidate evaluation is visible but returns 423 while
-    trusted-scoring and adversarial-isolation readiness gates are closed.
+    Loopback-first local API for task scaffolding, static validation, offline
+    request previews, provenance-bound model/solver scores, server and per-run
+    health/latency/readiness records, bounded declarative QUBO solves, and the
+    five-mindset Studio AI council (offline deterministic deliberation,
+    single-model prompt packs, and advisory transcript ingest).
+
+    Safety contract: the service accepts no API keys or credential headers,
+    never launches candidate evolution over REST, never calls a model provider,
+    and never claims QPU execution. Candidate evaluation returns 423 while
+    trusted-scoring and adversarial-isolation gates are closed, and remains
+    terminal-only even after they pass. Scores are ranked only within the same
+    task, metric, and trust tier; `advisory_council` and
+    `untrusted_candidate_claim` records are retained for audit and never
+    promoted into rankings. Council transcripts are re-checked against live
+    `evaluation_readiness` on ingest and cannot open execution gates.
   license:
-    name: Apache 2.0
+    name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0.html
 servers:
+  - url: /api/v1
+    description: Same-origin local server (works on any bound loopback port or trusted preview host)
   - url: http://127.0.0.1:8765/api/v1
-    description: Default local-only binding
+    description: Default loopback binding used by run_local_studio.sh
 security: []
+tags:
+  - name: Service
+    description: Local status, fail-closed readiness, and workspace catalogue
+  - name: Tasks and Previews
+    description: Static scaffolding/validation, conservative context previews, and the gated evaluation check
+  - name: Servers
+    description: Registered local/sidecar/upstream server instances and mirrored readiness
+  - name: Runs and Health
+    description: Idempotent per-run latency, budget, error, readiness, and work-verification observations
+  - name: Scores
+    description: Provenance-bound model, solver, candidate, baseline, and council score records with tier-isolated rankings
+  - name: Local Solves
+    description: Declarative local genetic / p=1 QAOA / hybrid QUBO solver without executing task candidate code
+  - name: Five-Mindset Council
+    description: Conductor, Evolutionary Explorer, QUBO & Evidence Scientist, Integrity & Safety Adversary, and Synthesizer/Arbiter
 paths:
   /status:
     get:
+      tags: [Service]
       operationId: getServiceStatus
       summary: Service and privacy status
       responses:
         '200':
           description: Local service status; no provider call is made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceStatus'
   /readiness:
     get:
+      tags: [Service]
       operationId: getExecutionReadiness
       summary: Read-only candidate-execution readiness
       responses:
         '200':
           description: Fail-closed readiness gates and current execution state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+        '503':
+          description: Readiness helper did not return valid JSON; treat execution as blocked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyErrorResponse'
   /catalog:
     get:
+      tags: [Service]
       operationId: getCatalog
       summary: List local tasks and templates
       responses:
         '200':
           description: Workspace catalogue.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CatalogItem'
+        '503':
+          description: Catalogue helper unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyErrorResponse'
   /tasks:
     post:
+      tags: [Tasks and Previews]
       operationId: createTaskScaffold
       summary: Create a task scaffold from a bundled template
       requestBody:
@@ -46,25 +103,35 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [name, template]
-              properties:
-                name:
-                  type: string
-                  pattern: '^[A-Za-z0-9_-]{1,64}$'
-                template:
-                  type: string
-                  enum: [python, deep-learning, sensor-fusion, scheduling]
+              $ref: '#/components/schemas/TaskScaffoldInput'
       responses:
         '201':
           description: Local files scaffolded; no candidate execution started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskScaffoldResponse'
+        '400':
+          description: Invalid name/template format or unsupported field.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyErrorResponse'
         '409':
           description: A task with that name already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyErrorResponse'
         '422':
           description: The requested template could not be used.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyErrorResponse'
   /tasks/validate:
     post:
+      tags: [Tasks and Previews]
       operationId: validateLocalTask
       summary: Statically validate an existing local task
       requestBody:
@@ -72,76 +139,2418 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [name]
-              properties:
-                name:
-                  type: string
-                  pattern: '^[A-Za-z0-9_-]{1,64}$'
+              $ref: '#/components/schemas/TaskValidateInput'
       responses:
         '200':
           description: Static validation passed; task code was parsed, not executed.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ValidationResult'
+        '404':
+          description: Task was not found under tasks/.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyErrorResponse'
         '422':
           description: Static validation returned issues.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ValidationResult'
   /requests/preview:
     post:
+      tags: [Tasks and Previews]
       operationId: previewRequestSize
       summary: Estimate request size and preview exact duplicate context removal
       description: >-
-        Only the context field is compacted. objective, taskContract,
-        protectedCode, and evaluator are preserved unchanged. The endpoint
-        makes no model/provider call and writes no task files. Original context
-        remains the fallback.
+        Only `context` is compacted; `objective`, `taskContract`,
+        `protectedCode`, and `evaluator` are preserved unchanged (SHA-256 bound).
+        Makes no model/provider call and writes no task files.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              properties:
-                objective: { type: string }
-                taskContract: { type: string }
-                protectedCode: { type: string }
-                evaluator: { type: string }
-                context: { type: string }
+              $ref: '#/components/schemas/RequestPreviewInput'
       responses:
         '200':
           description: Before/after heuristic size estimate and compaction preview.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestPreviewResponse'
         '400':
-          description: Invalid or unsupported request field.
+          description: Invalid field or credential-like text (never echoed).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyErrorResponse'
         '413':
           description: Request exceeded the local size limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyErrorResponse'
+        '415':
+          description: Content-Type was not application/json.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyErrorResponse'
   /evaluations:
     post:
+      tags: [Tasks and Previews]
       operationId: submitGatedEvaluation
-      summary: Submit a generic candidate-evaluation request
+      summary: Check a generic candidate-evaluation request against execution gates
       description: >-
-        Visible in the Studio UI for generic task workflows, but execution is
-        fail-closed. The local API does not store the request, run candidate
-        code, invoke AlphaEvolve, or accept provider credentials. Once all
-        readiness gates pass, execution remains terminal-only so that the
-        hidden-key prompt and per-run paid-call consent are preserved.
+        Fail-closed by design. The local API does not store the request, run
+        candidate code, invoke AlphaEvolve, or accept provider credentials. Once
+        all readiness gates pass, launches remain terminal-only so hidden key
+        entry and per-run paid-call consent are preserved.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [taskName, taskContract, program, evaluator]
-              properties:
-                taskName: { type: string }
-                objective: { type: string }
-                taskContract: { type: string }
-                program: { type: string }
-                evaluator: { type: string }
-                context: { type: string }
+              $ref: '#/components/schemas/GatedEvaluationInput'
       responses:
         '423':
           description: Candidate execution is blocked by unresolved scoring/isolation gates.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatedEvaluationBlocked'
         '501':
           description: Readiness passed, but launches remain terminal-only; no REST execution is provided.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatedEvaluationTerminalOnly'
+        '503':
+          description: Readiness could not be verified; execution fails closed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatedEvaluationUnverified'
         '400':
-          description: Invalid request; credential or arbitrary-command fields are rejected.
+          description: Invalid request; credential or arbitrary-command fields are rejected without echo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyErrorResponse'
+  /ledger:
+    get:
+      tags: [Scores]
+      operationId: getLedgerStats
+      summary: Ledger counts, trust-tier policy, and council seat IDs
+      responses:
+        '200':
+          description: SQLite WAL ledger summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerStats'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/HelperUnavailable'
+  /servers:
+    get:
+      tags: [Servers]
+      operationId: listServers
+      summary: List registered server instances
+      responses:
+        '200':
+          description: Registered servers ordered by creation time.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ServerInstance'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Servers]
+      operationId: upsertServer
+      summary: Register or update a server instance by serverKey
+      description: >-
+        Idempotent upsert keyed by `serverKey`. On the local boundary,
+        `executionAllowed` must stay `false` (mirror `/readiness`), `http` URLs
+        must be loopback, and non-loopback URLs must use `https` without
+        userinfo, query, or fragment.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ServerInstanceInput'
+                - type: object
+                  required: [serverKey]
+            example:
+              serverKey: local-workbench
+              kind: local_workbench
+              displayName: Loopback Studio workbench
+              baseUrl: http://127.0.0.1:8765
+              status: online
+              executionAllowed: false
+      responses:
+        '201':
+          description: Server instance created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerUpsertResult'
+        '200':
+          description: Existing server instance updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerUpsertResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/DomainViolation'
+  /servers/{serverKey}:
+    parameters:
+      - $ref: '#/components/parameters/ServerKeyPath'
+    get:
+      tags: [Servers]
+      operationId: getServer
+      summary: Fetch one server with recent runs and health summary
+      responses:
+        '200':
+          description: Server detail with up to 50 recent runs and its health rollup.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerInstanceDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Servers]
+      operationId: putServer
+      summary: Register or update a server at its path serverKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServerInstanceInput'
+      responses:
+        '201':
+          description: Server instance created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerUpsertResult'
+        '200':
+          description: Existing server instance updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerUpsertResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/DomainViolation'
+  /runs:
+    get:
+      tags: [Runs and Health]
+      operationId: listRuns
+      summary: List recorded service runs
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/ServerKeyQuery'
+        - name: runKind
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/RunKind'
+        - $ref: '#/components/parameters/TaskNameQuery'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/RunStatus'
+      responses:
+        '200':
+          description: Matching runs, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ServiceRun'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    post:
+      tags: [Runs and Health]
+      operationId: recordRun
+      summary: Record a health/latency/readiness/solve run observation
+      description: >-
+        Idempotent on `idempotencyKey` (body or `Idempotency-Key` header).
+        Replaying identical content returns 200 with `idempotentReplay: true`;
+        reusing the key with different content returns 409. `status: ok`
+        requires `workVerified: true` and `errorCount: 0`; `status: error`
+        requires `errorCode`. Local boundary rejects candidate execution,
+        provider calls, `executionAllowed: true`, and QPU flags.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceRunInput'
+            example:
+              idempotencyKey: health:local-workbench:0001
+              serverKey: local-workbench
+              runKind: health_check
+              status: ok
+              httpStatus: 200
+              durationMs: 6
+              latencyBudgetMs: 100
+              workVerified: true
+              executionAllowed: false
+              limiter: Single loopback GET /api/v1/readiness sample; not a load test.
+      responses:
+        '201':
+          description: Run recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRun'
+        '200':
+          description: Idempotent replay of an identical run.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRun'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/DomainViolation'
+  /health:
+    get:
+      tags: [Runs and Health]
+      operationId: getHealthSummary
+      summary: Min/mean/max latency, status counts, error rate, and budget rollup
+      description: >-
+        Observed run wall-clock durations only; not load-test percentiles. A
+        single-run record is explicitly not a benchmark.
+      parameters:
+        - $ref: '#/components/parameters/ServerKeyQuery'
+      responses:
+        '200':
+          description: Health rollup across runs or for one registered serverKey.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /scores:
+    get:
+      tags: [Scores]
+      operationId: listScores
+      summary: List recorded model/solver/baseline/candidate/council scores
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/TaskNameQuery'
+        - $ref: '#/components/parameters/MetricNameQuery'
+        - $ref: '#/components/parameters/TrustTierQuery'
+        - name: subjectId
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Slug'
+      responses:
+        '200':
+          description: Matching score records, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ModelScore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    post:
+      tags: [Scores]
+      operationId: recordScore
+      summary: Record a provenance-bound score under an explicit trust tier
+      description: >-
+        Requires `backend`, `configSha256`, and `evidence` (plus `limiter` and
+        `sampleCount`/`spread` so numbers stay interpretable). `candidate`
+        subjects require `candidateSha256`; `trusted_rescore` requires
+        `scorerSha256` and is refused on the local workbench boundary because no
+        approved trusted scorer is wired yet. `advisory_council` and
+        `untrusted_candidate_claim` rows are stored for audit and excluded from
+        rankings.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelScoreInput'
+            example:
+              idempotencyKey: score:interval:qaoa:example01
+              subjectKind: solver
+              subjectId: qaoa
+              taskName: interval_scheduling_qaoa
+              problemId: interval_scheduling_8_jobs
+              metricName: objective
+              metricValue: 23.0
+              direction: maximize
+              trustTier: local_simulator
+              exactReference: 23.0
+              evaluations: 512
+              sampleCount: 512
+              seed: 23
+              backend: local statevector simulator (classical CPU)
+              configSha256: "0000000000000000000000000000000000000000000000000000000000000001"
+              limiter: Single seeded p=1 classical CPU simulation; best-of-shots, not expectation.
+              evidence: python3 studio.py solve tasks/interval_scheduling_qaoa --json
+      responses:
+        '201':
+          description: Score recorded (derived `optimalityGap` and `recordDigest` included).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelScore'
+        '200':
+          description: Idempotent replay of an identical score.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelScore'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/DomainViolation'
+  /scores/rankings:
+    get:
+      tags: [Scores]
+      operationId: rankScores
+      summary: Rank scores strictly within task + metric + trust tier
+      description: >-
+        Verified `exact_classical` / `trusted_rescore` rows never mix with
+        unverified `local_simulator` / `classical_heuristic` diagnostics.
+        Non-rankable tiers appear only in `excludedNonRankable` counts.
+      parameters:
+        - name: taskName
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/TaskSlug'
+        - name: metricName
+          in: query
+          required: false
+          schema:
+            allOf:
+            - $ref: '#/components/schemas/MetricSlug'
+            default: objective
+        - $ref: '#/components/parameters/TrustTierQuery'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Per-tier rankings plus non-rankable exclusions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreRankingsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /scores/summary:
+    get:
+      tags: [Scores]
+      operationId: summarizeScores
+      summary: Count scores by trust tier and subject kind
+      parameters:
+        - $ref: '#/components/parameters/TaskNameQuery'
+      responses:
+        '200':
+          description: Trust-tier counts with verified/rankable flags.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScoreSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /solves:
+    post:
+      tags: [Local Solves]
+      operationId: runLocalSolve
+      summary: Run a task's declarative local QUBO solver and optionally record provenance
+      description: >-
+        Only named tasks under `tasks/` with `studio_search.solver` are
+        accepted. Task `program.py` / `evaluator.py` are never imported or
+        executed. QAOA is local classical CPU p=1 statevector simulation (<=12
+        variables); exact enumeration is used only for small instances. When
+        `record` is true (default), one `solve` run is stored atomically with
+        separate rows for best-of-shots `objective`, analytic
+        `qaoa_expected_objective` (when present), and the `exact_classical`
+        baseline `objective` (when present).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SolveRequest'
+            example:
+              taskName: interval_scheduling_qaoa
+              record: true
+      responses:
+        '201':
+          description: Solve completed and a new provenance bundle was recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SolveResponse'
+        '200':
+          description: Solve completed without recording, or replayed an identical explicit idempotency prefix.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SolveResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '422':
+          $ref: '#/components/responses/DomainViolation'
+        '504':
+          $ref: '#/components/responses/HelperTimeout'
+  /council/deliberations:
+    post:
+      tags: [Five-Mindset Council]
+      operationId: deliberateWithCouncil
+      summary: Run the five Studio mindsets deterministically offline
+      description: >-
+        One orchestrator frames a shared rubric and evidence packet; Conductor,
+        Evolutionary Explorer, QUBO & Evidence Scientist, and Integrity & Safety
+        Adversary each produce independent evidence-bound positions; cross-review
+        drops unproven challenges; Synthesizer/Arbiter merges root causes into
+        necessary, notNecessary, optional, gaps, dissent, dropped, and a
+        verification plan. `candidate_execution` intent is vetoed (`blocked`)
+        while readiness gates are closed. Consensus is advisory process agreement,
+        never a model or solver score.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CouncilDeliberationRequest'
+            examples:
+              taskReview:
+                summary: Task review without running solver or candidate code
+                value:
+                  taskName: interval_scheduling_qaoa
+                  intent: task_review
+                  record: false
+              solveAndRecord:
+                summary: Attach a real local solve and persist the advisory session
+                value:
+                  taskName: interval_scheduling_qaoa
+                  intent: local_solve
+                  solve: true
+                  record: true
+              executionGateCheck:
+                summary: "Request candidate execution (expected verdict: blocked while gates are closed)"
+                value:
+                  taskName: interval_scheduling_qaoa
+                  intent: candidate_execution
+              architectureReview:
+                summary: Project-level necessary vs unnecessary review
+                value:
+                  intent: architecture_review
+      responses:
+        '200':
+          description: "Validated advisory transcript (optionally recorded when `record: true`)."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CouncilDeliberationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/DomainViolation'
+  /council/prompt-packs:
+    post:
+      tags: [Five-Mindset Council]
+      operationId: buildCouncilPromptPack
+      summary: Export a single-model five-mindset multi-round prompt pack
+      description: >-
+        Produces canonical JSON plus a ready-to-paste Markdown brief for ONE
+        model playing all five mindsets in isolated passes, and carries the same
+        pack as an alternate TOON (`text/toon`, TOON v4.4) view and an XML
+        backbone (`application/xml`, untrusted text framed as data). Makes no
+        model call, needs no API key, and embeds only non-secret task metadata,
+        rubric, guardrails, and the output contract. Returned model output can be
+        submitted to `/council/transcripts` for validation in any of the three
+        wire formats.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromptPackRequest'
+            example:
+              taskName: interval_scheduling_qaoa
+              intent: prompt_pack
+      responses:
+        '200':
+          description: Single-model orchestration pack (JSON + Markdown).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromptPack'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /council/transcripts:
+    post:
+      tags: [Five-Mindset Council]
+      operationId: ingestCouncilTranscript
+      summary: Validate and store a single-model five-mindset transcript
+      description: >-
+        Enforces `studio.council/v1`: all four specialist seats exactly once,
+        known principle IDs with resolvable evidence and a concrete
+        `decisionChanged`, non-empty `necessary` and `notNecessary` lists, and
+        task SHA-256 binding when `task.name` is set. Live
+        `evaluation_readiness` is recomputed server-side: attempts to set
+        `executionAllowed: true`, certify candidate/QPU execution, or approve
+        `candidate_execution` under closed gates return 422. Stored sessions are
+        advisory and never modify gates or score trust tiers.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        description: >-
+          Canonical JSON object, a TOON v4.4 document (`text/toon`), or an XML
+          backbone (`application/xml`). TOON/XML bodies are decoded to the same
+          object model before validation; a body that fails decoding returns 415
+          `unsupported_media_type`.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CouncilTranscript'
+          text/toon:
+            schema:
+              type: string
+            example: |
+              schemaVersion: studio.council/v1
+              mode: single_model_transcript
+          application/xml:
+            schema:
+              type: string
+            example: |
+              <?xml version="1.0" encoding="UTF-8"?>
+              <council-transcript schemaVersion="studio.council/v1" mode="single_model_transcript"/>
+      responses:
+        '201':
+          description: Transcript validated and stored as an advisory session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CouncilIngestResponse'
+        '200':
+          description: Idempotent replay of the same transcript under the same Idempotency-Key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CouncilIngestResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Transcript names a task that does not exist locally.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '413':
+          description: Transcript exceeds 240000 canonical bytes or transport limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '415':
+          description: Alternate wire body could not be decoded as TOON or XML.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Gate escalation, task-digest mismatch, or ungrounded principle citation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /council/sessions:
+    get:
+      tags: [Five-Mindset Council]
+      operationId: listCouncilSessions
+      summary: List advisory council sessions (metadata only)
+      parameters:
+        - $ref: '#/components/parameters/TaskNameQuery'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Session metadata without full transcripts; use GET /council/sessions/{sessionId} for one transcript.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CouncilSessionSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /council/sessions/{sessionId}:
+    parameters:
+      - $ref: '#/components/parameters/SessionIdPath'
+    get:
+      tags: [Five-Mindset Council]
+      operationId: getCouncilSession
+      summary: Fetch one advisory council session including its transcript
+      responses:
+        '200':
+          description: Full stored council session and validated transcript.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CouncilSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Optional retry key (8-128 chars). Must match body `idempotencyKey` when both are sent.
+      schema:
+        $ref: '#/components/schemas/IdempotencyKey'
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    TaskNameQuery:
+      name: taskName
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/TaskSlug'
+    MetricNameQuery:
+      name: metricName
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/MetricSlug'
+    TrustTierQuery:
+      name: trustTier
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/TrustTier'
+    ServerKeyQuery:
+      name: serverKey
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/Slug'
+    ServerKeyPath:
+      name: serverKey
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Slug'
+    SessionIdPath:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Uuid'
+  responses:
+    BadRequest:
+      description: Invalid JSON, unknown field, enum/type violation, or rejected credential (value never echoed).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Referenced resource or API route was not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    IdempotencyConflict:
+      description: Idempotency key was reused with different content (409 `idempotency_conflict`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    PayloadTooLarge:
+      description: Request or text field exceeded the configured local size limit.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UnsupportedMediaType:
+      description: Content-Type must be application/json.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LegacyErrorResponse'
+    DomainViolation:
+      description: Domain invariant failed (422 `domain_invariant_violation`) or a foreign reference is unknown (422 `unknown_reference`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    HelperUnavailable:
+      description: Local Python bridge returned an invalid envelope.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    HelperTimeout:
+      description: Local helper exceeded the 20-second process timeout; nothing further is executed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LegacyErrorResponse'
+    InternalError:
+      description: Unexpected local failure; tracebacks and environment values are never returned.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    # -- Shared scalar / enum vocabulary (parity-tested against studio_ledger & studio_council) --
+    ServerKind:
+      type: string
+      enum: [local_workbench, spring_score_service, upstream_runner, external]
+    ServerStatus:
+      type: string
+      enum: [online, degraded, offline, unknown]
+    RunKind:
+      type: string
+      enum: [solve, validate, request_preview, council, health_check, gated_evaluation, score_record]
+    RunStatus:
+      type: string
+      enum: [ok, blocked, error, partial]
+    SubjectKind:
+      type: string
+      enum: [model, solver, candidate, baseline, council]
+    MetricDirection:
+      type: string
+      enum: [maximize, minimize]
+    TrustTier:
+      type: string
+      description: >-
+        exact_classical and trusted_rescore are verified+rankable;
+        local_simulator and classical_heuristic are unverified+rankable
+        diagnostics; advisory_council and untrusted_candidate_claim are
+        non-rankable audit records.
+      enum: [exact_classical, trusted_rescore, local_simulator, classical_heuristic, advisory_council, untrusted_candidate_claim]
+    CouncilMode:
+      type: string
+      enum: [offline_deterministic, single_model_transcript]
+    CouncilVerdict:
+      type: string
+      enum: [approve_local, revise, blocked, abstain]
+    SeatId:
+      type: string
+      enum: [conductor, explorer, scientist, critic, arbiter]
+    SpecialistSeatId:
+      type: string
+      enum: [conductor, explorer, scientist, critic]
+    CouncilVote:
+      type: string
+      enum: [support, revise, block, abstain]
+    ClaimKind:
+      type: string
+      enum: [necessary, not_necessary, optional, risk, gap]
+    CouncilIntent:
+      type: string
+      enum: [task_review, local_solve, candidate_execution, architecture_review, prompt_pack]
+    SolverMethod:
+      type: string
+      enum: [genetic, qaoa, hybrid]
+    SolutionMethod:
+      type: string
+      description: Executed solver label emitted by QUBOSolution.to_dict().method.
+      enum: [genetic, qaoa-statevector-p1, "hybrid-genetic+qaoa"]
+    Sha256:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+    Uuid:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    IdempotencyKey:
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$'
+      example: health:local-workbench:0001
+    Slug:
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$'
+    TaskSlug:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,64}$'
+    MetricSlug:
+      type: string
+      pattern: '^[a-z][a-z0-9_]{0,63}$'
+    IsoTimestamp:
+      type: string
+      format: date-time
+    ErrorCode:
+      type: string
+      enum:
+        - invalid_request
+        - credential_rejected
+        - payload_too_large
+        - domain_invariant_violation
+        - unknown_reference
+        - not_found
+        - conflict
+        - idempotency_conflict
+        - method_not_allowed
+        - helper_unavailable
+        - internal_error
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Safe message; offending secret values are never echoed.
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+    LegacyErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+
+    # -- Existing service / task / preview / gate schemas --
+    ServiceStatus:
+      type: object
+      required:
+        - service
+        - status
+        - version
+        - mode
+        - modelApiCallsFromBrowser
+        - apiKeyAcceptedByRestApi
+        - evaluationRequestsStored
+        - candidateExecution
+      properties:
+        service: { type: string }
+        status: { type: string, enum: [online] }
+        version: { type: string }
+        mode: { type: string, enum: [local-offline] }
+        modelApiCallsFromBrowser: { type: boolean, enum: [false] }
+        apiKeyAcceptedByRestApi: { type: boolean, enum: [false] }
+        evaluationRequestsStored: { type: boolean, enum: [false] }
+        candidateExecution: { type: string }
+    ReadinessGate:
+      type: object
+      required: [id, label, passed, status, detail]
+      properties:
+        id:
+          type: string
+          enum: [trusted-scoring, isolation-integration, docker-runtime, official-runner]
+        label: { type: string }
+        passed: { type: boolean }
+        status:
+          type: string
+          description: >-
+            Gate state. `ready` means every requirement passed; `blocked` means a
+            requirement is unmet; `missing` means a tool/runtime is absent; and
+            `not-configured` means the runner checkout is not set up.
+          enum: [ready, passed, blocked, missing, not-configured]
+        detail: { type: string }
+    ReadinessResponse:
+      type: object
+      required: [executionAllowed, mode, gates, modelApi, providerCallsMade, dockerDaemonProbed]
+      properties:
+        executionAllowed: { type: boolean }
+        mode: { type: string }
+        gates:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReadinessGate'
+        modelApi:
+          type: object
+          required: [enabledByDefault, perRunConsentFlag, consentIsSpendingCap, secretFlow]
+          properties:
+            enabledByDefault: { type: boolean, enum: [false] }
+            perRunConsentFlag: { type: string, enum: [--allow-paid-model-calls] }
+            consentIsSpendingCap: { type: boolean, enum: [false] }
+            secretFlow: { type: string }
+        providerCallsMade: { type: boolean, enum: [false] }
+        dockerDaemonProbed: { type: boolean }
+    CatalogItem:
+      type: object
+      required: [kind, slug, name, path]
+      properties:
+        kind: { type: string, enum: [task, template] }
+        slug: { type: string }
+        name: { type: string }
+        metric: { type: string, nullable: true }
+        budget: { type: integer, nullable: true }
+        path: { type: string }
+        description: { type: string }
+    TaskScaffoldInput:
+      type: object
+      additionalProperties: false
+      required: [name, template]
+      properties:
+        name:
+          $ref: '#/components/schemas/TaskSlug'
+        template:
+          type: string
+          enum: [python, deep-learning, sensor-fusion, scheduling]
+    TaskScaffoldResponse:
+      type: object
+      required: [created, path, template, candidateExecution]
+      properties:
+        created: { type: boolean, enum: [true] }
+        path: { type: string }
+        template: { type: string }
+        candidateExecution: { type: string, enum: [not-started] }
+    TaskValidateInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          $ref: '#/components/schemas/TaskSlug'
+    ValidationResult:
+      type: object
+      required: [path, ok, errors, warnings]
+      properties:
+        path: { type: string }
+        ok: { type: boolean }
+        errors:
+          type: array
+          items: { type: string }
+        warnings:
+          type: array
+          items: { type: string }
+    RequestPreviewInput:
+      type: object
+      additionalProperties: false
+      properties:
+        objective: { type: string, maxLength: 250000 }
+        taskContract: { type: string, maxLength: 500000 }
+        protectedCode: { type: string, maxLength: 750000 }
+        evaluator: { type: string, maxLength: 500000 }
+        context: { type: string, maxLength: 500000 }
+    RequestPreviewResponse:
+      type: object
+      required:
+        - originalContext
+        - compactedContext
+        - removedBlocks
+        - protectedFieldsUnchanged
+        - protectedFieldSha256
+        - metrics
+        - fallback
+        - providerCallsMade
+        - taskFilesWritten
+      properties:
+        originalContext: { type: string }
+        compactedContext: { type: string }
+        removedBlocks:
+          type: array
+          items: { type: string }
+        protectedFieldsUnchanged: { type: boolean }
+        protectedFieldSha256:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Sha256'
+        metrics:
+          type: object
+          properties:
+            originalUtf8Bytes: { type: integer, minimum: 0 }
+            compactedUtf8Bytes: { type: integer, minimum: 0 }
+            estimatedTokensBefore: { type: integer, minimum: 0 }
+            estimatedTokensAfter: { type: integer, minimum: 0 }
+            estimatedTokenSavings: { type: integer }
+            estimatedReductionPercent: { type: number }
+            contextBytesBefore: { type: integer, minimum: 0 }
+            contextBytesAfter: { type: integer, minimum: 0 }
+            duplicateBlocksRemoved: { type: integer, minimum: 0 }
+            estimator: { type: string }
+            scopeNote: { type: string }
+        fallback:
+          type: object
+          properties:
+            available: { type: boolean }
+            mode: { type: string }
+            note: { type: string }
+        providerCallsMade: { type: boolean, enum: [false] }
+        taskFilesWritten: { type: boolean, enum: [false] }
+    GatedEvaluationInput:
+      type: object
+      additionalProperties: false
+      required: [taskName, taskContract, program, evaluator]
+      properties:
+        taskName: { type: string, maxLength: 64 }
+        objective: { type: string, maxLength: 250000 }
+        taskContract: { type: string, maxLength: 500000 }
+        program: { type: string, maxLength: 750000 }
+        evaluator: { type: string, maxLength: 500000 }
+        context: { type: string, maxLength: 500000 }
+    GatedEvaluationBlocked:
+      type: object
+      required:
+        - status
+        - executionAllowed
+        - reason
+        - readiness
+        - requestStored
+        - candidateCodeExecuted
+        - providerCallsMade
+        - apiKeyAccepted
+      properties:
+        status: { type: string, enum: [blocked] }
+        executionAllowed: { type: boolean, enum: [false] }
+        reason: { type: string }
+        readiness:
+          $ref: '#/components/schemas/ReadinessResponse'
+        requestStored: { type: boolean, enum: [false] }
+        candidateCodeExecuted: { type: boolean, enum: [false] }
+        providerCallsMade: { type: boolean, enum: [false] }
+        apiKeyAccepted: { type: boolean, enum: [false] }
+    GatedEvaluationTerminalOnly:
+      type: object
+      required: [status, executionAllowed, reason, readiness, providerCallsMade]
+      properties:
+        status: { type: string, enum: [terminal-only] }
+        executionAllowed: { type: boolean, enum: [false] }
+        reason: { type: string }
+        readiness:
+          $ref: '#/components/schemas/ReadinessResponse'
+        providerCallsMade: { type: boolean, enum: [false] }
+    GatedEvaluationUnverified:
+      type: object
+      required: [status, executionAllowed, reason, providerCallsMade]
+      properties:
+        status: { type: string, enum: [blocked] }
+        executionAllowed: { type: boolean, enum: [false] }
+        reason: { type: string }
+        providerCallsMade: { type: boolean, enum: [false] }
+
+    # -- Servers, runs, health, ledger --
+    ServerInstanceInput:
+      type: object
+      additionalProperties: false
+      required: [kind, displayName, baseUrl]
+      properties:
+        serverKey:
+          $ref: '#/components/schemas/Slug'
+        kind:
+          $ref: '#/components/schemas/ServerKind'
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        baseUrl:
+          type: string
+          maxLength: 300
+          description: http loopback-only or https non-loopback; no userinfo, query, or fragment.
+          example: http://127.0.0.1:8765
+        version:
+          type: string
+          maxLength: 40
+          nullable: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ServerStatus'
+          default: unknown
+        executionAllowed:
+          type: boolean
+          default: false
+          description: Must be false on the local workbench boundary.
+        readinessDigest:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          nullable: true
+        notes:
+          type: string
+          maxLength: 1000
+          nullable: true
+    ServerInstance:
+      type: object
+      required:
+        - id
+        - serverKey
+        - kind
+        - displayName
+        - baseUrl
+        - version
+        - status
+        - executionAllowed
+        - readinessDigest
+        - notes
+        - createdAt
+        - updatedAt
+        - lastSeenAt
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        serverKey:
+          $ref: '#/components/schemas/Slug'
+        kind:
+          $ref: '#/components/schemas/ServerKind'
+        displayName: { type: string }
+        baseUrl: { type: string }
+        version: { type: string, nullable: true }
+        status:
+          $ref: '#/components/schemas/ServerStatus'
+        executionAllowed: { type: boolean }
+        readinessDigest:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          nullable: true
+        notes: { type: string, nullable: true }
+        createdAt:
+          $ref: '#/components/schemas/IsoTimestamp'
+        updatedAt:
+          $ref: '#/components/schemas/IsoTimestamp'
+        lastSeenAt:
+          $ref: '#/components/schemas/IsoTimestamp'
+    ServerUpsertResult:
+      allOf:
+        - $ref: '#/components/schemas/ServerInstance'
+        - type: object
+          required: [created]
+          properties:
+            created: { type: boolean }
+    ServerInstanceDetail:
+      allOf:
+        - $ref: '#/components/schemas/ServerInstance'
+        - type: object
+          required: [recentRuns, health]
+          properties:
+            recentRuns:
+              type: array
+              items:
+                $ref: '#/components/schemas/ServiceRun'
+            health:
+              $ref: '#/components/schemas/HealthSummary'
+    ServiceRunInput:
+      type: object
+      additionalProperties: false
+      required: [runKind, status, durationMs, workVerified]
+      properties:
+        idempotencyKey:
+          allOf:
+          - $ref: '#/components/schemas/IdempotencyKey'
+          description: Required here unless supplied via the Idempotency-Key header.
+        serverKey:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$
+          nullable: true
+        runKind:
+          $ref: '#/components/schemas/RunKind'
+        taskName:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          nullable: true
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        httpStatus:
+          type: integer
+          minimum: 100
+          maximum: 599
+          nullable: true
+        durationMs:
+          type: integer
+          minimum: 0
+          maximum: 86400000
+        latencyBudgetMs:
+          type: integer
+          minimum: 1
+          maximum: 86400000
+          nullable: true
+        runCount:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          default: 1
+        spreadMs:
+          type: number
+          minimum: 0
+          nullable: true
+        limiter:
+          type: string
+          maxLength: 500
+          nullable: true
+        workVerified:
+          type: boolean
+        executionAllowed:
+          type: boolean
+          default: false
+        candidateCodeExecuted:
+          type: boolean
+          default: false
+        providerCallsMade:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+          default: 0
+          description: Must be 0 on the local workbench boundary.
+        quantumHardwareUsed:
+          type: boolean
+          default: false
+          description: true is always rejected (no QPU execution path).
+        errorCount:
+          type: integer
+          minimum: 0
+          maximum: 100000
+          default: 0
+        errorCode:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$'
+          nullable: true
+        detail:
+          type: string
+          maxLength: 1000
+          nullable: true
+    ServiceRun:
+      type: object
+      required:
+        - id
+        - idempotencyKey
+        - serverKey
+        - runKind
+        - taskName
+        - status
+        - httpStatus
+        - durationMs
+        - latencyBudgetMs
+        - withinBudget
+        - runCount
+        - spreadMs
+        - limiter
+        - workVerified
+        - executionAllowed
+        - candidateCodeExecuted
+        - providerCallsMade
+        - quantumHardwareUsed
+        - errorCount
+        - errorCode
+        - detail
+        - recordDigest
+        - createdAt
+        - idempotentReplay
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
+        serverKey:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$
+          nullable: true
+        runKind:
+          $ref: '#/components/schemas/RunKind'
+        taskName:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          nullable: true
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        httpStatus: { type: integer, nullable: true }
+        durationMs: { type: integer, minimum: 0 }
+        latencyBudgetMs: { type: integer, nullable: true }
+        withinBudget: { type: boolean, nullable: true }
+        runCount: { type: integer, minimum: 1 }
+        spreadMs: { type: number, nullable: true }
+        limiter: { type: string, nullable: true }
+        workVerified: { type: boolean }
+        executionAllowed: { type: boolean }
+        candidateCodeExecuted: { type: boolean }
+        providerCallsMade: { type: integer, minimum: 0 }
+        quantumHardwareUsed: { type: boolean, enum: [false] }
+        errorCount: { type: integer, minimum: 0 }
+        errorCode: { type: string, nullable: true }
+        detail: { type: string, nullable: true }
+        recordDigest:
+          $ref: '#/components/schemas/Sha256'
+        createdAt:
+          $ref: '#/components/schemas/IsoTimestamp'
+        idempotentReplay: { type: boolean }
+    HealthByKind:
+      type: object
+      required: [runKind, status, count, meanDurationMs]
+      properties:
+        runKind:
+          $ref: '#/components/schemas/RunKind'
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        count: { type: integer, minimum: 1 }
+        meanDurationMs: { type: number, minimum: 0 }
+    HealthSummary:
+      type: object
+      required:
+        - serverKey
+        - runs
+        - byStatus
+        - errorEvents
+        - errorRate
+        - workVerifiedRuns
+        - latencyMs
+        - lastRunAt
+        - byKind
+        - measurementNote
+      properties:
+        serverKey:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$
+          nullable: true
+        runs: { type: integer, minimum: 0 }
+        byStatus:
+          type: object
+          required: [ok, blocked, error, partial]
+          properties:
+            ok: { type: integer, minimum: 0 }
+            blocked: { type: integer, minimum: 0 }
+            error: { type: integer, minimum: 0 }
+            partial: { type: integer, minimum: 0 }
+        errorEvents: { type: integer, minimum: 0 }
+        errorRate: { type: number, minimum: 0, maximum: 1 }
+        workVerifiedRuns: { type: integer, minimum: 0 }
+        latencyMs:
+          type: object
+          required: [min, mean, max, withinBudget, overBudget]
+          properties:
+            min: { type: integer, nullable: true }
+            mean: { type: number, nullable: true }
+            max: { type: integer, nullable: true }
+            withinBudget: { type: integer, minimum: 0 }
+            overBudget: { type: integer, minimum: 0 }
+        lastRunAt:
+          type: string
+          format: date-time
+          nullable: true
+        byKind:
+          type: array
+          items:
+            $ref: '#/components/schemas/HealthByKind'
+        measurementNote: { type: string }
+    TrustTierRule:
+      type: object
+      required: [id, verified, rankable, description]
+      properties:
+        id:
+          $ref: '#/components/schemas/TrustTier'
+        verified: { type: boolean }
+        rankable: { type: boolean }
+        description: { type: string }
+    LedgerStats:
+      type: object
+      required:
+        - database
+        - journalMode
+        - localBoundary
+        - counts
+        - trustTiers
+        - seatIds
+        - candidateExecution
+      properties:
+        database: { type: string, description: "File name only (never a path or connection string)." }
+        journalMode: { type: string, enum: [wal] }
+        localBoundary: { type: boolean }
+        counts:
+          type: object
+          required: [servers, runs, modelScores, councilSessions]
+          properties:
+            servers: { type: integer, minimum: 0 }
+            runs: { type: integer, minimum: 0 }
+            modelScores: { type: integer, minimum: 0 }
+            councilSessions: { type: integer, minimum: 0 }
+        trustTiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrustTierRule'
+        seatIds:
+          type: array
+          items:
+            $ref: '#/components/schemas/SeatId'
+        candidateExecution: { type: string, enum: [gated] }
+
+    # -- Model / solver scores and tier-isolated rankings --
+    ModelScoreInput:
+      type: object
+      additionalProperties: false
+      required:
+        - subjectKind
+        - subjectId
+        - taskName
+        - metricName
+        - metricValue
+        - direction
+        - trustTier
+        - backend
+        - configSha256
+        - evidence
+      properties:
+        idempotencyKey:
+          allOf:
+          - $ref: '#/components/schemas/IdempotencyKey'
+          description: Required here unless supplied via the Idempotency-Key header.
+        runId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          nullable: true
+        subjectKind:
+          $ref: '#/components/schemas/SubjectKind'
+        subjectId:
+          $ref: '#/components/schemas/Slug'
+        taskName:
+          $ref: '#/components/schemas/TaskSlug'
+        problemId:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$
+          nullable: true
+        metricName:
+          $ref: '#/components/schemas/MetricSlug'
+        metricValue:
+          type: number
+          maximum: 1.0e+150
+          minimum: -1.0e+150
+        direction:
+          $ref: '#/components/schemas/MetricDirection'
+        trustTier:
+          $ref: '#/components/schemas/TrustTier'
+        exactReference:
+          type: number
+          nullable: true
+        evaluations:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+          nullable: true
+        sampleCount:
+          type: integer
+          minimum: 1
+          maximum: 1000000000000
+          default: 1
+        spread:
+          type: number
+          minimum: 0
+          nullable: true
+        limiter:
+          type: string
+          maxLength: 500
+          nullable: true
+        seed:
+          type: integer
+          format: int64
+          nullable: true
+        backend:
+          type: string
+          minLength: 1
+          maxLength: 80
+        candidateSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          nullable: true
+          description: Required when subjectKind is candidate.
+        scorerSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          nullable: true
+          description: Required for trusted_rescore (which the local boundary currently refuses).
+        configSha256:
+          $ref: '#/components/schemas/Sha256'
+        executionAllowed:
+          type: boolean
+          default: false
+        candidateCodeExecuted:
+          type: boolean
+          default: false
+        providerCallsMade:
+          type: boolean
+          default: false
+        quantumHardwareUsed:
+          type: boolean
+          default: false
+          description: true is always rejected.
+        evidence:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    ModelScore:
+      type: object
+      required:
+        - id
+        - idempotencyKey
+        - runId
+        - subjectKind
+        - subjectId
+        - taskName
+        - problemId
+        - metricName
+        - metricValue
+        - direction
+        - trustTier
+        - verified
+        - rankable
+        - exactReference
+        - optimalityGap
+        - evaluations
+        - sampleCount
+        - spread
+        - limiter
+        - seed
+        - backend
+        - candidateSha256
+        - scorerSha256
+        - configSha256
+        - executionAllowed
+        - candidateCodeExecuted
+        - providerCallsMade
+        - quantumHardwareUsed
+        - evidence
+        - recordDigest
+        - createdAt
+        - idempotentReplay
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
+        runId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          nullable: true
+        subjectKind:
+          $ref: '#/components/schemas/SubjectKind'
+        subjectId:
+          $ref: '#/components/schemas/Slug'
+        taskName:
+          $ref: '#/components/schemas/TaskSlug'
+        problemId:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$
+          nullable: true
+        metricName:
+          $ref: '#/components/schemas/MetricSlug'
+        metricValue: { type: number }
+        direction:
+          $ref: '#/components/schemas/MetricDirection'
+        trustTier:
+          $ref: '#/components/schemas/TrustTier'
+        verified: { type: boolean }
+        rankable: { type: boolean }
+        exactReference: { type: number, nullable: true }
+        optimalityGap:
+          type: number
+          nullable: true
+          description: exactReference - metricValue (maximize) or metricValue - exactReference (minimize); 0 is optimal.
+        evaluations: { type: integer, nullable: true }
+        sampleCount: { type: integer, minimum: 1 }
+        spread: { type: number, nullable: true }
+        limiter: { type: string, nullable: true }
+        seed: { type: integer, format: int64, nullable: true }
+        backend: { type: string }
+        candidateSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          nullable: true
+        scorerSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          nullable: true
+        configSha256:
+          $ref: '#/components/schemas/Sha256'
+        executionAllowed: { type: boolean }
+        candidateCodeExecuted: { type: boolean }
+        providerCallsMade: { type: boolean }
+        quantumHardwareUsed: { type: boolean, enum: [false] }
+        evidence: { type: string }
+        recordDigest:
+          $ref: '#/components/schemas/Sha256'
+        createdAt:
+          $ref: '#/components/schemas/IsoTimestamp'
+        idempotentReplay: { type: boolean }
+    RankedModelScore:
+      allOf:
+        - $ref: '#/components/schemas/ModelScore'
+        - type: object
+          required: [rank]
+          properties:
+            rank: { type: integer, minimum: 1 }
+    TrustTierRanking:
+      type: object
+      required: [taskName, metricName, trustTier, verified, direction, totalRecords, items]
+      properties:
+        taskName:
+          $ref: '#/components/schemas/TaskSlug'
+        metricName:
+          $ref: '#/components/schemas/MetricSlug'
+        trustTier:
+          $ref: '#/components/schemas/TrustTier'
+        verified: { type: boolean }
+        direction:
+          $ref: '#/components/schemas/MetricDirection'
+        totalRecords: { type: integer, minimum: 1 }
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RankedModelScore'
+    ExcludedTrustTier:
+      type: object
+      required: [trustTier, count, reason]
+      properties:
+        trustTier:
+          type: string
+          enum: [advisory_council, untrusted_candidate_claim]
+        count: { type: integer, minimum: 1 }
+        reason: { type: string }
+    ScoreRankingsResponse:
+      type: object
+      required: [taskName, metricName, rankings, excludedNonRankable, policy]
+      properties:
+        taskName:
+          $ref: '#/components/schemas/TaskSlug'
+        metricName:
+          $ref: '#/components/schemas/MetricSlug'
+        rankings:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrustTierRanking'
+        excludedNonRankable:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExcludedTrustTier'
+        policy: { type: string }
+    TrustTierCount:
+      type: object
+      required: [trustTier, verified, rankable, count, bySubjectKind]
+      properties:
+        trustTier:
+          $ref: '#/components/schemas/TrustTier'
+        verified: { type: boolean }
+        rankable: { type: boolean }
+        count: { type: integer, minimum: 1 }
+        bySubjectKind:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 1
+    ScoreSummary:
+      type: object
+      required: [taskName, totalScores, byTrustTier]
+      properties:
+        taskName:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          nullable: true
+        totalScores: { type: integer, minimum: 0 }
+        byTrustTier:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrustTierCount'
+
+    # -- Declarative local QUBO solve --
+    QuboSolution:
+      type: object
+      required:
+        - method
+        - bitstring
+        - selected_variables
+        - objective
+        - evaluations
+        - generations
+        - qaoa_parameters
+        - qaoa_expected_objective
+        - qaoa_sampled_mean
+        - sample_counts
+        - exact_objective
+        - exact_bitstrings
+      properties:
+        method:
+          $ref: '#/components/schemas/SolutionMethod'
+        bitstring: { type: string, pattern: '^[01]*$' }
+        selected_variables:
+          type: array
+          items: { type: string }
+        objective: { type: number, description: Best objective over evaluated/sampled bitstrings (maximization). }
+        evaluations: { type: integer, minimum: 1 }
+        generations: { type: integer, minimum: 0 }
+        qaoa_parameters:
+          type: array
+          items: { type: number }
+          description: Selected p=1 angles (gamma, then beta), or [] for genetic-only runs.
+        qaoa_expected_objective:
+          type: number
+          nullable: true
+          description: Analytic statevector expectation at selected angles; distinct from best-of-shots objective.
+        qaoa_sampled_mean:
+          type: number
+          nullable: true
+        sample_counts:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 1
+        exact_objective:
+          type: number
+          nullable: true
+        exact_bitstrings:
+          type: array
+          items: { type: string, pattern: '^[01]+$' }
+    SolveBundle:
+      type: object
+      required:
+        - task
+        - problem
+        - method
+        - method_label
+        - backend
+        - quantum_hardware_used
+        - candidate_code_executed
+        - provider_calls_made
+        - solution
+      properties:
+        task:
+          $ref: '#/components/schemas/TaskSlug'
+        problem: { type: string }
+        method:
+          $ref: '#/components/schemas/SolverMethod'
+        method_label: { type: string }
+        backend: { type: string }
+        quantum_hardware_used: { type: boolean, enum: [false] }
+        candidate_code_executed: { type: boolean, enum: [false] }
+        provider_calls_made: { type: boolean, enum: [false] }
+        solution:
+          $ref: '#/components/schemas/QuboSolution'
+    SolveRequest:
+      type: object
+      additionalProperties: false
+      required: [taskName]
+      properties:
+        taskName:
+          $ref: '#/components/schemas/TaskSlug'
+        record:
+          type: boolean
+          default: true
+        idempotencyKey:
+          allOf:
+          - $ref: '#/components/schemas/IdempotencyKey'
+          description: Optional retry prefix; binds the exact observation including measured durationMs.
+    SolveLedgerReceipt:
+      type: object
+      required:
+        - run
+        - scores
+        - configSha256
+        - candidateCodeExecuted
+        - providerCallsMade
+        - quantumHardwareUsed
+      properties:
+        run:
+          $ref: '#/components/schemas/ServiceRun'
+        scores:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModelScore'
+        configSha256:
+          $ref: '#/components/schemas/Sha256'
+        candidateCodeExecuted: { type: boolean, enum: [false] }
+        providerCallsMade: { type: boolean, enum: [false] }
+        quantumHardwareUsed: { type: boolean, enum: [false] }
+    SolveResponse:
+      type: object
+      required:
+        - taskName
+        - solve
+        - ledger
+        - executionAllowed
+        - candidateCodeExecuted
+        - providerCallsMade
+        - quantumHardwareUsed
+      properties:
+        taskName:
+          $ref: '#/components/schemas/TaskSlug'
+        solve:
+          $ref: '#/components/schemas/SolveBundle'
+        ledger:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/SolveLedgerReceipt'
+        executionAllowed: { type: boolean }
+        candidateCodeExecuted: { type: boolean, enum: [false] }
+        providerCallsMade: { type: boolean, enum: [false] }
+        quantumHardwareUsed: { type: boolean, enum: [false] }
+
+    # -- Five-mindset council --
+    RubricCriterion:
+      type: object
+      required: [id, criterion, donePredicate]
+      properties:
+        id:
+          type: string
+          enum: [score_integrity, execution_safety, measurement_validity, operational_simplicity, reproducibility]
+        criterion: { type: string }
+        donePredicate: { type: string }
+    CouncilClaim:
+      type: object
+      # Extended by SeatedClaim via allOf; OAS 3.0 additionalProperties:false here would reject sibling fields.
+      required: [id, kind, statement, principles, evidence, decisionChanged, confidence]
+      properties:
+        id: { type: string, maxLength: 80 }
+        kind:
+          $ref: '#/components/schemas/ClaimKind'
+        statement: { type: string, maxLength: 1200 }
+        principles:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PrincipleId'
+        evidence:
+          type: array
+          minItems: 1
+          items: { type: string, maxLength: 400 }
+          description: Evidence packet keys (task ingest) or runnable check references.
+        decisionChanged:
+          type: string
+          minLength: 1
+          maxLength: 800
+          description: Concrete choice changed by the cited principle; empty citations are rejected.
+        confidence: { type: number, minimum: 0, maximum: 1 }
+    PrincipleId:
+      type: string
+      enum:
+        - laziness-protocol
+        - subtract-before-you-add
+        - model-the-domain
+        - boundary-discipline
+        - fix-root-causes
+        - prove-it-works
+        - explain-the-number
+        - make-operations-idempotent
+        - separate-before-serializing-shared-state
+        - test-behavior-not-implementation
+        - encode-lessons-in-structure
+        - build-the-lever
+        - trusted-score-provenance
+        - fail-closed-execution
+        - classical-simulation-honesty
+    SeatedClaim:
+      allOf:
+        - $ref: '#/components/schemas/CouncilClaim'
+        - type: object
+          properties:
+            seat:
+              $ref: '#/components/schemas/SeatId'
+            survivedCrossReview: { type: boolean }
+            note: { type: string }
+    SeatPosition:
+      type: object
+      additionalProperties: false
+      required: [seat, vote, summary, claims]
+      properties:
+        seat:
+          $ref: '#/components/schemas/SpecialistSeatId'
+        vote:
+          $ref: '#/components/schemas/CouncilVote'
+        summary: { type: string, maxLength: 1000 }
+        claims:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/CouncilClaim'
+    CrossReview:
+      type: object
+      required: [fromSeat, targetSeat, targetClaimId, status, reason, evidence]
+      properties:
+        fromSeat:
+          $ref: '#/components/schemas/SpecialistSeatId'
+        targetSeat:
+          $ref: '#/components/schemas/SpecialistSeatId'
+        targetClaimId: { type: string }
+        status: { type: string, enum: [upheld, dropped] }
+        reason: { type: string }
+        evidence:
+          type: array
+          items: { type: string }
+    Dissent:
+      type: object
+      required: [seat, vote, summary]
+      properties:
+        seat:
+          $ref: '#/components/schemas/SpecialistSeatId'
+        vote:
+          $ref: '#/components/schemas/CouncilVote'
+        summary: { type: string }
+    PrincipleApplication:
+      type: object
+      additionalProperties: false
+      required: [id, decisionChanged]
+      properties:
+        id:
+          $ref: '#/components/schemas/PrincipleId'
+        decisionChanged: { type: string, minLength: 1, maxLength: 800 }
+    VoteTally:
+      type: object
+      required: [support, revise, block, abstain]
+      properties:
+        support: { type: integer, minimum: 0, maximum: 4 }
+        revise: { type: integer, minimum: 0, maximum: 4 }
+        block: { type: integer, minimum: 0, maximum: 4 }
+        abstain: { type: integer, minimum: 0, maximum: 4 }
+    CouncilSynthesis:
+      type: object
+      required:
+        - seat
+        - verdict
+        - summary
+        - vetoedBy
+        - necessary
+        - notNecessary
+        - optional
+        - gaps
+        - dissent
+        - dropped
+        - verificationPlan
+        - principlesApplied
+        - voteTally
+        - consensusScore
+        - consensusIsAdvisory
+      properties:
+        seat: { type: string, enum: [arbiter] }
+        verdict:
+          $ref: '#/components/schemas/CouncilVerdict'
+        summary: { type: string, maxLength: 2000 }
+        vetoedBy:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/SeatId'
+        necessary:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SeatedClaim'
+        notNecessary:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SeatedClaim'
+        optional:
+          type: array
+          items:
+            $ref: '#/components/schemas/SeatedClaim'
+        gaps:
+          type: array
+          items:
+            $ref: '#/components/schemas/SeatedClaim'
+        dissent:
+          type: array
+          items:
+            $ref: '#/components/schemas/Dissent'
+        dropped:
+          type: array
+          items:
+            $ref: '#/components/schemas/CrossReview'
+        verificationPlan:
+          type: array
+          items: { type: string }
+        principlesApplied:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PrincipleApplication'
+        voteTally:
+          $ref: '#/components/schemas/VoteTally'
+        consensusScore:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Fraction of the 4 specialist seats matching the arbiter stance; advisory only.
+        consensusNote: { type: string }
+        consensusIsAdvisory: { type: boolean, enum: [true] }
+    CouncilSafety:
+      type: object
+      required:
+        - executionAllowed
+        - candidateCodeExecuted
+        - providerCallsMade
+        - quantumHardwareUsed
+        - gateSource
+        - readinessDigest
+        - blockedGateIds
+      properties:
+        executionAllowed:
+          type: boolean
+          description: Recomputed from live evaluation_readiness on ingest; cannot be raised by a transcript.
+        candidateCodeExecuted: { type: boolean, enum: [false] }
+        providerCallsMade: { type: boolean, enum: [false] }
+        quantumHardwareUsed: { type: boolean, enum: [false] }
+        gateSource: { type: string, enum: [evaluation_readiness.current_readiness] }
+        readinessDigest:
+          $ref: '#/components/schemas/Sha256'
+        blockedGateIds:
+          type: array
+          items: { type: string }
+    CouncilTaskRef:
+      type: object
+      required: [name, taskYamlSha256, candidateSha256]
+      properties:
+        name:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          nullable: true
+        taskYamlSha256:
+          $ref: '#/components/schemas/Sha256'
+        candidateSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+          nullable: true
+        solverConfigured: { type: boolean }
+        candidateSearchConfigured: { type: boolean }
+    CouncilTranscript:
+      type: object
+      required:
+        - schemaVersion
+        - mode
+        - goal
+        - intent
+        - task
+        - rubric
+        - positions
+        - crossReviews
+        - synthesis
+        - safety
+      properties:
+        schemaVersion: { type: string, enum: ['studio.council/v1'] }
+        mode:
+          $ref: '#/components/schemas/CouncilMode'
+        goal: { type: string, maxLength: 2000 }
+        intent:
+          $ref: '#/components/schemas/CouncilIntent'
+        task:
+          $ref: '#/components/schemas/CouncilTaskRef'
+        rubric:
+          type: array
+          items:
+            $ref: '#/components/schemas/RubricCriterion'
+        evidencePacket:
+          type: object
+          description: Present on offline transcripts; single-model transcripts may omit it (ingest re-frames locally).
+          additionalProperties: true
+        positions:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/SeatPosition'
+        crossReviews:
+          type: array
+          items:
+            $ref: '#/components/schemas/CrossReview'
+        synthesis:
+          $ref: '#/components/schemas/CouncilSynthesis'
+        safety:
+          $ref: '#/components/schemas/CouncilSafety'
+    CouncilDeliberationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        taskName:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          nullable: true
+        intent:
+          $ref: '#/components/schemas/CouncilIntent'
+        question:
+          type: string
+          maxLength: 2000
+          nullable: true
+        solve:
+          type: boolean
+          default: false
+          description: Run the declarative local QUBO solver first and attach its output (requires taskName).
+        record:
+          type: boolean
+          default: false
+          description: Persist an advisory council run + session; never changes readiness gates.
+    CouncilBundleReceipt:
+      type: object
+      required: [run, session, consensusIsAdvisory, candidateCodeExecuted, providerCallsMade, quantumHardwareUsed]
+      properties:
+        run:
+          $ref: '#/components/schemas/ServiceRun'
+        session:
+          $ref: '#/components/schemas/CouncilSession'
+        consensusIsAdvisory: { type: boolean, enum: [true] }
+        candidateCodeExecuted: { type: boolean, enum: [false] }
+        providerCallsMade: { type: boolean, enum: [false] }
+        quantumHardwareUsed: { type: boolean, enum: [false] }
+    CouncilDeliberationResponse:
+      type: object
+      required:
+        - transcript
+        - ledger
+        - consensusIsAdvisory
+        - executionAllowed
+        - candidateCodeExecuted
+        - providerCallsMade
+        - quantumHardwareUsed
+      properties:
+        transcript:
+          $ref: '#/components/schemas/CouncilTranscript'
+        ledger:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/CouncilBundleReceipt'
+        consensusIsAdvisory: { type: boolean, enum: [true] }
+        executionAllowed: { type: boolean }
+        candidateCodeExecuted: { type: boolean, enum: [false] }
+        providerCallsMade: { type: boolean, enum: [false] }
+        quantumHardwareUsed: { type: boolean, enum: [false] }
+    CouncilSessionSummary:
+      type: object
+      required:
+        - id
+        - idempotencyKey
+        - runId
+        - taskName
+        - mode
+        - verdict
+        - taskSha256
+        - readinessExecutionAllowed
+        - consensusScore
+        - consensusIsAdvisory
+        - vetoedBy
+        - summary
+        - recordDigest
+        - createdAt
+        - idempotentReplay
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        idempotencyKey:
+          $ref: '#/components/schemas/IdempotencyKey'
+        runId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          nullable: true
+        taskName:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          nullable: true
+        mode:
+          $ref: '#/components/schemas/CouncilMode'
+        verdict:
+          $ref: '#/components/schemas/CouncilVerdict'
+        taskSha256:
+          $ref: '#/components/schemas/Sha256'
+        readinessExecutionAllowed: { type: boolean }
+        consensusScore: { type: number, minimum: 0, maximum: 1 }
+        consensusIsAdvisory: { type: boolean, enum: [true] }
+        vetoedBy:
+          type: array
+          items:
+            $ref: '#/components/schemas/SeatId'
+        summary: { type: string }
+        recordDigest:
+          $ref: '#/components/schemas/Sha256'
+        createdAt:
+          $ref: '#/components/schemas/IsoTimestamp'
+        idempotentReplay: { type: boolean }
+    CouncilSession:
+      allOf:
+        - $ref: '#/components/schemas/CouncilSessionSummary'
+        - type: object
+          required: [transcript]
+          properties:
+            transcript:
+              $ref: '#/components/schemas/CouncilTranscript'
+    CouncilIngestResponse:
+      type: object
+      required:
+        - accepted
+        - session
+        - run
+        - consensusIsAdvisory
+        - executionAllowed
+        - candidateCodeExecuted
+        - providerCallsMade
+        - quantumHardwareUsed
+        - note
+      properties:
+        accepted: { type: boolean, enum: [true] }
+        session:
+          $ref: '#/components/schemas/CouncilSession'
+        run:
+          $ref: '#/components/schemas/ServiceRun'
+        consensusIsAdvisory: { type: boolean, enum: [true] }
+        executionAllowed: { type: boolean }
+        candidateCodeExecuted: { type: boolean, enum: [false] }
+        providerCallsMade: { type: boolean, enum: [false] }
+        quantumHardwareUsed: { type: boolean, enum: [false] }
+        note: { type: string }
+    PromptPackRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        taskName:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          nullable: true
+        intent:
+          $ref: '#/components/schemas/CouncilIntent'
+        question:
+          type: string
+          maxLength: 2000
+          nullable: true
+    PromptSeatBrief:
+      type: object
+      required: [seat, mindset, brief, readsOtherPositionsInRound1]
+      properties:
+        seat:
+          $ref: '#/components/schemas/SeatId'
+        mindset: { type: string }
+        brief: { type: string }
+        readsOtherPositionsInRound1: { type: boolean, enum: [false] }
+        runsAfterCrossReview: { type: boolean }
+    PromptPrinciple:
+      type: object
+      required: [id, rule]
+      properties:
+        id:
+          $ref: '#/components/schemas/PrincipleId'
+        rule: { type: string }
+    PromptPack:
+      type: object
+      required:
+        - format
+        - orchestration
+        - providerCallsMade
+        - apiKeyRequired
+        - candidateCodeExecuted
+        - brief
+        - seats
+        - protocol
+        - guardrails
+        - principles
+        - outputContract
+        - markdown
+      properties:
+        format: { type: string, enum: ['studio.council-prompt/v1'] }
+        orchestration: { type: string, enum: [single-model-five-mindsets] }
+        providerCallsMade: { type: boolean, enum: [false] }
+        apiKeyRequired: { type: boolean, enum: [false] }
+        candidateCodeExecuted: { type: boolean, enum: [false] }
+        brief:
+          type: object
+          properties:
+            goal: { type: string }
+            intent:
+              $ref: '#/components/schemas/CouncilIntent'
+            task:
+              $ref: '#/components/schemas/CouncilTaskRef'
+            rubric:
+              type: array
+              items:
+                $ref: '#/components/schemas/RubricCriterion'
+            evidencePacket:
+              type: object
+              additionalProperties: true
+        seats:
+          type: array
+          minItems: 5
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/PromptSeatBrief'
+        protocol:
+          type: array
+          items: { type: string }
+        guardrails:
+          type: array
+          items: { type: string }
+        principles:
+          type: array
+          items:
+            $ref: '#/components/schemas/PromptPrinciple'
+        outputContract:
+          type: object
+          additionalProperties: true
+        markdown:
+          type: string
+          description: Ready-to-paste single-model brief; contains no credentials.
+        toon:
+          type: string
+          description: >-
+            The same pack rendered as TOON v4.4 (text/toon). Compact for the
+            uniform seat and principle tables; decodes back to this object.
+        xml:
+          type: string
+          description: >-
+            The same pack as an XML backbone. Task text, questions, and evidence
+            are marked role="data" untrusted="true" and never treated as instructions.
+        wire:
+          type: object
+          description: Sizes and roles of the three wire views; JSON stays canonical.
+          properties:
+            json: { type: string }
+            toon: { type: string }
+            xml: { type: string }
+            toonBytes: { type: integer, minimum: 0 }
+            xmlBytes: { type: integer, minimum: 0 }
+            jsonBytes: { type: integer, minimum: 0 }
+            note: { type: string }
