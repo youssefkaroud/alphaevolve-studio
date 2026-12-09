@@ -2,6 +2,12 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Correction: the REST bridge has 18 operations, not 17 — 2026-12-09
+
+- `aspects.describe` was added after the bridge shipped, so the figures written when it landed went stale in the two places that describe the code as it is today: the README diagram label and the surface table in `docs/ai-council-and-scores.md`. Both now say **18**, matching `len(studio_api.OPERATIONS)`.
+- The release note below is left at **17** because it records what that release contained. Rewriting it to 18 would make the history agree with the present at the cost of being false about the past.
+- Added `test_diagram_operation_count_matches_the_registry` to `tests/test_readme.py`. It imports `OPERATIONS` and compares the count against the number in the diagram, so a future operation cannot leave the README behind. Verified by reverting the label to 17 and watching the test fail.
+
 ## Accessibility statement — 2026-12-09
 
 - Added `ACCESSIBILITY.md`, the one file GitHub's community-standards checklist reported as missing. It covers the terminal dashboard, the browser workbench, and the documentation, and names five real limitations rather than promising future work.

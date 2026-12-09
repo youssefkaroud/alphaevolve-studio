@@ -39,7 +39,7 @@ flowchart LR
     end
 
     subgraph serve["Serving"]
-        G["studio_api.py<br/>17 stdin→stdout ops"]:::api
+        G["studio_api.py<br/>18 stdin→stdout ops"]:::api
         H["LocalStudioServer<br/>/api/v1 · /docs"]:::web
     end
 
