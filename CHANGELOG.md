@@ -2,6 +2,16 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Prose linter for AI-writing markers — 2026-12-09
+
+- Added `tools/ai_style_check.py`, which scores every Markdown file against the markers documented by WikiProject AI Cleanup's "Signs of AI writing", the vocabulary studies, and the structural observations detection research keeps reproducing: inflated lexis, throat-clearing hedges, stock transitions at sentence start, vague attribution, generic openers, "not just X but Y" parallelism, trailing participles that announce significance, Title Case headings, and sentence-length uniformity (burstiness).
+- **The repository scores 0.0 weighted markers per 1,000 words of prose** across 25 files and 15,918 words. A deliberately bad control passage built from every tell at once scores **563.8/1k**, so the linter is measuring something rather than returning zero by construction.
+- **Burstiness separates cleanly**: machine-uniform prose scores **0.046**; project docs run **0.36 to 0.63**, and the lowest file in the repository is 0.255. Uniform cadence is the structural tell that survives vocabulary editing.
+- **Two false positives were fixed rather than tolerated.** The linter flagged "unlocked" in "no candidate execution was unlocked", which is domain vocabulary, and it flagged the heading "Persistence: H2 and PostgreSQL / Supabase" for Title Case when those are proper nouns. A linter that fires on correct technical writing trains maintainers to ignore it, which reproduces the failure it exists to prevent.
+- **Two genuine bugs were found by the tests.** The negative-parallelism patterns used a character class that excluded apostrophes, so "it's not X, it's Y" never matched; and sentence lengths were only collected from non-bullet lines, making a bullet-heavy changelog report a burstiness of exactly 0.
+- `tests/test_ai_style_check.py` (**15 tests, 23 subtests**) pins both directions: a control document must score above 300/1k, and the real repository must score zero. CI enforces `--limit 2.0` so a regression fails the build.
+- Limits stated plainly: these are probabilistic signals and none of them establish authorship. Human writers use every marker listed. The tool reports density for a human to judge; it is not a detector, and it is not treated as one.
+
 ## Documentation pass: accurate gate state and project voice — 2026-12-09
 
 - **Rewrote `README.md`** to lead with what the tool is for and what it refuses to do. The previous version opened with a nine-item feature sentence and buried the execution gate in a later section. The new structure is: what it does, requirements, quick start, the two search integrations, the ledger's trust tiers as a table, the council, the safety model, tests, layout, docs.
