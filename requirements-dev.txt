@@ -1,0 +1,3 @@
+# Test runner. pytest executes the existing unittest-style classes unchanged,
+# so the suite works under both `pytest` and `python -m unittest discover`.
+pytest>=8.0,<10.0

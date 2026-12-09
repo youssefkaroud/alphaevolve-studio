@@ -2,12 +2,9 @@ from __future__ import annotations
 
 import json
 import os
-import re
-import selectors
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 import urllib.error
@@ -15,127 +12,114 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVER_CLASS = "org.alphaevolve.studio.local.LocalStudioServer"
+sys.path.insert(0, str(ROOT))
+
+from tests.studio_server_harness import StudioServerHarness  # noqa: E402
 
 
 @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "A JDK is required for local REST API tests")
-class LocalStudioApiTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.build_dir = tempfile.TemporaryDirectory(prefix="studio-api-classes-")
-        cls.client_build_dir = tempfile.TemporaryDirectory(prefix="studio-java-client-")
-        cls.process_dir = tempfile.TemporaryDirectory(prefix="studio-api-server-")
-        sources = [
-            str(ROOT / "local_studio/src/main/java/org/alphaevolve/studio/local/JsonCodec.java"),
-            str(ROOT / "local_studio/src/main/java/org/alphaevolve/studio/local/LocalStudioServer.java"),
-        ]
-        compiled = subprocess.run(
-            [shutil.which("javac"), "-encoding", "UTF-8", "--release", "11", "--add-modules", "jdk.httpserver", "-d", cls.build_dir.name, *sources],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=30,
-            check=False,
-        )
-        if compiled.returncode != 0:
-            raise RuntimeError(f"Java server compilation failed:\n{compiled.stderr}")
-        client_sources = [
-            str(ROOT / "local_studio/clients/java/org/alphaevolve/studio/client/StudioApiClient.java"),
-            str(ROOT / "local_studio/clients/java/org/alphaevolve/studio/client/StudioApiExample.java"),
-        ]
-        client_compiled = subprocess.run(
-            [shutil.which("javac"), "-encoding", "UTF-8", "--release", "11", "-d", cls.client_build_dir.name, *client_sources],
-            cwd=ROOT,
-            text=True,
-            capture_output=True,
-            timeout=30,
-            check=False,
-        )
-        if client_compiled.returncode != 0:
-            raise RuntimeError(f"Java client compilation failed:\n{client_compiled.stderr}")
-
-        environment = os.environ.copy()
-        environment["GEMINI_API_KEY"] = "test-secret-must-never-be-returned"
-        environment.pop("STUDIO_ALLOWED_HOSTS", None)
-        cls.process = subprocess.Popen(
-            [
-                shutil.which("java"),
-                "--add-modules",
-                "jdk.httpserver",
-                "-cp",
-                cls.build_dir.name,
-                SERVER_CLASS,
-                "--root",
-                str(ROOT),
-                "--webroot",
-                str(ROOT / "local_studio/web"),
-                "--host",
-                "127.0.0.1",
-                "--port",
-                "0",
-                "--python",
-                sys.executable,
-            ],
-            cwd=ROOT,
-            env=environment,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        selector = selectors.DefaultSelector()
-        selector.register(cls.process.stdout, selectors.EVENT_READ)
-        events = selector.select(timeout=10)
-        selector.close()
-        if not events:
-            cls.process.kill()
-            raise RuntimeError("Local Studio API did not start within 10 seconds.")
-        line = cls.process.stdout.readline().strip()
-        match = re.fullmatch(r"LISTENING http://127\.0\.0\.1:(\d+)", line)
-        if not match:
-            stderr = cls.process.stderr.read() if cls.process.stderr else ""
-            cls.process.kill()
-            raise RuntimeError(f"Unexpected Java server startup output {line!r}: {stderr}")
-        cls.base_url = f"http://127.0.0.1:{match.group(1)}"
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        process = getattr(cls, "process", None)
-        if process is not None:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=5)
-        for name in ("build_dir", "client_build_dir", "process_dir"):
-            value = getattr(cls, name, None)
-            if value is not None:
-                value.cleanup()
-
-    def get(self, path: str):
-        with urllib.request.urlopen(self.base_url + path, timeout=10) as response:
-            return response.status, response.headers, response.read()
-
-    def post(self, path: str, payload: dict, headers: dict | None = None):
-        request_headers = {"Content-Type": "application/json", **(headers or {})}
-        request = urllib.request.Request(
-            self.base_url + path,
-            data=json.dumps(payload).encode("utf-8"),
-            headers=request_headers,
-            method="POST",
-        )
-        try:
-            response = urllib.request.urlopen(request, timeout=20)
-        except urllib.error.HTTPError as error:
-            response = error
-        return response.code, response.headers, response.read()
-
+class LocalStudioApiTests(StudioServerHarness, unittest.TestCase):
     def test_homepage_and_security_headers_are_local(self) -> None:
         status, headers, body = self.get("/")
         self.assertEqual(status, 200)
         self.assertIn(b"Make better code", body)
         self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
-        self.assertIn("connect-src 'self'", headers.get("Content-Security-Policy", ""))
+        csp = headers.get("Content-Security-Policy", "")
+        self.assertIn("connect-src 'self'", csp)
+        # Default posture: the unauthenticated local service may not be framed by anyone.
+        self.assertIn("frame-ancestors 'none'", csp)
+        self.assertEqual(headers.get("X-Frame-Options"), "DENY")
+
+    def test_frame_ancestors_env_is_exact_origin_or_subdomain_only(self) -> None:
+        # A trusted preview may name exact origins or a subdomain pattern; anything wider or
+        # malformed must refuse to start rather than widen the policy.
+        for rejected in (
+            "*",
+            "https://*",
+            "https://*.com",
+            "'none'",
+            "'self'",
+            "http://",
+            "http://evil.example.com/path",
+            "https://ok.example.com; script-src *",
+        ):
+            process, stderr, port = self.launch_server({"STUDIO_FRAME_ANCESTORS": rejected})
+            self.assertIsNone(port, rejected)
+            self.assertNotEqual(process.returncode, 0, f"{rejected!r} must not start a server")
+            self.assertIn("STUDIO_FRAME_ANCESTORS", stderr, rejected)
+        # Exact origins and CSP subdomain patterns are accepted.
+        for accepted in ("https://8765-abc123.e2b.app", "https://*.e2b.app"):
+            process, stderr, port = self.launch_server({"STUDIO_FRAME_ANCESTORS": accepted})
+            self.assertIsNone(process.poll(), f"{accepted!r} should start: {stderr}")
+            self.assertIsNotNone(port, accepted)
+            process.kill()
+            process.wait(timeout=5)
+
+    def test_preview_host_serves_page_and_assets_but_still_refuses_cross_site(self) -> None:
+        """The exact configuration a trusted preview proxy uses must actually work end to end.
+
+        This is the regression that broke the last preview: the bind and Host/Origin allowlists
+        were widened, but framing was still DENY, so an embedding preview refused the page. Here
+        one server started with the preview configuration must serve the page, its assets, and a
+        bridge route to a proxied Host/Origin, must be embed-able, and must still refuse
+        cross-site browser requests.
+        """
+        process, stderr, port = self.launch_server(
+            {
+                "STUDIO_ALLOWED_HOSTS": "*.e2b.app,e2b.app",
+                "STUDIO_FRAME_ANCESTORS": "https://*.e2b.app",
+            },
+            keep_pipes=True,
+        )
+        try:
+            self.assertIsNone(process.poll(), f"preview configuration should start: {stderr}")
+            self.assertIsNotNone(port, stderr)
+            base = f"http://127.0.0.1:{port}"
+            preview_host = f"{port}-abc123.e2b.app"
+            proxy_headers = {
+                "Host": preview_host,
+                "Origin": f"https://{preview_host}",
+                "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-Dest": "iframe",
+                "Sec-Fetch-Site": "same-origin",
+            }
+
+            def fetch(path: str, headers: dict):
+                request = urllib.request.Request(base + path, headers=headers)
+                try:
+                    response = urllib.request.urlopen(request, timeout=25)
+                except urllib.error.HTTPError as error:
+                    return error.code, error.headers, error.read()
+                return response.code, response.headers, response.read()
+
+            for path, marker in (
+                ("/", b'id="gate-note"'),
+                ("/assets/studio.css", b""),
+                ("/assets/studio.js", b""),
+                ("/api/v1/status", b"apiKeyAcceptedByRestApi"),
+                ("/api/v1/catalog", b"interval_scheduling_qaoa"),
+            ):
+                status, headers, body = fetch(path, proxy_headers)
+                self.assertEqual(status, 200, f"{path} via preview Host")
+                self.assertIn(marker, body, path)
+                self.assertIsNone(headers.get("X-Frame-Options"), f"{path} sends X-Frame-Options")
+                self.assertIn(
+                    "frame-ancestors 'self' https://*.e2b.app",
+                    headers.get("Content-Security-Policy", ""),
+                    path,
+                )
+
+            status, _headers, body = fetch(
+                "/api/v1/status", {"Host": preview_host, "Sec-Fetch-Site": "cross-site"}
+            )
+            self.assertEqual(status, 403)
+            self.assertIn(b"Cross-site", body)
+        finally:
+            process.kill()
+            for stream in (process.stdout, process.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+            process.wait(timeout=5)
 
     def test_status_and_readiness_expose_no_key_and_fail_closed(self) -> None:
         status, _headers, body = self.get("/api/v1/status")
@@ -149,7 +133,9 @@ class LocalStudioApiTests(unittest.TestCase):
         readiness = json.loads(body)
         self.assertFalse(readiness["executionAllowed"])
         gates = {item["id"]: item for item in readiness["gates"]}
-        self.assertFalse(gates["trusted-scoring"]["passed"])
+        # trusted-scoring is approved; the remaining blocker is isolation, which
+        # keeps executionAllowed false regardless of the scoring gate.
+        self.assertTrue(gates["trusted-scoring"]["passed"])
         self.assertFalse(gates["isolation-integration"]["passed"])
 
     def test_request_preview_uses_same_local_conservative_compactor(self) -> None:

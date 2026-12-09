@@ -27,9 +27,15 @@ No package installation is required for the standard-library tests. The CLI does
 | `python3 studio.py test` | Run the regression suite | Only trusted test fixtures/templates | No |
 | `python3 studio.py report TASK [--tail N]` | Show latest-run log metadata; display content only when requested | No | No |
 | `python3 studio.py request-preview TASK [--context PATH] [--json]` | Estimate supplied request size and preview exact duplicate removal from a separate context file | No | No |
+| `python3 studio.py solve TASK [--json] [--record] [--db PATH]` | Run a declarative QUBO genetic / local p=1 statevector QAOA / hybrid solver; optionally record run + tiered scores | No; reads `task.yaml` coefficients only | No |
+| `python3 studio.py council [TASK] [--intent INTENT] [--solve] [--prompt-pack] [--record]` | Deliberate offline as five Studio mindsets or export a single-model prompt pack | No | No |
+| `python3 studio.py council-ingest TRANSCRIPT [--task TASK]` | Validate a `studio.council/v1` transcript against framed evidence and live fail-closed readiness, then archive it | No | No |
+| `python3 studio.py ledger {stats,servers,server-upsert,runs,run-record,scores,score-record,rankings,score-summary,health,councils}` | Inspect or append provenance-bound observations in `$STUDIO_LEDGER_DB` / `.studio/ledger.sqlite3` | No; local-boundary execution/provider/rescore claims are refused | No |
 | `python3 studio.py run TASK [runner options]` | Delegate to `run_secure.sh` and `run_task.py`; dry-run works, candidate execution is fail-closed | Dry-run: no; evaluation/live: currently blocked | No while blocked; later live mode needs explicit consent |
 
 `new --type` is discovered from `templates/`; current choices are `python`, `deep-learning`, `sensor-fusion`, and `scheduling`. Task creation stages files before placing them and refuses to replace an existing destination. It updates the task name and README heading to match the new folder.
+
+For ledger idempotency, trust-tier rankings, QAOA best-vs-expectation recording, and the five-mindset council protocol, see [`ai-council-and-scores.md`](ai-council-and-scores.md).
 
 ## Example workflow
 
@@ -62,7 +68,30 @@ export ALPHAEVOLVE_REPO=/path/to/alphaevolve
 python3 studio.py run tasks/schedule_demo --dry-run
 ```
 
-Both `--eval-only` and live candidate runs are currently stopped by the readiness gate before Docker access or hidden-key input. If trusted scoring and adversarial isolation are later approved, live runs will still require `--allow-paid-model-calls` and `GEMINI_API_KEY`. The flag is a consent gate, **not** a spending cap; configure provider-side spending controls separately. The launcher hides interactive key entry but cannot guarantee that upstream runner code will not expose an inherited environment variable.
+Both `--eval-only` and live candidate runs are currently stopped by the readiness gate before Docker access or hidden-key input. If trusted scoring and adversarial isolation are later approved, live runs will still require `--allow-paid-model-calls` and the selected provider's key variable. The flag is a consent gate, **not** a spending cap; configure provider-side spending controls separately. The launcher hides interactive key entry but cannot guarantee that upstream runner code will not expose an inherited environment variable.
+
+### Providers other than Gemini
+
+Gemini is still the default. The runner accepts:
+
+```bash
+python3 studio.py run tasks/schedule_demo --repo /path/to/alphaevolve --dry-run \
+  --provider openai --model gpt-4o-mini            # OPENAI_API_KEY
+python3 studio.py run tasks/schedule_demo --repo /path/to/alphaevolve --dry-run \
+  --provider anthropic --model claude-3-5-haiku-latest   # ANTHROPIC_API_KEY
+python3 studio.py run tasks/schedule_demo --repo /path/to/alphaevolve --dry-run \
+  --provider custom --base-url http://127.0.0.1:8080/v1  # local server; loopback allowed only here
+```
+
+`--api-key-env NAME` overrides which environment variable is consulted. Studio
+accepts only the variable *name*, never a value, in flags, payloads, logs, or
+docs. A temporary copy of `components/llm_client.py` is replaced with an
+adapter that keeps upstream's `GenAILLMClient` surface (`generate`,
+`generate_async`, `get_state`, `set_state`) and speaks OpenAI-compatible,
+Anthropic, or Gemini over stdlib HTTP (the official `google-genai` SDK is used
+for Gemini when installed). The child process receives a credential-scrubbed
+environment, and `run_secure.sh` prompts for the hidden key of the selected
+provider strictly after the readiness gate.
 
 ## Validation behavior and boundaries
 
