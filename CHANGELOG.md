@@ -2,6 +2,13 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Issue templates: one format, and a test that keeps them valid — 2026-12-09
+
+- Converted `.github/ISSUE_TEMPLATE/accessibility.md` to `accessibility.yml`, the structured form the other two templates already used. Every template now renders as a form, and an accessibility report cannot be submitted without naming the assistive technology in use, which is the field that makes a barrier report actionable.
+- **No bug was fixed here, because none existed.** The freeform file rendered in the issue chooser alongside the other two. The templates-settings page shows one card per issue type rather than per template, which is not the view reporters see.
+- Added `IssueTemplateTests` to `tests/test_accessibility_statement.py` (**5 tests, 23 subtests**). It loads every `.yml` template, checks the required keys, rejects an unknown field type, checks that ids are unique and that required fields are labelled, and fails if a freeform `.md` template reappears. A malformed form is worse than a Markdown one because GitHub drops it from the chooser without an error.
+- Both guards were verified against deliberate breakage: changing `checkboxes` to `checkbox` fails the type test, and adding a stray `.md` fails the format test.
+
 ## Correction: the REST bridge has 18 operations, not 17 — 2026-12-09
 
 - `aspects.describe` was added after the bridge shipped, so the figures written when it landed went stale in the two places that describe the code as it is today: the README diagram label and the surface table in `docs/ai-council-and-scores.md`. Both now say **18**, matching `len(studio_api.OPERATIONS)`.
@@ -13,7 +20,7 @@ This changelog records project changes; it does not imply upstream endorsement o
 - Added `ACCESSIBILITY.md`, the one file GitHub's community-standards checklist reported as missing. It covers the terminal dashboard, the browser workbench, and the documentation, and names five real limitations rather than promising future work.
 - **The first draft was wrong, and measuring caught it.** It claimed `NO_COLOR` support, `<th scope>` tables, `prefers-color-scheme`, and `<fieldset>` grouping. None of those exist: `studio.py` emits zero ANSI escapes, and the workbench has 0 `<table>`, 0 `<th>`, 0 `prefers-color-scheme`, and 0 `<fieldset>`. The statement now reports measured values only, and lists each absence under limitations.
 - Added `tests/test_accessibility_statement.py` (**12 tests**) which re-measures every claim: the terminal still has no escape sequences, the workbench still has no external assets, and the entries listed as *absent* are still absent. Adding a table or colour-scheme support now fails a test until the document is updated.
-- Added `.github/ISSUE_TEMPLATE/accessibility.md` so barriers are reported with the assistive technology in use.
+- Added `.github/ISSUE_TEMPLATE/accessibility.yml` so barriers are reported with the assistive technology in use.
 - Linked from `README.md` and `CONTRIBUTING.md`; the contributing guide now requires UI changes to keep the measured table accurate.
 
 ## Prose linter for AI-writing markers — 2026-12-09
