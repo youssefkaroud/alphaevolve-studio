@@ -2,6 +2,14 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Installable CLI, lint and type checks, pinned Postman counts — 2026-12-10
+
+- **`python3 studio.py solve <task>` crashed in its readable output.** It printed three names that do not exist in that function (`settings`, `label`, `backend`), then sorted `sample_counts` as a list of pairs when the solution carries a mapping. The JSON form was unaffected, which is why no test caught it; the linter found the first half. Two tests now run both forms.
+- **Added `pyproject.toml`.** `python3 -m pip install -e .` puts the `alphaevolve-studio` command on the PATH; `.[dev]` adds pytest, ruff 0.17.7 and mypy 2.4.1. The version is read from `studio.VERSION`, and `tests/test_packaging.py` checks the manifest against the modules and packages on disk.
+- **Added `.github/workflows/lint.yml`.** Ruff (pyflakes, pycodestyle errors and warnings, import order, pyupgrade, comprehensions) and mypy over the CLI modules and packages, both configured in `pyproject.toml`. The wider rule families and line length are not enabled yet.
+- **Pinned the Postman collection's size.** The documents said 72 assertions; the collection has 21 requests, 52 test blocks and 108 assertions. `tests/test_postman_collection.py` counts them from the file and holds every document to them, except the one dated measurement, which now says what it measured.
+- **The seat benchmark asks its question four ways.** The first measurement found that three instruction-tuned models answered CLEAR to nearly everything. `direct`, `fewshot`, `quote` and `think` protocols, a bias-calibrated score and a localization measure now separate a model that agrees with everything from one that cannot see a defect.
+
 ## Divergence guard: every in-container claim is compared with the controller — 2026-12-10
 
 - **The comparison is now part of a run.** `run_task.py` patches the temporary evaluator with a guard (`patch_divergence_guard`, implemented in `studio_trusted/divergence.py`). For the seed and for every evolved candidate the guard recomputes the controller score from the candidate source and compares it with the `scores_to_maximize` the evaluator returns. In `enforce` mode a candidate whose claim exceeds the controller score, or whose score the controller cannot confirm, is rejected by raising the evaluator's own execution error: upstream's step loop logs it and never registers the program. A divergent seed aborts the run. `report` records without changing behaviour. Every comparison is appended to `runs/latest_divergence.jsonl`, and a run that rejected a candidate exits with status 3. Open gap 9 is closed for the wiring; the Docker path of the real evaluator has not run in this workspace.

@@ -21,7 +21,7 @@ import dataclasses
 import json
 import sys
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from studio_isolation import IsolationPolicy, probe
 from studio_isolation.namespaces import namespace_support

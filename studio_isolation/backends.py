@@ -12,7 +12,9 @@ import dataclasses
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from .namespaces import (
     IsolationUnavailable,
@@ -142,7 +144,7 @@ def _docker_run_isolated(
             f"--memory={policy.memory_bytes}",
             f"--memory-swap={policy.memory_bytes}",
             f"--pids-limit={policy.processes}",
-            f"--cpus=1",
+            "--cpus=1",
             "--user",
             "65534:65534",
             "--tmpfs",
@@ -178,7 +180,7 @@ def _docker_run_isolated(
     )
 
 
-_BACKENDS = {
+_BACKENDS: dict[str, dict[str, Callable[..., Any]]] = {
     "namespaces": {
         "support": namespace_support,
         "run": run_namespace,

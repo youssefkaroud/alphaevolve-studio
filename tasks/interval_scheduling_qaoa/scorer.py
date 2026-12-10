@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import bisect
 import dataclasses
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from studio_trusted.contract import CandidateDataError
 
@@ -116,7 +117,7 @@ class IntervalSchedulingTaskScorer:
 SCORER = IntervalSchedulingTaskScorer()
 
 
-def build_scorer() -> "IntervalSchedulingTaskScorer":
+def build_scorer() -> IntervalSchedulingTaskScorer:
     """Factory used by the runner bridge."""
     return IntervalSchedulingTaskScorer()
 

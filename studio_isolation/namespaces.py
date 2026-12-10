@@ -40,9 +40,9 @@ Known residual limits, stated rather than hidden:
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
+import sys
 import sysconfig
 import tempfile
 from pathlib import Path
@@ -88,6 +88,8 @@ def namespace_support() -> tuple[bool, str]:
     if missing:
         return False, f"missing tool(s) on PATH: {', '.join(missing)}"
     unshare = _first_on_path("unshare")
+    if unshare is None:  # covered by the check above; keeps the type honest
+        return False, "missing tool(s) on PATH: unshare"
     probe = subprocess.run(
         [unshare, "--user", "--map-root-user", "true"],
         capture_output=True,
@@ -124,7 +126,7 @@ def build_jail(root: Path, policy: IsolationPolicy) -> dict:
     for relative in layout:
         (root / relative).mkdir(parents=True, exist_ok=True)
 
-    interpreter = Path(os.sys.executable).resolve()
+    interpreter = Path(sys.executable).resolve()
     if not interpreter.exists():
         raise IsolationUnavailable(f"interpreter not found: {interpreter}")
     staged_python = root / "bin" / "python3"
@@ -264,7 +266,7 @@ def run_namespace(
     source: str,
     policy: IsolationPolicy,
     extra_env: dict | None = None,
-) -> "SandboxOutcome":
+) -> SandboxOutcome:
     import time
 
     ok, reason = namespace_support()
@@ -307,7 +309,7 @@ def run_namespace(
             "--uts",
             "--ipc",
             "--",
-            os.sys.executable,
+            sys.executable,
             str(launcher),
             __import__("json").dumps(spec),
         ]

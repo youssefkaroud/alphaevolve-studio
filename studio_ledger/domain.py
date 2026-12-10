@@ -12,7 +12,8 @@ import hashlib
 import json
 import math
 import re
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 from urllib.parse import urlsplit
 
 SERVER_KINDS = ("local_workbench", "spring_score_service", "upstream_runner", "external")
@@ -103,11 +104,9 @@ _CODE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 
 # Single-source credential rules live in studio_aspects.credentials; aliases
 # preserve the Python <-> Spring PayloadGuard parity contract.
-from studio_aspects.credentials import (  # noqa: E402
-    CREDENTIAL_TEXT_RE as _CREDENTIAL_TEXT_RE,
-    FORBIDDEN_KEYS as _FORBIDDEN_KEYS,
-    is_forbidden_key as _is_forbidden_key,
-)
+from studio_aspects.credentials import CREDENTIAL_TEXT_RE as _CREDENTIAL_TEXT_RE  # noqa: E402
+from studio_aspects.credentials import FORBIDDEN_KEYS as _FORBIDDEN_KEYS  # noqa: E402, F401  (parity test)
+from studio_aspects.credentials import is_forbidden_key as _is_forbidden_key  # noqa: E402
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 

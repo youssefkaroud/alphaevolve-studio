@@ -12,8 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from studio_models import clarity  # noqa: E402
-from studio_models import evaluate_clarity  # noqa: E402
+from studio_models import (  # noqa: E402
+    clarity,
+    evaluate_clarity,
+)
 
 
 class ClarityBenchmarkTests(unittest.TestCase):

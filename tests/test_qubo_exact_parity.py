@@ -74,7 +74,7 @@ class ExactSolveParityTests(unittest.TestCase):
 
     def test_all_negative_favours_all_ones(self) -> None:
         variables = [f"x{i}" for i in range(5)]
-        linear = {name: -1.0 for name in variables}
+        linear = dict.fromkeys(variables, -1.0)
         quadratic = [["x0", "x1", -2.0], ["x2", "x3", -2.0]]
         self.assert_same_as_oracle(_problem(variables, linear, quadratic))
 

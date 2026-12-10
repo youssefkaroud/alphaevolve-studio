@@ -10,7 +10,7 @@ patterns, not a claim to detect every possible secret encoding.
 from __future__ import annotations
 
 import re
-from typing import Mapping
+from collections.abc import Mapping
 
 FORBIDDEN_KEYS: frozenset[str] = frozenset(
     {

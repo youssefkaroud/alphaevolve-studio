@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
 import hashlib
 import json
 import math
 import time
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from .core import Aspect, JoinPoint

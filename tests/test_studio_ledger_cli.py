@@ -4,16 +4,15 @@ import contextlib
 import copy
 import io
 import json
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import studio  # noqa: E402
-
 
 TASK = "tasks/interval_scheduling_qaoa"
 

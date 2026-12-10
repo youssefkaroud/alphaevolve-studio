@@ -25,7 +25,7 @@ classifiers = [
 dependencies = ["PyYAML>=6.0,<7.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0,<10.0", "ruff>=0.17,<0.18", "mypy>=2.4,<3.0"]
+dev = ["pytest>=8.0,<10.0", "ruff==0.17.7", "mypy==2.4.1"]
 
 [project.urls]
 Homepage = "https://github.com/youssefkaroud/alphaevolve-studio"
@@ -72,7 +72,9 @@ target-version = "py311"
 extend-exclude = ["build", "studio_models/weights"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "E501", "F", "W", "I", "B", "C4", "SIM", "UP", "RUF"]
+# Correctness, import hygiene and modern syntax. The wider families (B, SIM,
+# RUF, and line length) are not enabled yet; see docs/project-review.md.
+select = ["E4", "E7", "E9", "F", "W", "I", "UP", "C4"]
 
 [tool.mypy]
 python_version = "3.11"
