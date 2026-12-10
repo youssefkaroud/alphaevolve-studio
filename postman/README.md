@@ -1,6 +1,6 @@
 # Postman and Swagger/OpenAPI REST API checks
 
-This folder contains a Postman v2.1 collection for the local Studio REST API (`AlphaEvolve-Studio-Local.postman_collection.json`, **20 requests / 68 assertions**). Every request uses synthetic or deterministic offline fixtures, makes no model-provider call, executes no candidate code, touches no QPU, and creates no task files.
+This folder contains a Postman v2.1 collection for the local Studio REST API (`AlphaEvolve-Studio-Local.postman_collection.json`, **21 requests, 52 test blocks and 108 assertions**). Every request uses synthetic or deterministic offline fixtures, makes no model-provider call, executes no candidate code, touches no QPU, and creates no task files.
 
 ## What the collection exercises
 
