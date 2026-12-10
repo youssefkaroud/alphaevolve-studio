@@ -19,9 +19,9 @@
 html { min-width: 320px; scroll-behavior: smooth; }
 body {
   margin: 0;
-  background:
-    radial-gradient(ellipse at 80% 0%, rgba(213, 243, 226, .6), transparent 38rem),
-    var(--paper);
+  /* A flat colour, not a gradient: axe-core cannot compute contrast over a
+     gradient, and a rule it cannot decide is a rule nobody is checking. */
+  background: var(--paper);
   color: var(--ink);
   font-size: 14px;
   line-height: 1.55;
@@ -68,7 +68,7 @@ h1 span { color: var(--teal); }
 .tag-amber { color: #875d19; background: #fbf1da; }
 .privacy-card {
   position: relative; overflow: hidden; padding: 23px 23px 20px; border-radius: 18px;
-  background: linear-gradient(145deg, #173f38, #092f2c); color: #edf7f2; box-shadow: var(--shadow);
+  background: #173f38; color: #edf7f2; box-shadow: var(--shadow);
 }
 .privacy-card::after { content: ""; position: absolute; width: 180px; height: 180px; border: 1px solid rgba(179,238,207,.15); border-radius: 50%; right: -84px; top: -100px; box-shadow: 0 0 0 20px rgba(179,238,207,.035), 0 0 0 40px rgba(179,238,207,.025); }
 .privacy-icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; background: rgba(181, 241, 205, .14); color: #9de0be; font-size: 22px; }
@@ -206,7 +206,7 @@ textarea[readonly] { background: #f8faf7; color: #344b43; }
 .removed-details ul { max-height: 160px; overflow: auto; padding-left: 18px; }
 .removed-details li { white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 9px; color: #68766f; margin: 6px 0; }
 .removed-details .muted { font-family: inherit; }
-.submission-row { display: grid; grid-template-columns: 1fr 300px; align-items: center; gap: 28px; margin: 21px 0 30px; padding: 22px 24px; border-radius: 15px; background: linear-gradient(108deg, #173d35, #214c42); color: #f4faf5; }
+.submission-row { display: grid; grid-template-columns: 1fr 300px; align-items: center; gap: 28px; margin: 21px 0 30px; padding: 22px 24px; border-radius: 15px; background: #214c42; color: #f4faf5; }
 .submission-row .panel-kicker { color: #a8d2bc; }
 .submission-copy h2 { font-size: 19px; margin: 5px 0 6px; letter-spacing: -.03em; }
 .submission-copy p { color: #c2d8ce; font-size: 11px; line-height: 1.6; margin: 0; max-width: 720px; }

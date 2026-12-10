@@ -35,7 +35,7 @@ JavaScript. Measured properties of `local_studio/web/`:
 | External assets (CDN, fonts) | **none** — zero external `src`/`href` |
 | Live regions (`aria-live`, `role="status"`) | 5 |
 | `<label>` elements | 10 |
-| `aria-label` / `aria-labelledby` | 7 |
+| `aria-label` / `aria-labelledby` | 6 |
 | Text contrast (WCAG 1.4.3) | every text colour is at least 4.5:1 on its surface |
 | Focus ring | solid 3 px outline with a white halo on every focusable element |
 | `prefers-reduced-motion` | honoured |
