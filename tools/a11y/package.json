@@ -1,0 +1,14 @@
+{
+  "name": "alphaevolve-studio-a11y",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "axe-core scan of the local workbench. CI only; the product itself needs no npm install.",
+  "scripts": {
+    "scan": "node scan.mjs"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "playwright": "1.65.2"
+  }
+}

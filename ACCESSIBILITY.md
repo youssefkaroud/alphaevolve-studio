@@ -35,13 +35,21 @@ JavaScript. Measured properties of `local_studio/web/`:
 | External assets (CDN, fonts) | **none** — zero external `src`/`href` |
 | Live regions (`aria-live`, `role="status"`) | 5 |
 | `<label>` elements | 10 |
-| `aria-label` / `aria-labelledby` | 5 |
+| `aria-label` / `aria-labelledby` | 7 |
+| Text contrast (WCAG 1.4.3) | every text colour is at least 4.5:1 on its surface |
+| Focus ring | solid 3 px outline with a white halo on every focusable element |
 | `prefers-reduced-motion` | honoured |
 | Width breakpoints | 2 |
 
 Keyboard access relies on native elements rather than scripted focus management.
 Status messages use live regions, so a result is announced after an action
 instead of appearing silently.
+
+Two checks keep these properties true. `tests/test_web_accessibility.py` runs in
+the unit suite and reads the markup and the stylesheet. The `Accessibility`
+workflow starts the workbench, drives it through a context preview and an
+evaluation-gate check, and scans each state with axe-core against WCAG 2.1
+Level A and AA; a violation fails the build.
 
 ## Known limitations
 
@@ -59,9 +67,12 @@ These are gaps, not commitments:
   unmodified `swagger-ui-dist` bundle. Its keyboard navigation is partial and its
   focus order does not always follow the visual order. This is an upstream
   limitation. If you need the API contract without it, read `/openapi.yaml`.
-- **No automated accessibility check in CI.** The properties in the table above
-  were measured by hand. There is no axe-core or equivalent gate, so a
-  regression is possible.
+- **The automated checks are not a screen reader.** The unit test checks the
+  markup and the stylesheet; the axe-core scan checks the rendered page in four
+  states. Neither tests reading order after a dynamic update, whether a status
+  message is announced at the right moment, or a keyboard trap that appears
+  only in a sequence of actions. Those need the screen-reader testing listed
+  next.
 - **No screen-reader testing on record.** ARIA usage follows the specification
   but has not been verified with NVDA, JAWS, or VoiceOver. Reports from users of
   those tools are the most useful feedback available.

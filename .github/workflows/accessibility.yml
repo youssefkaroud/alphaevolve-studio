@@ -1,0 +1,102 @@
+name: Accessibility
+
+# Scans the rendered workbench with axe-core against WCAG 2.1 A and AA. The
+# static half of the gate (names, ids, ARIA, heading order, text colours) runs
+# in the unit suite as tests/test_web_accessibility.py; this job is the half
+# that needs a browser.
+#
+# The scan report is posted as a comment on the pull request, because the
+# development sandbox cannot read job logs or download artifacts.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write  # only to post or update the scan comment
+
+jobs:
+  axe:
+    name: axe-core scan of the workbench (WCAG 2.1 A and AA)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install the local YAML validator
+        run: python -m pip install --disable-pip-version-check -r requirements-studio.txt
+
+      - name: Install the scanner
+        working-directory: tools/a11y
+        run: npm ci
+
+      - name: Install Chromium
+        working-directory: tools/a11y
+        run: npx playwright install --with-deps chromium
+
+      - name: Start the workbench and scan it
+        shell: bash
+        run: |
+          set -uo pipefail
+          export STUDIO_LEDGER_DB="$RUNNER_TEMP/studio-a11y/ledger.sqlite3"
+          STUDIO_HOST=127.0.0.1 ./run_local_studio.sh >"$RUNNER_TEMP/studio.log" 2>&1 &
+          server_pid=$!
+          finish() {
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap finish EXIT
+          curl --fail --silent --show-error --retry 60 --retry-connrefused --retry-delay 1 \
+            http://127.0.0.1:8765/api/v1/readiness >/dev/null
+          cd tools/a11y
+          A11Y_REPORT="$RUNNER_TEMP/axe-report.json" A11Y_MARKDOWN="$RUNNER_TEMP/axe-report.md" \
+            node scan.mjs | tee "$RUNNER_TEMP/scan.log"
+          exit "${PIPESTATUS[0]}"
+
+      - name: Report on the pull request
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v8
+        env:
+          A11Y_MARKDOWN: ${{ runner.temp }}/axe-report.md
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- a11y-scan -->';
+            let report = '';
+            try {
+              report = fs.readFileSync(process.env.A11Y_MARKDOWN, 'utf8');
+            } catch (error) {
+              report = `The scan did not produce a report: ${error.message}`;
+            }
+            const revision = context.payload.pull_request.head.sha.slice(0, 7);
+            const body = `${marker}\nScanned at \`${revision}\`.\n\n${report}`.slice(0, 60000);
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find((comment) => comment.body && comment.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
