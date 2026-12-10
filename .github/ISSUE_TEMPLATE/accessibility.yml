@@ -1,0 +1,75 @@
+name: Accessibility barrier
+description: Report something that stops you using the terminal dashboard, web workbench, or docs
+title: "[a11y]: "
+labels: ["accessibility"]
+body:
+  - type: markdown
+    attributes:
+      value: "Describe the barrier itself. Do not include credentials, private task data, or customer information."
+  - type: textarea
+    id: goal
+    attributes:
+      label: What were you trying to do?
+      description: One or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: barrier
+    attributes:
+      label: What happened instead?
+      description: If a control was unreachable by keyboard, name it.
+    validations:
+      required: true
+  - type: checkboxes
+    id: surface
+    attributes:
+      label: Where
+      options:
+        - label: Terminal dashboard (`studio.py`)
+        - label: Web workbench (`http://127.0.0.1:8765`)
+        - label: Swagger UI (`/docs`)
+        - label: Documentation
+    validations:
+      required: true
+  - type: dropdown
+    id: input_mode
+    attributes:
+      label: How were you operating the interface?
+      multiple: true
+      options:
+        - Keyboard only
+        - Screen reader
+        - Screen magnifier
+        - Voice control
+        - High contrast or forced colours
+        - Standard mouse and display
+    validations:
+      required: true
+  - type: input
+    id: assistive_tech
+    attributes:
+      label: Assistive technology and version
+      description: For example NVDA 2025.1, VoiceOver on macOS 15.2, or "none".
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser, terminal, and operating system
+      placeholder: Firefox 133 on Ubuntu 24.04; GNOME Terminal 3.52
+    validations:
+      required: true
+  - type: input
+    id: zoom
+    attributes:
+      label: Browser zoom level
+      placeholder: 100%, 200%, 400%
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: A screenshot, recording, or the relevant HTML is welcome but not required.
+    validations:
+      required: false
