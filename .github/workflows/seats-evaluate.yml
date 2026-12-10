@@ -32,11 +32,6 @@ jobs:
     name: Clarity benchmark on candidate seat models
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    env:
-      HF_HOME: ${{ runner.temp }}/hf
-      HF_HUB_DISABLE_TELEMETRY: "1"
-      TOKENIZERS_PARALLELISM: "false"
-      MODELS: ${{ inputs.models || 'Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct' }}
     steps:
       - name: Check out source
         uses: actions/checkout@v5
@@ -55,6 +50,12 @@ jobs:
         run: python -m unittest discover -s tests -p "test_seat_clarity.py" -v
 
       - name: Evaluate each model
+        env:
+          # The runner context is available to a step, not to job-level env.
+          HF_HOME: ${{ runner.temp }}/hf
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          TOKENIZERS_PARALLELISM: "false"
+          MODELS: ${{ inputs.models || 'Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct' }}
         run: |
           mkdir -p "$RUNNER_TEMP/clarity"
           : > "$RUNNER_TEMP/clarity/sections.md"
