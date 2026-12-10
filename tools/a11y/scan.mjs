@@ -52,7 +52,12 @@ async function scan(page, name) {
       })),
     })),
     // Rules axe could not decide. Reported, never failed: they need a person.
-    incomplete: results.incomplete.map((item) => ({ id: item.id, help: item.help, nodes: item.nodes.length })),
+    incomplete: results.incomplete.map((item) => ({
+      id: item.id,
+      help: item.help,
+      nodes: item.nodes.length,
+      targets: item.nodes.slice(0, 15).map((node) => node.target.join(' ')),
+    })),
   });
   console.log(`scanned: ${name} (${results.violations.length} violation kinds, ${results.incomplete.length} undecided)`);
 }
@@ -136,6 +141,9 @@ if (undecided.length) {
   lines.push('#### Undecided (needs a person; not a failure)', '');
   for (const item of undecided) {
     lines.push(`- ${item.state}: ${item.id} — ${item.help} (${item.nodes} node(s))`);
+    for (const target of item.targets) {
+      lines.push(`  - \`${target}\``);
+    }
   }
   lines.push('');
 }
