@@ -1,0 +1,19 @@
+# Seat models: loading, measuring and fine-tuning a language model.
+#
+# Not needed by the CLI, the API, the runners or the default test suite. The
+# project keeps its no-required-dependency property; this file is the optional
+# stack behind studio_models.
+#
+# On a machine without a GPU, install the CPU build of torch from the PyTorch
+# index. It is several gigabytes smaller than the default wheel on PyPI, which
+# carries the CUDA runtime:
+#
+#   python3 -m pip install -r requirements-seats.txt \
+#       --extra-index-url https://download.pytorch.org/whl/cpu
+#
+# The versions are the ones the clarity benchmark was first measured with.
+
+torch==2.15.0
+transformers==5.27.0
+safetensors==0.8.0
+tokenizers==0.23.3

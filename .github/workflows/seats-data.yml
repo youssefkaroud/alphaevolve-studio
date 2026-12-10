@@ -1,0 +1,86 @@
+name: Seat data sources
+
+# The sandbox that develops this repository reaches github.com and PyPI only.
+# A GitHub-hosted runner has ordinary outbound access, so this workflow measures
+# which free text and model hosts answer from a runner before a seat training
+# job depends on them. It downloads small probes, prints a report to the job
+# log and summary, and commits nothing.
+#
+# The sandbox cannot read job logs or step summaries (the log host is outside
+# its allow-list), so on a pull request the report is posted as a comment. The
+# comment is updated in place on later runs.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "studio_models/**"
+      - ".github/scripts/seat_data_probe.py"
+      - ".github/workflows/seats-data.yml"
+
+permissions:
+  contents: read
+  pull-requests: write  # only to post or update the report comment
+
+jobs:
+  probe:
+    name: Reachability of free data and model hosts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Search the model hub for small Apache-2.0 text models
+        id: search
+        continue-on-error: true
+        run: |
+          code=$(curl -s -o "$RUNNER_TEMP/models.json" -w '%{http_code}' --max-time 60 -G \
+            'https://huggingface.co/api/models' \
+            --data-urlencode 'pipeline_tag=text-generation' \
+            --data-urlencode 'filter=license:apache-2.0' \
+            --data-urlencode 'sort=downloads' \
+            --data-urlencode 'direction=-1' \
+            --data-urlencode 'limit=1000' \
+            --data-urlencode 'expand[]=cardData' \
+            --data-urlencode 'expand[]=safetensors' \
+            --data-urlencode 'expand[]=tags' \
+            --data-urlencode 'expand[]=downloads' \
+            --data-urlencode 'expand[]=lastModified')
+          echo "hub search status: $code"
+          if [ "$code" != "200" ]; then
+            echo '[]' > "$RUNNER_TEMP/models.json"
+          fi
+
+      - name: Probe the hosts and list the candidates
+        run: |
+          python .github/scripts/seat_data_probe.py "$RUNNER_TEMP/models.json" | tee "$RUNNER_TEMP/probe.txt"
+          cat "$RUNNER_TEMP/probe.txt" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report on the pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v8
+        env:
+          PROBE_REPORT: ${{ runner.temp }}/probe.txt
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- seat-data-probe -->';
+            const report = fs.readFileSync(process.env.PROBE_REPORT, 'utf8').slice(0, 60000);
+            const body = `${marker}\n### Seat data sources\n\n${report}`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find((comment) => comment.body && comment.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }

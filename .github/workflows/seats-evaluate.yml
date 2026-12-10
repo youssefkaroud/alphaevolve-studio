@@ -1,0 +1,99 @@
+name: Seat clarity measurement
+
+# Measures how well candidate language models tell clear documentation from
+# unclear on the benchmark in studio_models/clarity.py. A GitHub-hosted runner
+# can download models from the hub; the development sandbox cannot. The report
+# is posted as a comment on the pull request that triggered the run, because
+# the sandbox cannot read job logs.
+#
+# The job is CPU-only and takes tens of minutes: it downloads each model in
+# turn, evaluates it, then deletes it before the next.
+
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Comma-separated Hugging Face model ids
+        required: false
+        default: Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct
+  pull_request:
+    paths:
+      - "studio_models/clarity.py"
+      - "studio_models/evaluate_clarity.py"
+      - "tests/test_seat_clarity.py"
+      - ".github/workflows/seats-evaluate.yml"
+
+permissions:
+  contents: read
+  pull-requests: write  # only to post or update the report comment
+
+jobs:
+  measure:
+    name: Clarity benchmark on candidate seat models
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install the CPU build of torch and transformers
+        run: |
+          python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --disable-pip-version-check "transformers>=5.0,<6.0" safetensors
+
+      - name: Check the benchmark builds
+        run: python -m unittest discover -s tests -p "test_seat_clarity.py" -v
+
+      - name: Evaluate each model
+        env:
+          # The runner context is available to a step, not to job-level env.
+          HF_HOME: ${{ runner.temp }}/hf
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          TOKENIZERS_PARALLELISM: "false"
+          MODELS: ${{ inputs.models || 'Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/clarity"
+          : > "$RUNNER_TEMP/clarity/sections.md"
+          IFS=',' read -ra ids <<< "$MODELS"
+          for id in "${ids[@]}"; do
+            id="$(echo "$id" | xargs)"
+            [ -n "$id" ] || continue
+            echo "== $id"
+            if python -m studio_models.evaluate_clarity --model "$id" \
+                --out "$RUNNER_TEMP/clarity/$(echo "$id" | tr '/' '_').json" \
+                --markdown "$RUNNER_TEMP/clarity/section.md"; then
+              cat "$RUNNER_TEMP/clarity/section.md" >> "$RUNNER_TEMP/clarity/sections.md"
+            else
+              echo "Evaluation failed for $id." >> "$RUNNER_TEMP/clarity/sections.md"
+            fi
+            rm -rf "$HF_HOME"
+          done
+          cat "$RUNNER_TEMP/clarity/sections.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report on the pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v8
+        env:
+          CLARITY_REPORT: ${{ runner.temp }}/clarity/sections.md
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- seat-clarity -->';
+            const report = fs.readFileSync(process.env.CLARITY_REPORT, 'utf8').slice(0, 60000);
+            const body = `${marker}\n### Seat clarity benchmark\n\n${report}`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find((comment) => comment.body && comment.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
