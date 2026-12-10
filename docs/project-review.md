@@ -45,7 +45,7 @@ executes `program.py`.
 
 ## Verified evidence vs. unverified claims
 
-All results below are from commands actually executed on 2026-12-08 (Python suite **324 under pytest / 327 under unittest**, wire-format suite **15/15**, Newman **21 requests / 72 assertions twice**): Python/Java-workbench checks ran in the authoring workspace (Python 3.11 `.venv` with `requirements-studio.txt`; `/tmp/jdk-full` providing `javac`/`java`), and `mvn verify` ran in GitHub Actions because Maven Central was unreachable from this sandbox.
+All results below are from commands actually executed on 2026-12-08 (Python suite **324 under pytest / 327 under unittest**, wire-format suite **15/15**, Newman **21/21 requests, 72/72 assertions twice**, against the collection as it was that day): Python/Java-workbench checks ran in the authoring workspace (Python 3.11 `.venv` with `requirements-studio.txt`; `/tmp/jdk-full` providing `javac`/`java`), and `mvn verify` ran in GitHub Actions because Maven Central was unreachable from this sandbox.
 
 | Check | Observed result | What it proves | What it does **not** prove |
 | --- | --- | --- | --- |
@@ -54,7 +54,7 @@ All results below are from commands actually executed on 2026-12-08 (Python suit
 | `tests/test_toon_codec.py` | **22/22 OK** + 400-case randomized round-trip | TOON encoder/decoder limits, escapes, strict errors, and float typing (`1.0`/`0.0`/`-0.0` distinct from `1`/`0`) hold | Formal spec conformance suite from the reference implementation |
 | `test_openapi_contract` + `test_local_studio_api` | **18/18 OK** against a live compiled `LocalStudioServer` on an ephemeral loopback port and temp `STUDIO_LEDGER_DB` | Served JSON responses conform to declared OAS 3.0 schemas (including `allOf` claim extension and `SolutionMethod` labels); credential/Host/Origin/423 boundaries hold | Full JSON Schema / OAS conformance suite beyond the tested subset; production hardening |
 | Redocly `@redocly/cli@2.87.0 lint --extends minimal --skip-rule operation-2xx-response local_studio/web/openapi.yaml` | **Valid, 0 warnings, 0 errors** | Static OAS structure, refs (no illegal `$ref` siblings), and enum/nullable shapes are consistent | Live runtime behavior (covered by contract + Newman runs) |
-| Newman `6.2.1` against `./run_local_studio.sh` on `127.0.0.1:8765`, temp DB, run **twice on the same DB** | **21/21 requests, 72/72 assertions, 0 failures** on both runs (~84 ms avg) | End-to-end workflow works and is rerunnable: server upsert, 422 gate refusal, idempotent replay + 409 conflict, real QAOA solve + 3 score rows, tier-isolated rankings, quarantined untrusted claim, `candidate_execution` veto, 422 transcript gate escalation, prompt pack + TOON/XML views, `text/toon` transcript decode, `/docs` CSP/assets | Load percentiles; multi-user concurrency beyond tested WAL/idempotency cases |
+| Newman `6.2.1` against `./run_local_studio.sh` on `127.0.0.1:8765`, temp DB, run **twice on the same DB** | **21/21 requests, 72/72 assertions, 0 failures** on both runs (~84 ms avg). That was the collection as it stood on 2026-12-08; the file now holds 21 requests, 52 test blocks and 108 assertions (`tests/test_postman_collection.py`) and no Newman run has happened since | End-to-end workflow works and is rerunnable: server upsert, 422 gate refusal, idempotent replay + 409 conflict, real QAOA solve + 3 score rows, tier-isolated rankings, quarantined untrusted claim, `candidate_execution` veto, 422 transcript gate escalation, prompt pack + TOON/XML views, `text/toon` transcript decode, `/docs` CSP/assets | Load percentiles; multi-user concurrency beyond tested WAL/idempotency cases |
 | `studio.py validate` | **7/7** tasks/templates pass | Static AST + schema/config checks pass | Executing candidate programs |
 | `studio.py solve tasks/interval_scheduling_qaoa --json` | `01010101` (`B,D,F,H`), best objective `23.0` = exact `23.0` (gap `0.0`); analytic expectation `13.96989682411619`; sampled mean `14.396484375` (1,024 shots; 576 grid evaluations) | Deterministic local `p=1` classical CPU simulator wiring and exact-reference comparison work on an 8-variable fixture | Expected QAOA quality equal to best-of-shots; multi-seed distributions; speedup; QPU behavior; quantum advantage |
 | `test_score_service_parity` | **9/9 OK** | Sidecar enums, `TrustTier` flags/descriptions, regexes, limits, DTO field sets, `V1` DDL vs SQLite DDL (CHECK/FK/indexes/view), JPA `@Column(length)` ↔ `VARCHAR(n)`, secret-free fail-closed config, , credential-body-advice wiring, and Java syntax all match | Actual Hibernate/Flyway/springdoc bytecode linkage (requires Maven jars) |
@@ -91,7 +91,7 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 | `laziness-protocol` | No new runtime dependency: TOON/XML codecs, the aspect weaver, and the provider clients are stdlib-only, and the Spring sidecar gained no AOP starter. |
 | `subtract-before-you-add` | One credential rule set replaced four drifting copies; `studio_aspects/credentials.py` is the single source with parity tests against Java. |
 | `prove-it-works` | TOON/XML claim "same transcript, same digest" is proven by an end-to-end CLI test into one SQLite ledger, not by inspection. |
-| `explain-the-number` | The changelog and this review report exact counts (324 tests, 21 requests, 72 assertions) and name what stayed unrun. |
+| `explain-the-number` | The changelog and this review report exact counts (324 tests, 21 requests, 72 assertions in the 2026-12-08 Newman run) and name what stayed unrun. |
 | `fail-closed-execution` | Wire-format support touched no gate: `423`, `executionAllowed: false`, and advisory `consensusIsAdvisory: true` are asserted in the wire suite. |
 
 ## Necessary, not necessary, optional, and gaps
@@ -100,7 +100,7 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 
 - Provenance-bound, tier-isolated recording for servers, runs, scores, health rollups, and advisory council sessions across CLI and local REST, with idempotent retry/conflict semantics.
 - Deterministic offline five-mindset review plus a single-model prompt pack and guarded transcript ingest that cannot escalate gates.
-- Served OAS 3.0.3 contract + offline `/docs` UI, live response-schema tests, and a rerunnable 21-request / 72-assertion Postman/Newman workflow.
+- Served OAS 3.0.3 contract + offline `/docs` UI, live response-schema tests, and a rerunnable 21-request, 108-assertion Postman/Newman workflow.
 - Parity-checked Spring Boot sidecar with Flyway `V1`, Hibernate `validate`, fail-closed boundary flags, bounded parsing/streaming, and safe `{error, code}` handling.
 - Lossless JSON ⇄ TOON v4.4 ⇄ XML round-trips over the council prompt pack and transcript, including identical canonical SHA-256 digests and a documented integral-float deviation in TOON.
 - One credential/secrets rule set shared by the ledger domain, request optimizer, runner, shell launchers, and the mirrored Spring `PayloadGuard`, enforced once per boundary by the `studio_aspects` weaver.

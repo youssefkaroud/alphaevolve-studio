@@ -4,9 +4,9 @@ import contextlib
 import copy
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 import studio
 from studio_council import (
@@ -24,7 +24,6 @@ from studio_ledger import (
     LedgerError,
     LedgerStore,
 )
-
 
 ROOT = Path(__file__).resolve().parents[1]
 TASK = ROOT / "tasks" / "interval_scheduling_qaoa"

@@ -11,33 +11,27 @@ model provider is ever invoked from this boundary.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import sys
 import time
-from typing import Any, Callable, Mapping
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
 
 import evaluation_readiness
 import studio_aspects
+from studio import _compute_solve_bundle
 from studio_codec import (
     KIND_PROMPT,
     KIND_TRANSCRIPT,
     CodecError,
     decode_payload,
     encode_payload,
-    format_from_media_type,
 )
-from studio import _compute_solve_bundle, _load_yaml, _record_solve_result
 from studio_council import build_prompt_pack, build_task_context, run_offline_council, validate_transcript
 from studio_council.context import INTENTS, build_architecture_context
 from studio_ledger import (
-    COUNCIL_MODES,
-    COUNCIL_VERDICTS,
-    DIRECTIONS,
     RUN_KINDS,
     RUN_STATUSES,
-    SERVER_KINDS,
-    SERVER_STATUSES,
-    SUBJECT_KINDS,
     TRUST_TIERS,
     LedgerError,
     LedgerNotFoundError,
@@ -47,13 +41,12 @@ from studio_ledger import (
 )
 from studio_ledger.domain import (
     guard_payload,
-    idempotency_key as validate_idempotency_key,
-    query_limit,
     require_object,
     slug,
     strict_bool,
     text_value,
 )
+from studio_ledger.domain import idempotency_key as validate_idempotency_key
 
 ROOT = Path(__file__).resolve().parent
 MAX_ENVELOPE_BYTES = 1_600_000

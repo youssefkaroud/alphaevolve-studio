@@ -11,9 +11,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
 import shutil
 import sys
+from pathlib import Path
 from typing import Any
 
 # Gate owners must update these only with documented evidence and passing tests.
@@ -75,11 +75,11 @@ def _evidence_cases(evidence: dict[str, Any] | None) -> dict[str, dict]:
     cases = evidence.get("cases")
     if not isinstance(cases, list):
         return {}
-    return {
-        case.get("id"): case
-        for case in cases
-        if isinstance(case, dict) and case.get("id")
-    }
+    by_id: dict[str, dict] = {}
+    for case in cases:
+        if isinstance(case, dict) and isinstance(case.get("id"), str) and case["id"]:
+            by_id[case["id"]] = case
+    return by_id
 
 
 def trusted_scoring_coverage(root: Path | None = None) -> dict[str, Any]:

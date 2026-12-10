@@ -8,10 +8,11 @@ or executed.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import hashlib
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 import evaluation_readiness
 from studio_ledger.domain import LedgerError, object_sha256

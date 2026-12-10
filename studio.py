@@ -11,20 +11,18 @@ import subprocess
 import sys
 import time
 from collections import deque
-from datetime import datetime
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import evaluation_readiness
-import studio_aspects
 from studio_codec import (
-    CodecError,
     KIND_PROMPT,
     KIND_TRANSCRIPT,
+    CodecError,
     decode_payload,
     encode_payload,
-    format_from_media_type,
 )
 from studio_council import build_prompt_pack, build_task_context, run_offline_council, validate_transcript
 from studio_council.context import INTENTS, build_architecture_context
@@ -609,9 +607,9 @@ def _solve_task(
 
     print(f"Local task solver: {result['task']}")
     print("=" * (18 + len(result["task"])))
-    print(f"Problem: {settings.problem.name}")
-    print(f"Method: {label}")
-    print(f"Backend: {backend}")
+    print(f"Problem: {result['problem']}")
+    print(f"Method: {result['method_label']}")
+    print(f"Backend: {result['backend']}")
     print(f"Objective: {solution['objective']:.8g}")
     print(f"Best assignment: {solution['bitstring']}")
     print("Selected variables: " + (", ".join(solution["selected_variables"]) or "(none)"))
@@ -624,7 +622,7 @@ def _solve_task(
         print(f"QAOA expected objective at selected angles: {solution['qaoa_expected_objective']:.8g}")
         print(f"Sampled mean objective: {solution['qaoa_sampled_mean']:.8g}")
         print("QAOA angles (gamma, then beta): " + ", ".join(f"{angle:.6g}" for angle in solution["qaoa_parameters"]))
-        top_samples = sorted(solution["sample_counts"], key=lambda item: (-item[1], item[0]))[:8]
+        top_samples = sorted(solution["sample_counts"].items(), key=lambda item: (-item[1], item[0]))[:8]
         print("Most frequent samples: " + ", ".join(f"{bits} × {count}" for bits, count in top_samples))
     print("No task program, model provider, or quantum hardware was executed.")
     return 0

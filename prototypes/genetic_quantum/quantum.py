@@ -11,8 +11,9 @@ import bisect
 import cmath
 import math
 import random
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal, Mapping, Protocol
+from typing import Literal, Protocol
 
 BackendKind = Literal["simulator", "hardware"]
 

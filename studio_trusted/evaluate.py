@@ -17,16 +17,17 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
+
+from studio_isolation import IsolationPolicy, SandboxResult, run_isolated
 
 from .contract import (
     CandidateDataError,
-    ScoredCandidate,
     ScorerProtocol,
     SolutionEnvelope,
     parse_solution,
 )
-from studio_isolation import IsolationPolicy, SandboxResult, run_isolated
 
 
 class TrustedEvaluationError(RuntimeError):

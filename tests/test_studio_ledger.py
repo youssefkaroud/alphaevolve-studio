@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import json
 import math
 import os
-from pathlib import Path
 import stat
 import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

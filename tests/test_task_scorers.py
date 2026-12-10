@@ -195,7 +195,7 @@ def _sample_payload(task: str) -> dict:
         from tasks.sonar_fusion.scorer import CLEAN_SAMPLES, TOTAL_SAMPLES
 
         return {"accepted": [True] * TOTAL_SAMPLES, "cleanAccepted": [True] * CLEAN_SAMPLES}
-    from tasks.studio_budget_patch.scorer import INVALID_CASES, VALID_CASES, reference_patch, make_case
+    from tasks.studio_budget_patch.scorer import INVALID_CASES, VALID_CASES, make_case, reference_patch
 
     outputs = []
     raised: list[str] = []

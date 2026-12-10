@@ -5,11 +5,27 @@ language model with ``transformers``, asks it to judge every item, and reports
 how often it is right. It is the measurement a seat's accuracy claim comes
 from, so the report keeps every answer, not only the totals.
 
+Asking a small instruction-tuned model "is this clear?" in one word is a weak
+probe: the first measurement answered CLEAR to almost everything. The
+protocols below are different ways of putting the same question, so that a
+model's bias toward agreeing can be told apart from its inability to see a
+defect.
+
+``direct``
+    The question, answered with one word.
+``fewshot``
+    The same question after six worked examples, three of each label.
+``quote``
+    Name the problem: copy the sentence that contains it, or write NONE.
+``think``
+    The direct question with the model's own reasoning mode enabled, for
+    models that have one. Slow on a CPU.
+
 It runs wherever the model can be loaded: a GitHub-hosted runner downloads the
 model from the hub, a local checkout loads one from disk.
 
     python -m studio_models.evaluate_clarity --model Qwen/Qwen3-0.6B \\
-        --out clarity.json --markdown clarity.md
+        --protocol fewshot --out clarity.json --markdown clarity.md
 
 Needs ``torch`` and ``transformers`` (``requirements-seats.txt``). The module
 itself imports without them.
@@ -19,18 +35,39 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
 from typing import Any
 
-from studio_models.clarity import LABEL_CLEAR, LABEL_UNCLEAR, SYSTEM_PROMPT, build_items, prompt_for
+from studio_models.clarity import (
+    LABEL_CLEAR,
+    LABEL_UNCLEAR,
+    ClarityItem,
+    build_items,
+    messages_for,
+    normalise,
+)
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 
+#: How a model may be asked to judge an item.
+PROTOCOLS = ("direct", "fewshot", "quote", "think")
+#: The protocols whose answer is one word, so the verdict token can be scored.
+VERDICT_PROTOCOLS = ("direct", "fewshot")
+#: A content-free passage, used to measure the model's bias toward one verdict.
+NULL_PASSAGE = "N/A"
+#: A quoted sentence is longer than a verdict word.
+QUOTE_TOKENS = 48
+#: Reasoning traces are long; a trace that does not finish is counted as such.
+THINK_TOKENS = 256
+_SPECIAL = re.compile(r"<\|[^|]*\|>")
+_WORD = re.compile(r"[a-z0-9_.+-]+")
+
 
 def parse_answer(text: str) -> str:
-    """Map a generated answer to ``clear``, ``unclear`` or ``other``.
+    """Map a one-word answer to ``clear``, ``unclear`` or ``other``.
 
     The first of the two words in the answer wins, so "UNCLEAR", "Unclear." and
     "It is unclear" all parse, and "clear, not unclear" stays clear.
@@ -43,6 +80,42 @@ def parse_answer(text: str) -> str:
     if clear >= 0:
         return LABEL_CLEAR
     return "other"
+
+
+def parse_quote(text: str) -> str:
+    """Map a quote-protocol answer to ``clear``, ``unclear`` or ``other``."""
+    stripped = text.strip().strip("`*_ \t\r\n").rstrip(".").upper()
+    if not stripped:
+        return "other"
+    if stripped == "NONE" or stripped.startswith("NONE"):
+        return LABEL_CLEAR
+    return LABEL_UNCLEAR
+
+
+def after_thinking(text: str) -> str:
+    """Return the answer that follows a model's reasoning trace.
+
+    A model with no reasoning mode answers directly, so its whole output is
+    the answer. A trace that never closes has not produced an answer yet.
+    """
+    if "<think>" not in text:
+        return _SPECIAL.sub("", text).strip()
+    _, closed, answer = text.partition("</think>")
+    return _SPECIAL.sub("", answer).strip() if closed else ""
+
+
+def localized(answer: str, span: str | None) -> bool:
+    """Whether an answer points at the text a mutation introduced."""
+    if not span:
+        return False
+    haystack = normalise(answer).lower()
+    needle = normalise(span).lower()
+    if needle and needle in haystack:
+        return True
+    words = [word for word in _WORD.findall(needle) if len(word) >= 4]
+    if not words:
+        return False
+    return sum(1 for word in words if word in haystack) / len(words) >= 0.6
 
 
 def load_model(model_id: str, dtype_name: str) -> tuple[Any, Any, Any, str]:
@@ -59,54 +132,102 @@ def load_model(model_id: str, dtype_name: str) -> tuple[Any, Any, Any, str]:
     return tokenizer, model, torch, dtype_name
 
 
-def build_prompt(tokenizer: Any, user_message: str) -> str:
-    """Render one item as the model's own chat prompt."""
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user_message}]
+def build_prompt(tokenizer: Any, messages: list[dict[str, str]], protocol: str) -> str:
+    """Render a conversation as the model's own prompt."""
     if getattr(tokenizer, "chat_template", None):
-        # ``enable_thinking`` is read only by templates that have a thinking
+        # ``enable_thinking`` is read only by templates that have a reasoning
         # mode; every other template ignores the variable.
         return tokenizer.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
+            messages,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=protocol == "think",
         )
-    return f"{SYSTEM_PROMPT}\n\n{user_message}\n\nAnswer:"
+    turns = "\n\n".join(f"{message['role'].upper()}: {message['content']}" for message in messages)
+    return f"{turns}\n\nASSISTANT:"
 
 
-def answer_item(tokenizer: Any, model: Any, torch: Any, user_message: str, max_new_tokens: int) -> dict[str, Any]:
-    """Ask the model to judge one item; return the answer and its first-token score."""
-    prompt = build_prompt(tokenizer, user_message)
+def answer_item(
+    tokenizer: Any,
+    model: Any,
+    torch: Any,
+    item: ClarityItem,
+    protocol: str,
+    max_new_tokens: int,
+) -> dict[str, Any]:
+    """Ask the model to judge one item under one protocol."""
+    prompt = build_prompt(tokenizer, messages_for(item, protocol), protocol)
     inputs = tokenizer(prompt, return_tensors="pt")
     prompt_tokens = int(inputs["input_ids"].shape[1])
+    floor = {"quote": QUOTE_TOKENS, "think": THINK_TOKENS}.get(protocol, 0)
+    budget = max(max_new_tokens, floor)
     with torch.no_grad():
         output = model.generate(
             **inputs,
-            max_new_tokens=max_new_tokens,
+            max_new_tokens=budget,
             do_sample=False,
             pad_token_id=tokenizer.pad_token_id,
             output_scores=True,
             return_dict_in_generate=True,
         )
     generated = output.sequences[0][prompt_tokens:]
-    answer = tokenizer.decode(generated, skip_special_tokens=True).strip()
+    truncated = len(generated) >= budget and int(generated[-1]) != tokenizer.eos_token_id
+    if protocol == "think":
+        answer = after_thinking(tokenizer.decode(generated, skip_special_tokens=False))
+    else:
+        answer = tokenizer.decode(generated, skip_special_tokens=True).strip()
 
+    logits: tuple[float, float] | None = None
     scored: str | None = None
-    clear_id = tokenizer.encode("CLEAR", add_special_tokens=False)[0]
-    unclear_id = tokenizer.encode("UNCLEAR", add_special_tokens=False)[0]
-    if clear_id != unclear_id and output.scores:
-        first = output.scores[0][0]
-        scored = LABEL_UNCLEAR if float(first[unclear_id]) > float(first[clear_id]) else LABEL_CLEAR
-    return {"answer": answer, "parsed": parse_answer(answer), "scored": scored, "promptTokens": prompt_tokens}
+    if protocol in VERDICT_PROTOCOLS and output.scores:
+        clear_id = tokenizer.encode("CLEAR", add_special_tokens=False)[0]
+        unclear_id = tokenizer.encode("UNCLEAR", add_special_tokens=False)[0]
+        if clear_id != unclear_id:
+            first = output.scores[0][0]
+            logits = (float(first[clear_id]), float(first[unclear_id]))
+            scored = LABEL_UNCLEAR if logits[1] > logits[0] else LABEL_CLEAR
+    parsed = parse_quote(answer) if protocol == "quote" else parse_answer(answer)
+    return {
+        "answer": answer,
+        "parsed": parsed,
+        "scored": scored,
+        "logits": logits,
+        "truncated": truncated,
+        "promptTokens": prompt_tokens,
+    }
 
 
-def evaluate(model_id: str, items: list[Any], *, dtype_name: str = "float32", max_new_tokens: int = 8) -> dict[str, Any]:
-    """Run every item through one model and return the full report."""
+def null_logits(tokenizer: Any, model: Any, torch: Any, protocol: str) -> tuple[float, float] | None:
+    """The verdict logits for a content-free passage: the model's standing bias."""
+    placeholder = ClarityItem("null", NULL_PASSAGE, LABEL_CLEAR, None, "null")
+    result = answer_item(tokenizer, model, torch, placeholder, protocol, max_new_tokens=1)
+    return result["logits"]
+
+
+def evaluate(
+    model_id: str,
+    items: list[ClarityItem],
+    *,
+    protocol: str = "direct",
+    dtype_name: str = "float32",
+    max_new_tokens: int = 8,
+) -> dict[str, Any]:
+    """Run every item through one model under one protocol; return the report."""
+    if protocol not in PROTOCOLS:
+        raise ValueError(f"unknown protocol {protocol!r}; choose from {', '.join(PROTOCOLS)}")
     tokenizer, model, torch, dtype_label = load_model(model_id, dtype_name)
     torch.manual_seed(0)
+    bias = null_logits(tokenizer, model, torch, protocol) if protocol in VERDICT_PROTOCOLS else None
 
     answers: list[dict[str, Any]] = []
     started = time.perf_counter()
     for index, item in enumerate(items, start=1):
         item_started = time.perf_counter()
-        result = answer_item(tokenizer, model, torch, prompt_for(item), max_new_tokens)
+        result = answer_item(tokenizer, model, torch, item, protocol, max_new_tokens)
+        calibrated: str | None = None
+        if bias is not None and result["logits"] is not None:
+            clear, unclear = result["logits"]
+            calibrated = LABEL_UNCLEAR if (unclear - bias[1]) > (clear - bias[0]) else LABEL_CLEAR
         answers.append(
             {
                 "itemId": item.item_id,
@@ -117,59 +238,80 @@ def evaluate(model_id: str, items: list[Any], *, dtype_name: str = "float32", ma
                 "correct": result["parsed"] == item.label,
                 "scored": result["scored"],
                 "scoredCorrect": result["scored"] == item.label if result["scored"] else None,
+                "calibrated": calibrated,
+                "calibratedCorrect": calibrated == item.label if calibrated else None,
+                "localized": localized(result["answer"], item.span) if protocol == "quote" else None,
+                "truncated": result["truncated"],
                 "promptTokens": result["promptTokens"],
                 "seconds": round(time.perf_counter() - item_started, 3),
             }
         )
         if index % 10 == 0 or index == len(items):
-            print(f"  {model_id}: {index}/{len(items)} items", file=sys.stderr, flush=True)
+            print(f"  {model_id} [{protocol}]: {index}/{len(items)} items", file=sys.stderr, flush=True)
     elapsed = time.perf_counter() - started
 
     total = len(answers)
     clear = [row for row in answers if row["label"] == LABEL_CLEAR]
     unclear = [row for row in answers if row["label"] == LABEL_UNCLEAR]
-    scored_rows = [row for row in answers if row["scoredCorrect"] is not None]
     by_defect: dict[str, dict[str, int]] = {}
     for row in unclear:
         bucket = by_defect.setdefault(str(row["defect"]), {"correct": 0, "total": 0})
         bucket["total"] += 1
         bucket["correct"] += int(row["correct"])
 
-    def ratio(rows: list[dict[str, Any]], key: str = "correct") -> float:
-        return round(sum(int(row[key]) for row in rows) / len(rows), 4) if rows else 0.0
+    def ratio(rows: list[dict[str, Any]], key: str = "correct") -> float | None:
+        present = [row for row in rows if row[key] is not None]
+        return round(sum(int(row[key]) for row in present) / len(present), 4) if present else None
 
     return {
         "model": model_id,
         "dtype": dtype_label,
+        "protocol": protocol,
         "items": total,
-        "accuracy": ratio(answers),
-        "scoredAccuracy": ratio(scored_rows, "scoredCorrect"),
-        "clearAccuracy": ratio(clear),
-        "unclearRecall": ratio(unclear),
+        "accuracy": ratio(answers) or 0.0,
+        "scoredAccuracy": ratio(answers, "scoredCorrect"),
+        "calibratedAccuracy": ratio(answers, "calibratedCorrect"),
+        "clearAccuracy": ratio(clear) or 0.0,
+        "unclearRecall": ratio(unclear) or 0.0,
         "alwaysUnclearBaseline": round(len(unclear) / total, 4) if total else 0.0,
         "unparsed": sum(1 for row in answers if row["parsed"] == "other"),
+        "truncated": sum(1 for row in answers if row["truncated"]),
+        "localized": ratio(unclear, "localized") if protocol == "quote" else None,
         "byDefect": dict(sorted(by_defect.items())),
         "seconds": round(elapsed, 1),
         "answers": answers,
     }
 
 
+def _percent(value: float | None, count: int | None = None) -> str:
+    if value is None:
+        return "not applicable"
+    text = f"{value * 100:.1f}%"
+    return f"{text} ({round(value * count)}/{count})" if count else text
+
+
 def render_markdown(report: dict[str, Any]) -> str:
     """Render one model's report as a Markdown section."""
     total = report["items"]
-    correct = round(report["accuracy"] * total)
     clear_total = sum(1 for row in report["answers"] if row["label"] == LABEL_CLEAR)
     unclear_total = total - clear_total
     lines = [
-        f"### {report['model']} ({report['dtype']})",
+        f"### {report['model']} ({report['dtype']}, {report['protocol']} protocol)",
         "",
         "| measure | value |",
         "| :--- | ---: |",
-        f"| accuracy, generated answer | {report['accuracy'] * 100:.1f}% ({correct}/{total}) |",
-        f"| accuracy, first-token score | {report['scoredAccuracy'] * 100:.1f}% |",
-        f"| clear passages judged clear | {report['clearAccuracy'] * 100:.1f}% ({round(report['clearAccuracy'] * clear_total)}/{clear_total}) |",
-        f"| unclear passages caught | {report['unclearRecall'] * 100:.1f}% ({round(report['unclearRecall'] * unclear_total)}/{unclear_total}) |",
-        f"| always-UNCLEAR baseline | {report['alwaysUnclearBaseline'] * 100:.1f}% |",
+        f"| accuracy, generated answer | {_percent(report['accuracy'], total)} |",
+        f"| accuracy, first-token score | {_percent(report['scoredAccuracy'])} |",
+        f"| accuracy, bias-calibrated score | {_percent(report['calibratedAccuracy'])} |",
+        f"| clear passages judged clear | {_percent(report['clearAccuracy'], clear_total)} |",
+        f"| unclear passages caught | {_percent(report['unclearRecall'], unclear_total)} |",
+        f"| always-UNCLEAR baseline | {_percent(report['alwaysUnclearBaseline'])} |",
+    ]
+    if report["protocol"] == "quote":
+        lines.append(f"| unclear passages whose sentence was quoted | {_percent(report['localized'], unclear_total)} |")
+    if report["protocol"] in ("quote", "think"):
+        lines.append(f"| answers cut off at the token limit | {report['truncated']} |")
+    lines += [
         f"| answers that did not parse | {report['unparsed']} |",
         f"| seconds per item | {report['seconds'] / total:.2f} |" if total else "| seconds per item | 0 |",
         "",
@@ -185,6 +327,7 @@ def render_markdown(report: dict[str, Any]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", required=True, help="Hugging Face model id, or a local directory")
+    parser.add_argument("--protocol", choices=PROTOCOLS, default="direct")
     parser.add_argument("--root", default=str(DEFAULT_ROOT), help="Repository root holding the benchmark documents")
     parser.add_argument("--dtype", choices=("float32", "bfloat16"), default="float32")
     parser.add_argument("--limit", type=int, default=0, help="Evaluate only the first N items (smoke runs)")
@@ -197,7 +340,11 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.limit:
         items = items[: arguments.limit]
     report = evaluate(
-        arguments.model, items, dtype_name=arguments.dtype, max_new_tokens=arguments.max_new_tokens
+        arguments.model,
+        items,
+        protocol=arguments.protocol,
+        dtype_name=arguments.dtype,
+        max_new_tokens=arguments.max_new_tokens,
     )
     if arguments.out:
         Path(arguments.out).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

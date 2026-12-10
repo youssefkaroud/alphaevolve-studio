@@ -19,10 +19,8 @@ MAX_INPUT_BYTES = 1_500_000
 MAX_FIELD_BYTES = 750_000
 FIELDS = ("objective", "taskContract", "protectedCode", "evaluator", "context")
 PROTECTED_FIELDS = ("objective", "taskContract", "protectedCode", "evaluator")
-from studio_aspects.credentials import (  # noqa: E402
-    CREDENTIAL_TEXT_RE as _CREDENTIAL_LIKE_TEXT,
-    compact_key as _normalized_key,
-)
+from studio_aspects.credentials import CREDENTIAL_TEXT_RE as _CREDENTIAL_LIKE_TEXT  # noqa: E402
+from studio_aspects.credentials import compact_key as _normalized_key  # noqa: E402
 
 # Unknown top-level/nested preview fields (including shell/command) are
 # separately rejected by preview_request's allowlist below.
@@ -127,7 +125,6 @@ def preview_request(payload: Any) -> dict[str, Any]:
     original_tokens = _rough_tokens(original_bytes)
     compacted_tokens = _rough_tokens(compacted_bytes)
     token_savings = max(0, original_tokens - compacted_tokens)
-    byte_savings = max(0, original_bytes - compacted_bytes)
     original_context_bytes = len(original_context.encode("utf-8"))
     compacted_context_bytes = len(compacted_context.encode("utf-8"))
 

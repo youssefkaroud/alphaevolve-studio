@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from typing import FrozenSet
 
 #: Ceiling for any policy, regardless of what a caller asks for.
 MAX_WALL_SECONDS = 300
@@ -50,7 +49,7 @@ class IsolationPolicy:
     #: Whether the host filesystem must be absent from the jail view.
     require_host_fs_hidden: bool = True
     #: Extra environment variable names that must never be visible inside.
-    deny_env_names: FrozenSet[str] = dataclasses.field(default_factory=frozenset)
+    deny_env_names: frozenset[str] = dataclasses.field(default_factory=frozenset)
     #: Backends allowed to satisfy this policy, strongest first.
     allowed_backends: tuple[str, ...] = ("namespaces", "docker")
 

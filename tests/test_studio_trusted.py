@@ -20,7 +20,7 @@ from studio_trusted import (  # noqa: E402
     evaluate_candidate,
     parse_solution,
 )
-from studio_trusted.contract import SOLUTION_SCHEMA, FORBIDDEN_SCORE_FIELDS  # noqa: E402
+from studio_trusted.contract import FORBIDDEN_SCORE_FIELDS, SOLUTION_SCHEMA  # noqa: E402
 from studio_trusted.reference import (  # noqa: E402
     DELIMITER_FORGING_CANDIDATE,
     FORGING_CANDIDATE,

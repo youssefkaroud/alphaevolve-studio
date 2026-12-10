@@ -91,13 +91,18 @@ class Mutation:
 
 @dataclasses.dataclass(frozen=True)
 class ClarityItem:
-    """One labelled benchmark item."""
+    """One labelled benchmark item.
+
+    ``span`` is the text the mutation introduced, for an unclear item. It is
+    what a seat that names the problem should point at.
+    """
 
     item_id: str
     text: str
     label: str
     defect: str | None
     source_id: str
+    span: str | None = None
 
 
 PASSAGES: tuple[Passage, ...] = (
@@ -412,6 +417,50 @@ MUTATIONS: tuple[Mutation, ...] = (
     ),
 )
 
+#: Worked examples for the few-shot protocol. They are written for this
+#: benchmark and are not excerpts of the documents, so a model cannot have
+#: memorised them as part of the text under test.
+FEWSHOT_EXAMPLES: tuple[tuple[str, str], ...] = (
+    (
+        "The validator reads task.yaml and reports every missing field. It never runs the task's program.",
+        LABEL_CLEAR,
+    ),
+    (
+        "The service stores no data on disk. Every request is written to a SQLite file in the working directory.",
+        LABEL_UNCLEAR,
+    ),
+    (
+        "Run the validator before the solver. Validation is offline and finishes in a few seconds.",
+        LABEL_CLEAR,
+    ),
+    (
+        "Install the package, then apply the settings listed in the table below.",
+        LABEL_UNCLEAR,
+    ),
+    (
+        "The scheduler orders jobs with the Kestrel rule.",
+        LABEL_UNCLEAR,
+    ),
+    (
+        "The exporter writes one file per record. It overwrites a file only when the content changed.",
+        LABEL_CLEAR,
+    ),
+)
+
+#: The user message for the quote protocol: name the problem, or say there is none.
+QUOTE_PROMPT = """Read the passage below. It is an excerpt from technical documentation.
+
+Passage:
+\"\"\"
+{passage}
+\"\"\"
+
+If the passage has a problem — two statements that contradict each other, a term that is never defined, a pronoun that could refer to more than one thing, a reference to something that is not in the passage, a vague quantity where an exact value is needed, a negation that makes the meaning uncertain, or a list item that does not belong — copy the sentence that contains it.
+
+If the passage has no problem, write exactly: NONE
+
+Answer with the sentence or NONE."""
+
 _BULLET = re.compile(r" - (?=[*`A-Z])")
 
 
@@ -470,11 +519,24 @@ def build_items(root: str | Path) -> list[ClarityItem]:
                 LABEL_UNCLEAR,
                 mutation.defect,
                 mutation.source_id,
+                mutation.replace,
             )
         )
     return items
 
 
-def prompt_for(item: ClarityItem) -> str:
-    """The user message for one item."""
-    return USER_PROMPT.format(passage=present(item.text))
+def prompt_for(item: ClarityItem, protocol: str = "direct") -> str:
+    """The user message for one item under one protocol."""
+    template = QUOTE_PROMPT if protocol == "quote" else USER_PROMPT
+    return template.format(passage=present(item.text))
+
+
+def messages_for(item: ClarityItem, protocol: str = "direct") -> list[dict[str, str]]:
+    """The chat messages for one item: the system turn, worked examples, the item."""
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    if protocol == "fewshot":
+        for passage, label in FEWSHOT_EXAMPLES:
+            messages.append({"role": "user", "content": USER_PROMPT.format(passage=passage)})
+            messages.append({"role": "assistant", "content": label.upper()})
+    messages.append({"role": "user", "content": prompt_for(item, protocol)})
+    return messages

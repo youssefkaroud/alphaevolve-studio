@@ -29,7 +29,8 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
-from typing import Any, Mapping, Protocol, runtime_checkable
+from collections.abc import Mapping
+from typing import Any, Protocol, runtime_checkable
 
 SOLUTION_SCHEMA = "studio.solution/v1"
 ALLOWED_TOP_LEVEL = frozenset({"schema", "solution", "notes"})
@@ -98,7 +99,8 @@ class ScoredCandidate:
 class ScorerProtocol(Protocol):
     """A task-owned scorer. Runs in the controller, never in the sandbox."""
 
-    name: str
+    @property
+    def name(self) -> str: ...
 
     @property
     def primary_metric(self) -> str: ...

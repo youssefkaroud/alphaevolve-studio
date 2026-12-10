@@ -209,5 +209,40 @@ class TerminalSafetyTests(unittest.TestCase):
             self.assertNotIn("sensitive diagnostic line", tail_output.getvalue())
 
 
+class SolveOutputTests(unittest.TestCase):
+    """The readable solve report once crashed on names that do not exist."""
+
+    TASK = str(ROOT / "tasks" / "interval_scheduling_qaoa")
+
+    def test_the_readable_report_names_the_problem_method_and_backend(self) -> None:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(studio._solve_task(self.TASK, as_json=False), 0)
+        report = output.getvalue()
+        headings = (
+            "Problem: ",
+            "Method: ",
+            "Backend: ",
+            "Objective: ",
+            "Best assignment: ",
+            "Most frequent samples: ",
+        )
+        for heading in headings:
+            with self.subTest(heading=heading):
+                self.assertIn(heading, report)
+        self.assertRegex(report, r"Most frequent samples: [01]{8} × \d+")
+
+    def test_the_json_report_carries_the_same_fields(self) -> None:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(studio._solve_task(self.TASK, as_json=True), 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["problem"], "interval_scheduling_8_jobs")
+        self.assertIn(result["method"], ("qaoa", "hybrid", "genetic"))
+        self.assertTrue(result["method_label"])
+        self.assertTrue(result["backend"])
+        self.assertFalse(result["candidate_code_executed"])
+
+
 if __name__ == "__main__":
     unittest.main()

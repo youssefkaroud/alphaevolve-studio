@@ -25,8 +25,8 @@ from pathlib import Path
 
 import evaluation_readiness
 import studio_aspects
-from studio_providers import ProviderConfig, ProviderConfigError, provider_from_namespace
 from request_optimizer import MAX_FIELD_BYTES, compact_context
+from studio_providers import ProviderConfig, ProviderConfigError, provider_from_namespace
 from studio_search.config import CandidateSearchConfig, parse_studio_search
 
 HERE = Path(__file__).resolve().parent
@@ -633,18 +633,22 @@ def main() -> None:
         provider = provider_from_namespace(args)
     except ProviderConfigError as exc:
         raise SystemExit(f"Provider configuration rejected: {exc}") from exc
+    # ProviderConfig fills both in and validates them; the fallbacks only keep
+    # the types honest for a hand-built config object.
+    api_key_env = provider.api_key_env or ""
+    model = provider.model or ""
     validate_run_authorization(
         dry_run=args.dry_run,
         eval_only=args.eval_only,
         allow_paid_model_calls=args.allow_paid_model_calls,
-        api_key=os.environ.get(provider.api_key_env),
-        api_key_env=provider.api_key_env,
+        api_key=os.environ.get(api_key_env),
+        api_key_env=api_key_env,
         provider=provider.provider,
     )
 
     api_key: str | None = None
     if not args.dry_run and not args.eval_only:
-        api_key = os.environ.get(provider.api_key_env)
+        api_key = os.environ.get(api_key_env)
     task = args.task.expanduser().resolve()
     program = task / "program.py"
     config = task / "task.yaml"
@@ -666,7 +670,7 @@ def main() -> None:
         raise SystemExit("--budget must be between 1 and 500.")
     if args.eval_timeout < 1 or args.timeout < 1:
         raise SystemExit("Timeouts must be positive.")
-    if not re.fullmatch(r"[A-Za-z0-9._:/@-]+", provider.model):
+    if not re.fullmatch(r"[A-Za-z0-9._:/@-]+", model):
         raise SystemExit("--model contains invalid characters.")
     if not re.fullmatch(r"\d+(?:\.\d+)?[kmgKMG]", args.eval_memory):
         raise SystemExit("--eval-memory must look like 512m or 4g.")
@@ -714,9 +718,8 @@ def main() -> None:
     validate_program(program)
     print(f"Task files pass static validation: {task.name}.", file=sys.stderr)
 
-    trusted_report = None
     if args.trusted_scoring != "off":
-        trusted_report = _run_trusted_scoring(
+        _run_trusted_scoring(
             task=task,
             program=program,
             task_name=task.name,

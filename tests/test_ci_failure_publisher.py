@@ -120,14 +120,14 @@ class EndToEndTests(unittest.TestCase):
 
     def test_annotation_is_escaped_and_single_line(self) -> None:
         stdout, _, _, _ = self._run("boom\nFAILED tests/a.py::test_b - AssertionError: 1 != 2\n")
-        annotation = [l for l in stdout.splitlines() if l.startswith("::error")][0]
+        annotation = [line for line in stdout.splitlines() if line.startswith("::error")][0]
         self.assertIn("FAILED tests/a.py::test_b", annotation)
         self.assertEqual(annotation.count("::error"), 1)
         self.assertNotIn("\n", annotation)
 
     def test_percent_and_newline_escaped_in_annotation(self) -> None:
         stdout, _, _, _ = self._run("expected 100%\nAssertionError: 50% != 100%\n")
-        annotation = [l for l in stdout.splitlines() if l.startswith("::error")][0]
+        annotation = [line for line in stdout.splitlines() if line.startswith("::error")][0]
         self.assertIn("%25", annotation)
         self.assertNotIn("% ", annotation)
 
@@ -160,7 +160,6 @@ class EndToEndTests(unittest.TestCase):
 
     def test_large_log_is_truncated_with_a_notice(self) -> None:
         big = ("a" * 200 + "\n") * 2000 + "FAILED tail\n"
-        out = publisher.read_log_string(big) if hasattr(publisher, "read_log_string") else None
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "big.log"
             path.write_text(big, encoding="utf-8")

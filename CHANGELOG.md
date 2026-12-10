@@ -2,6 +2,22 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Accessibility gate: static checks, an axe-core scan, and a legible palette — 2026-12-10
+
+- **Added `.github/workflows/accessibility.yml`.** It starts the workbench, drives it through a context preview and an evaluation-gate check, and scans four states with axe-core against WCAG 2.1 A and AA. A violation fails the build; the report is posted on the pull request.
+- **Added `tests/test_web_accessibility.py`.** The half of the gate that needs no browser: a language, title and viewport; one `main` and ordered headings; unique ids with every reference resolving; a name for every control, button and link; valid ARIA; a visible focus ring; and every text colour at 4.5:1 or better on its surface.
+- **Twenty-five text colours were below 4.5:1 and are now above it.** The workbench's muted greys sat between 3.0:1 and 4.4:1 on white, mostly at 8 to 10 pixels. Each was darkened in its own hue until it passed on every surface it is drawn on, including the mint gradient at the top of the page. The two check marks on the dark panels were 2.5:1; they are white on a darker dot. The statement's "no automated check" limitation is replaced by what the gate does and does not cover.
+- **The focus ring was 28% opaque and is now solid.** At that opacity it was about 1.4:1 against white, which is not a visible indicator. It is a 3 px teal outline with a white halo, so it shows on the paper page and on the dark panels.
+- **Three controls were unnamed or ambiguous to a screen reader.** The read-only context preview had no label, and the two unlabelled `aside` elements were indistinguishable in a landmark list. Also, links next to other text are now underlined rather than told apart by colour alone.
+
+## Installable CLI, lint and type checks, pinned Postman counts — 2026-12-10
+
+- **`python3 studio.py solve <task>` crashed in its readable output.** It printed three names that do not exist in that function (`settings`, `label`, `backend`), then sorted `sample_counts` as a list of pairs when the solution carries a mapping. The JSON form was unaffected, which is why no test caught it; the linter found the first half. Two tests now run both forms.
+- **Added `pyproject.toml`.** `python3 -m pip install -e .` puts the `alphaevolve-studio` command on the PATH; `.[dev]` adds pytest, ruff 0.17.7 and mypy 2.4.1. The version is read from `studio.VERSION`, and `tests/test_packaging.py` checks the manifest against the modules and packages on disk.
+- **Added `.github/workflows/lint.yml`.** Ruff (pyflakes, pycodestyle errors and warnings, import order, pyupgrade, comprehensions) and mypy over the CLI modules and packages, both configured in `pyproject.toml`. The wider rule families and line length are not enabled yet.
+- **Pinned the Postman collection's size.** The documents said 72 assertions; the collection has 21 requests, 52 test blocks and 108 assertions. `tests/test_postman_collection.py` counts them from the file and holds every document to them, except the one dated measurement, which now says what it measured.
+- **The seat benchmark asks its question four ways.** The first measurement found that three instruction-tuned models answered CLEAR to nearly everything. `direct`, `fewshot`, `quote` and `think` protocols, a bias-calibrated score and a localization measure now separate a model that agrees with everything from one that cannot see a defect.
+
 ## Divergence guard: every in-container claim is compared with the controller — 2026-12-10
 
 - **The comparison is now part of a run.** `run_task.py` patches the temporary evaluator with a guard (`patch_divergence_guard`, implemented in `studio_trusted/divergence.py`). For the seed and for every evolved candidate the guard recomputes the controller score from the candidate source and compares it with the `scores_to_maximize` the evaluator returns. In `enforce` mode a candidate whose claim exceeds the controller score, or whose score the controller cannot confirm, is rejected by raising the evaluator's own execution error: upstream's step loop logs it and never registers the program. A divergent seed aborts the run. `report` records without changing behaviour. Every comparison is appended to `runs/latest_divergence.jsonl`, and a run that rejected a candidate exits with status 3. Open gap 9 is closed for the wiring; the Docker path of the real evaluator has not run in this workspace.

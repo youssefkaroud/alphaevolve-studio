@@ -1,0 +1,38 @@
+name: Lint and type check
+
+# Ruff and mypy, with the configuration in pyproject.toml. The tools are
+# pinned there, so a local run and this job agree.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Ruff and mypy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install the project with its development tools
+        run: python -m pip install --disable-pip-version-check -e ".[dev]"
+
+      - name: Check the console script starts
+        run: alphaevolve-studio --version
+
+      - name: Lint
+        run: python -m ruff check . --output-format concise
+
+      - name: Type-check
+        run: python -m mypy

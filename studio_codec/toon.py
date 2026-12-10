@@ -22,7 +22,8 @@ import bisect
 import json
 import math
 import re
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 DEFAULT_MAX_BYTES = 1_500_000
 DEFAULT_MAX_LINES = 100_000
@@ -418,7 +419,7 @@ class _FieldNode:
 
     def __init__(self, name: str) -> None:
         self.name = name
-        self.children: list["_FieldNode"] = []
+        self.children: list[_FieldNode] = []
 
 
 class _ArrayHeader:
@@ -1000,11 +1001,12 @@ class _Decoder:
                 raise ToonError(
                     f"Line {line_number}: a keyless fields-bearing header is valid only at the root."
                 )
-            value, cursor = self.decode_array(header, item_depth, cursor)
-            return value, self.merge_item_fields(item_depth, cursor, {}, line_number)
+            items, cursor = self.decode_array(header, item_depth, cursor)
+            return items, self.merge_item_fields(item_depth, cursor, {}, line_number)
         if header is not None and header.key is not None:
             # Keyed first field on the hyphen line opens a scope at depth d+2 (§10).
             scope_depth = item_depth + 1
+            child: Any
             if header.keyed:
                 if header.length > self.max_nodes:
                     raise ToonError(f"Declared length {header.length} exceeds the node budget.")
@@ -1013,8 +1015,8 @@ class _Decoder:
                 child, cursor = self.decode_tabular(header, scope_depth, cursor, row_depth=item_depth + 2)
             else:
                 child, cursor = self.decode_array(header, item_depth + 1, cursor)
-            value = {header.key: child}
-            return value, self.merge_item_fields(item_depth, cursor, value, line_number)
+            scope = {header.key: child}
+            return scope, self.merge_item_fields(item_depth, cursor, scope, line_number)
         parsed = _parse_key_value(body)
         if parsed is None:
             return self.parse_token(body), cursor + 1

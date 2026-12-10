@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
 from bench_qubo import naive_solve, random_problem  # noqa: E402
+
 from studio_search.qubo import exact_solve  # noqa: E402
 
 

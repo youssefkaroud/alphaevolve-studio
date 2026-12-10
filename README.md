@@ -90,6 +90,10 @@ cd alphaevolve-studio
 python3 -m pip install -r requirements-studio.txt
 ```
 
+Optional: `python3 -m pip install -e .` puts an `alphaevolve-studio` command on
+your `PATH`. It is the same CLI, run from the checkout. `python3 -m pip install
+-e ".[dev]"` adds the test, lint and type-check tools.
+
 No Maven, no `npm install`, no CDN, no API key, no external database. The optional
 Spring sidecar needs JDK 17+ and Maven 3.9+.
 
@@ -111,6 +115,7 @@ Windows and macOS are untested.
 | `python3 studio.py solve tasks/interval_scheduling_qaoa` | Run the task's configured solver |
 | `python3 studio.py council tasks/interval_scheduling_qaoa --intent local_solve` | Convene the advisory council |
 | `python3 studio.py ledger rankings --task interval_scheduling_qaoa` | Query recorded scores by trust tier |
+| `alphaevolve-studio --version` | The same CLI through the installed console script (after `pip install -e .`) |
 | `./run_local_studio.sh` | Web workbench on `127.0.0.1:8765` |
 
 The `solve` command optimizes coefficients declared in `task.yaml` on a local

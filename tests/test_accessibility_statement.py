@@ -101,10 +101,14 @@ class WebClaimTests(unittest.TestCase):
 
 
 class HonestyTests(unittest.TestCase):
-    def test_statement_does_not_claim_automated_testing(self) -> None:
-        """The document says there is no axe-core gate. Confirm that is true."""
+    def test_statement_describes_the_automated_gate_that_exists(self) -> None:
+        """The document must describe the gate as it is, and the gate must exist."""
         text = _statement()
-        self.assertIn("No automated accessibility check in CI", text)
+        self.assertIn("axe-core", text)
+        self.assertNotIn("No automated accessibility check in CI", text)
+        workflow = ROOT / ".github" / "workflows" / "accessibility.yml"
+        self.assertTrue(workflow.is_file(), "the statement names a workflow that does not exist")
+        self.assertIn("axe-core", workflow.read_text(encoding="utf-8"))
 
     def test_statement_admits_untested_screen_readers(self) -> None:
         self.assertIn("No screen-reader testing on record", _statement())

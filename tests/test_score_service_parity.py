@@ -150,6 +150,14 @@ def _snake(name: str) -> str:
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
 
 
+def _canon_check(text: str) -> str:
+    return re.sub(r"\s+", " ", text).upper().replace("= 0", "= FALSE")
+
+
+def _canon_view(text: str) -> str:
+    return re.sub(r"\s+", " ", text.replace("IF NOT EXISTS ", "").replace("-1.0e150", "-1e150")).strip()
+
+
 class ScoreServiceParityTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -271,16 +279,12 @@ class ScoreServiceParityTest(unittest.TestCase):
                         self.assertIn(str(domain.MAX_EVALUATIONS), v1_def)
                 self.assertEqual(len(v1_spec["checks"]), len(sqlite_spec["checks"]))
                 for v1_check, sqlite_check in zip(v1_spec["checks"], sqlite_spec["checks"]):
-                    canon = lambda text: re.sub(r"\s+", " ", text).upper().replace("= 0", "= FALSE")
-                    self.assertEqual(canon(v1_check), canon(sqlite_check))
+                    self.assertEqual(_canon_check(v1_check), _canon_check(sqlite_check))
 
         self.assertEqual(_parse_indexes(self.v1_text), _parse_indexes(self.sqlite_text))
         v1_view = self.v1_text[self.v1_text.index("CREATE VIEW model_score_rankings") :]
         sqlite_view = self.sqlite_text[self.sqlite_text.index("CREATE VIEW IF NOT EXISTS model_score_rankings") :]
-        canon_view = lambda text: re.sub(
-            r"\s+", " ", text.replace("IF NOT EXISTS ", "").replace("-1.0e150", "-1e150")
-        ).strip()
-        self.assertEqual(canon_view(v1_view), canon_view(sqlite_view))
+        self.assertEqual(_canon_view(v1_view), _canon_view(sqlite_view))
         rankable = tuple(t for t in domain.TRUST_TIERS if domain.TRUST_TIER_RULES[t]["rankable"])
         self.assertEqual(_enum_check(v1_view), rankable)
 

@@ -8,8 +8,9 @@ import re
 import shutil
 import sys
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 import yaml
 

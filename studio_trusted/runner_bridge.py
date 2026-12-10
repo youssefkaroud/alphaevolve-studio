@@ -21,10 +21,10 @@ from __future__ import annotations
 
 import dataclasses
 import importlib.util
-import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from studio_isolation import IsolationPolicy
 from studio_trusted.contract import ScorerProtocol
@@ -166,8 +166,6 @@ def compare_with_in_container(
     the in-container number is recorded only as a diagnostic. A large divergence
     is exactly the signature of a candidate that manipulated its own evaluator.
     """
-    from studio_trusted.evaluate import TrustedEvaluationError
-
     report: dict[str, Any] = {
         "controllerScore": trusted.primary_value,
         "controllerMetric": trusted.primary_metric,

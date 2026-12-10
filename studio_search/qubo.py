@@ -6,8 +6,9 @@ import bisect
 import cmath
 import math
 import random
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, Mapping
+from typing import Any, Literal
 
 MAX_QAOA_QUBITS = 12
 MAX_EXACT_VARIABLES = 20
@@ -62,7 +63,7 @@ class QUBOProblem:
         object.__setattr__(self, "quadratic", tuple(sorted(normalized)))
 
     @classmethod
-    def from_mapping(cls, data: Mapping[str, Any]) -> "QUBOProblem":
+    def from_mapping(cls, data: Mapping[str, Any]) -> QUBOProblem:
         """Build a problem from ``studio_search.solver.problem``."""
         if not isinstance(data, Mapping):
             raise ValueError("studio_search.solver.problem must be a mapping")
@@ -209,7 +210,7 @@ def exact_solve(problem: QUBOProblem, *, max_variables: int = MAX_EXACT_VARIABLE
     bits = [0] * n
     objective = 0.0
     best_score = -math.inf
-    best: list[str] = []
+    best: list[int] = []
     previous = 0
     assignment_count = 1 << n
 

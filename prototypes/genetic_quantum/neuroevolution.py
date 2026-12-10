@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 # Two hidden layers (4 units each), followed by one output. The 37 genes are
 # row-major weights followed by biases for each layer.

@@ -147,7 +147,7 @@ class StudioServerHarness:
 
         Returns ``(process, stderr_text, port)``. A rejected configuration exits before printing
         anything, so ``port`` is ``None`` and ``stderr_text`` carries the refusal.
-        
+
 
         Used to prove that a malformed security configuration fails closed instead of
         starting with a widened policy. The caller owns the process.

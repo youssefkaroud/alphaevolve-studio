@@ -9,7 +9,8 @@ Canonical/compact JSON stays the default for persistence, digests, and REST.
 from __future__ import annotations
 
 import json
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from . import toon, xml_backbone
 
