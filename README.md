@@ -231,7 +231,7 @@ prototypes/             standalone research demos
 See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports go through
 [SECURITY.md](SECURITY.md); participation is covered by
 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Accessibility barriers have their own
-[issue template](.github/ISSUE_TEMPLATE/accessibility.md).
+[issue template](.github/ISSUE_TEMPLATE/accessibility.yml).
 
 ## License
 
