@@ -32,7 +32,7 @@ from studio_ledger import LedgerError, LedgerStore, resolve_ledger_path
 from studio_search.config import parse_studio_search
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.2.0-dev"
+VERSION = "0.2.0"
 
 try:
     import yaml  # Optional; declared in requirements-studio.txt for full validation.
