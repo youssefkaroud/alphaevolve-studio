@@ -59,7 +59,9 @@ async function scan(page, name) {
 
 try {
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  // axe-core's Playwright integration needs a page from an explicit context.
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
 
   stage = 'loading the page';
   await page.goto(base, { waitUntil: 'networkidle' });
