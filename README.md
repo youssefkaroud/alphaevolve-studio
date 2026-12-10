@@ -113,6 +113,7 @@ Windows and macOS are untested.
 | `python3 studio.py catalog` | List tasks and templates |
 | `python3 studio.py validate` | Validate every task and template |
 | `python3 studio.py solve tasks/interval_scheduling_qaoa` | Run the task's configured solver |
+| `python3 examples/tree_of_asterisks/show_tree.py` | Solve a tiny yes/no problem and print the answer as a tree |
 | `python3 studio.py council tasks/interval_scheduling_qaoa --intent local_solve` | Convene the advisory council |
 | `python3 studio.py ledger rankings --task interval_scheduling_qaoa` | Query recorded scores by trust tier |
 | `alphaevolve-studio --version` | The same CLI through the installed console script (after `pip install -e .`) |

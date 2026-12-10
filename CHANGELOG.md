@@ -2,6 +2,10 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## A first example for a new user: a tree of asterisks — 2026-12-10
+
+- **Added `examples/tree_of_asterisks/`.** A 4 by 5 grid of yes/no cells whose best answer is a tree. `show_tree.py` runs `studio.py solve` on it and draws the result; `make_task.py` writes the problem and can generate a different tree. It needs no Docker, no model and no network, so it is the one end-to-end example that should run on Windows, macOS and Linux alike.
+
 ## Accessibility gate: static checks, an axe-core scan, and a legible palette — 2026-12-10
 
 - **Added `.github/workflows/accessibility.yml`.** It starts the workbench, drives it through a context preview and an evaluation-gate check, and scans four states with axe-core against WCAG 2.1 A and AA. A violation fails the build; the report is posted on the pull request.
