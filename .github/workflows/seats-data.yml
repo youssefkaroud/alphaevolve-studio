@@ -5,6 +5,10 @@ name: Seat data sources
 # which free text and model hosts answer from a runner before a seat training
 # job depends on them. It downloads small probes, prints a report to the job
 # log and summary, and commits nothing.
+#
+# The sandbox cannot read job logs or step summaries (the log host is outside
+# its allow-list), so on a pull request the report is posted as a comment. The
+# comment is updated in place on later runs.
 
 on:
   workflow_dispatch:
@@ -16,6 +20,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write  # only to post or update the report comment
 
 jobs:
   probe:
@@ -24,10 +29,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
@@ -56,3 +61,26 @@ jobs:
         run: |
           python .github/scripts/seat_data_probe.py "$RUNNER_TEMP/models.json" | tee "$RUNNER_TEMP/probe.txt"
           cat "$RUNNER_TEMP/probe.txt" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report on the pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v8
+        env:
+          PROBE_REPORT: ${{ runner.temp }}/probe.txt
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- seat-data-probe -->';
+            const report = fs.readFileSync(process.env.PROBE_REPORT, 'utf8').slice(0, 60000);
+            const body = `${marker}\n### Seat data sources\n\n${report}`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find((comment) => comment.body && comment.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
