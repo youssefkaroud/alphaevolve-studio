@@ -31,6 +31,18 @@ from studio_trusted.runner_bridge import (  # noqa: E402
 )
 
 TASKS = ("sonar_fusion", "studio_budget_patch")
+
+
+def _migrated_tasks() -> tuple[str, ...]:
+    """Every task directory that ships a controller scorer and a sandbox runner."""
+    tasks_dir = ROOT / "tasks"
+    return tuple(
+        sorted(
+            entry.name
+            for entry in tasks_dir.iterdir()
+            if (entry / "scorer.py").is_file() and (entry / "candidate_runner.py").is_file()
+        )
+    )
 NAMESPACES_OK, NAMESPACES_REASON = namespace_support()
 requires_sandbox = pytest.mark.skipif(
     not NAMESPACES_OK, reason=f"namespaces unavailable: {NAMESPACES_REASON}"
@@ -71,12 +83,12 @@ def _primary_metric(task: str) -> str:
 
 @pytest.fixture(scope="module")
 def setups() -> dict:
-    return {task: load_task_setup(ROOT / "tasks" / task) for task in TASKS}
+    return {task: load_task_setup(ROOT / "tasks" / task) for task in _migrated_tasks()}
 
 
 @pytest.fixture(scope="module")
 def container_scores() -> dict:
-    return {task: in_container_score(task) for task in TASKS}
+    return {task: in_container_score(task) for task in _migrated_tasks()}
 
 
 @pytest.mark.parametrize("task", TASKS)
@@ -138,7 +150,7 @@ def _sample_payload(task: str) -> dict:
 
 @requires_sandbox
 @pytest.mark.slow
-@pytest.mark.parametrize("task", TASKS)
+@pytest.mark.parametrize("task", _migrated_tasks())
 def test_controller_reproduces_the_in_container_score(task, setups, container_scores):
     """The decisive parity check: same candidate, same number, independently computed."""
     expected, metric = container_scores[task]
@@ -202,7 +214,19 @@ def _rig_budget() -> str:
 
 @pytest.mark.parametrize(
     "task,expected_metric",
-    [("sonar_fusion", "fusion_score"), ("studio_budget_patch", "budget_patch_score")],
+    [
+        ("sonar_fusion", "fusion_score"),
+        ("studio_budget_patch", "budget_patch_score"),
+        ("interval_scheduling_qaoa", "schedule_quality"),
+    ],
 )
 def test_declared_metric_names(task, expected_metric):
     assert _primary_metric(task) == expected_metric
+
+
+def test_every_migrated_task_has_a_parity_case():
+    """The README's "3/3 parity" holds only if the matrix covers every migrated task."""
+    import evaluation_readiness
+
+    coverage = evaluation_readiness.trusted_scoring_coverage()
+    assert list(_migrated_tasks()) == sorted(coverage["migrated"])

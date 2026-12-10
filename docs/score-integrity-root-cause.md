@@ -96,11 +96,15 @@ schema, NaN, redirected streams, host-file reads, network egress, workspace
 writes, and crashes are all contained; the honest candidate is scored by the
 controller at 30.0 against a computed optimum of 30.0.
 
-**Not established:** the gates remain `False`. `studio_trusted` is not yet
-wired into the upstream runner path, so flipping the declaration would be
-premature; `docker-runtime` is absent; and rlimits are per-process, not cgroup
-caps, so a forking candidate can multiply its allowance. Kernel exploits are out
-of scope for every userspace backend — only a separate VM addresses that.
+**Not established:** the isolation gates remain closed. The `trusted-scoring`
+gate opened on 2026-12-08, after the controller reproduced each task's
+in-container score. `studio_trusted` still does not replace the upstream
+evaluator's score channel: `run_task.py` scores the seed program on the
+controller before the upstream run, and no comparison against the in-container
+claim happens during a run. `docker-runtime` is absent, and rlimits are
+per-process, not cgroup caps, so a forking candidate can multiply its allowance.
+Kernel exploits are out of scope for every userspace backend — only a separate
+VM addresses that.
 
 ## Current boundary and next step
 
