@@ -6,6 +6,10 @@ readiness gates pass. Dry-run, static preflight and request-context preview make
 no model call. With the default ``--trusted-scoring enforce`` they do run the
 task's candidate runner inside the isolation sandbox so the controller can score
 it; ``--trusted-scoring off`` skips that.
+
+During a live run the controller score is compared with every in-container
+claim, for the seed and for each evolved candidate, by the divergence guard
+installed into the temporary evaluator.
 """
 
 import argparse
@@ -225,7 +229,7 @@ def _run_trusted_scoring(
     mode: str,
     dry_run: bool = False,
 ) -> dict | None:
-    """Score the seed program on the controller side and report divergence.
+    """Score the seed program on the controller side before the run starts.
 
     This is the second opinion that makes ``trusted-scoring`` meaningful: the
     candidate's own ``evaluate()`` runs inside the container with the candidate
@@ -237,6 +241,10 @@ def _run_trusted_scoring(
     reported. In ``enforce`` mode a failed trusted score aborts the run before
     any Docker/model work, because continuing would mean acting on a number the
     controller could not confirm.
+
+    The in-container claim does not exist yet at this point. During the run the
+    divergence guard recomputes this score for the seed and for every evolved
+    candidate and compares it with the claim the evaluator returns.
     """
     try:
         from studio_isolation import IsolationPolicy
@@ -279,8 +287,8 @@ def _run_trusted_scoring(
     )
 
     # No in-container claim exists at this point: the upstream evaluator has not
-    # run, so the comparison records the controller score alone. Supplying a claim
-    # here would need a post-run hook that does not exist yet.
+    # run, so the comparison records the controller score alone. The claim is
+    # compared during the run by the guard installed with patch_divergence_guard.
     in_container = None
     comparison = compare_with_in_container(trusted, in_container)
 
@@ -361,6 +369,81 @@ def patch_result_parser(source: Path) -> None:
             "score-integrity behaviour before proceeding."
         )
     source.write_text(text.replace(vulnerable, hardened, 1), encoding="utf-8")
+
+
+def patch_divergence_guard(
+    source: Path,
+    *,
+    mode: str,
+    task: Path,
+    task_name: str,
+    report: Path,
+    timeout: int,
+    memory: str,
+) -> None:
+    """Wrap the temporary evaluator so every in-container claim is compared.
+
+    The upstream evaluator returns ``scores_to_maximize`` computed by the
+    candidate's own ``evaluate()``. The wrapper recomputes the score on the
+    controller side from the same candidate source and compares the two numbers
+    for the seed and for every evolved candidate. ``studio_trusted/divergence.py``
+    defines the two modes and what a rejection does.
+
+    The recomputation is capped at the isolation platform ceiling, which is
+    lower than the evaluator's own per-candidate timeout; the caller is told
+    when the two differ.
+    """
+    from studio_isolation.policy import MAX_WALL_SECONDS
+    from studio_trusted.divergence import parse_memory_limit
+
+    text = source.read_text(encoding="utf-8")
+    if "class DockerEvaluator(" not in text or "from components import exceptions" not in text:
+        raise SystemExit(
+            "Unsupported upstream evaluator layout; the divergence guard was not installed."
+        )
+
+    wall_seconds = timeout + 60
+    if wall_seconds > MAX_WALL_SECONDS:
+        print(
+            f"Trusted scoring: the evaluator allows {timeout}s per candidate but the controller "
+            f"recomputation is capped at {MAX_WALL_SECONDS}s; a slower candidate cannot be confirmed.",
+            file=sys.stderr,
+        )
+    config = {
+        "mode": mode,
+        "taskDir": str(task),
+        "taskName": task_name,
+        "reportPath": str(report),
+        "wallSeconds": min(wall_seconds, MAX_WALL_SECONDS),
+        "memoryBytes": parse_memory_limit(memory),
+    }
+    guard = (
+        "\n\n# Studio divergence guard (generated copy; see THIRD_PARTY_NOTICES.md).\n"
+        "import sys as _studio_sys\n"
+        f"_studio_sys.path.insert(0, {str(HERE)!r})\n"
+        "from studio_trusted.divergence import install_guard as _studio_install_guard\n"
+        f"_studio_install_guard(DockerEvaluator, {config!r}, exceptions.CodeExecutionError)\n"
+    )
+    updated = text + guard
+    try:
+        compile(updated, str(source), "exec")
+    except SyntaxError as exc:
+        raise SystemExit(f"Patched upstream evaluator did not compile: {exc}") from exc
+    source.write_text(updated, encoding="utf-8")
+
+
+def summarise_divergence_report(report: Path) -> tuple[int, int] | None:
+    """Return ``(compared, rejected)`` for a run, or ``None`` when unreadable."""
+    from studio_trusted.divergence import DivergenceGuardError, read_report
+
+    if not report.is_file():
+        return None
+    try:
+        records = read_report(report)
+    except (DivergenceGuardError, OSError, UnicodeError) as error:
+        print(f"Trusted scoring: could not read {report}: {error}", file=sys.stderr)
+        return None
+    return len(records), sum(1 for record in records if record.get("rejected"))
 
 
 def patch_genetic_candidate_search(
@@ -525,8 +608,9 @@ def main() -> None:
             "Controller-side rescoring of candidate DATA. 'report' scores the candidate in "
             "isolation and logs the controller result; 'enforce' additionally refuses to "
             "continue when the controller cannot score the candidate (infeasible solution "
-            "or failed sandbox). The in-container claim is not compared here: it does not "
-            "exist until the upstream evaluator has run. 'off' disables the second opinion."
+            "or failed sandbox). Before the run there is no in-container claim to compare; "
+            "during the run a guard recomputes the controller score for the seed and for "
+            "every candidate and compares it with the evaluator's claim. 'off' disables both."
         ),
     )
     parser.add_argument(
@@ -640,12 +724,31 @@ def main() -> None:
             dry_run=args.dry_run,
         )
 
+    divergence_report = (
+        Path(os.environ["STUDIO_DIVERGENCE_REPORT"]).expanduser()
+        if os.environ.get("STUDIO_DIVERGENCE_REPORT")
+        else task / "runs" / "latest_divergence.jsonl"
+    )
+    if args.trusted_scoring != "off" and not args.dry_run:
+        # A report left by an earlier run must not be summarised as this one's.
+        divergence_report.unlink(missing_ok=True)
+
     with tempfile.TemporaryDirectory(prefix="alphaevolve-task-") as temp_name:
         temp_src = Path(temp_name) / "src"
         shutil.copytree(official_src, temp_src)
         install_provider_adapter(temp_src / "components" / "llm_client.py", provider)
         patch_evaluator(temp_src / "alpha_evolve.py", args.eval_timeout, args.eval_memory)
         patch_result_parser(temp_src / "components" / "evaluator_client.py")
+        if args.trusted_scoring != "off":
+            patch_divergence_guard(
+                temp_src / "components" / "evaluator_client.py",
+                mode=args.trusted_scoring,
+                task=task,
+                task_name=task.name,
+                report=divergence_report,
+                timeout=args.eval_timeout,
+                memory=args.eval_memory,
+            )
         if (
             not args.eval_only
             and search_config is not None
@@ -689,7 +792,15 @@ def main() -> None:
                 mem_limit=args.eval_memory,
                 requirements_path=str(requirements),
             )
-            scores, artifacts = evaluator.run(program.read_text(encoding="utf-8"))
+            rejection = getattr(DockerEvaluator, "StudioDivergenceRejection", None)
+            try:
+                scores, artifacts = evaluator.run(program.read_text(encoding="utf-8"))
+            except Exception as exc:
+                if rejection is None or not isinstance(exc, rejection):
+                    raise
+                raise SystemExit(
+                    f"Trusted scoring ({args.trusted_scoring}): {exc}; see {divergence_report}"
+                ) from exc
             print(json.dumps({"scores_to_maximize": scores, "output_artifacts": artifacts}, indent=2))
             return
 
@@ -750,6 +861,17 @@ def main() -> None:
             except subprocess.TimeoutExpired:
                 print(f"Run exceeded {args.timeout}s; inspect {log_path}", file=sys.stderr)
                 raise SystemExit(124)
+        if args.trusted_scoring != "off":
+            summary = summarise_divergence_report(divergence_report)
+            if summary is not None:
+                compared, rejected = summary
+                print(
+                    f"Trusted scoring: {compared} in-container claim(s) compared with the "
+                    f"controller score, {rejected} rejected; {divergence_report}",
+                    file=sys.stderr,
+                )
+                if rejected and args.trusted_scoring == "enforce" and completed.returncode == 0:
+                    raise SystemExit(3)
         raise SystemExit(completed.returncode)
 
 

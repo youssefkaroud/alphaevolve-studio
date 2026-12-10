@@ -135,8 +135,14 @@ def score_candidate_source(
     setup: TaskTrustedSetup,
     policy: IsolationPolicy | None = None,
     seed: int | None = None,
+    require_probe: bool = False,
 ) -> TrustedEvaluation:
-    """Run the task's data extraction in the sandbox and score the result."""
+    """Run the task's data extraction in the sandbox and score the result.
+
+    ``require_probe`` asks the sandbox to prove its boundary with a live
+    hostile probe before the candidate runs. The preflight leaves it off; the
+    per-candidate divergence guard turns it on.
+    """
     composed = setup.compose(candidate_source)
     return evaluate_candidate(
         composed,
@@ -146,7 +152,7 @@ def score_candidate_source(
         scorer_source=setup.scorer_source,
         policy=policy,
         seed=seed,
-        require_probe=False,
+        require_probe=require_probe,
     )
 
 

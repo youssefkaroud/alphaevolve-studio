@@ -211,7 +211,10 @@ class RunTaskProviderIntegrationTests(unittest.TestCase):
             )
             (components / "evaluator_client.py").write_text(
                 "import json\n"
-                "class DockerEvaluator:\n"
+                "from components import exceptions\n"
+                "class BaseEvaluator:\n"
+                "  pass\n"
+                "class DockerEvaluator(BaseEvaluator):\n"
                 "  _RESULT_SEPARATOR = '---'\n"
                 "  def _parse_result(self, output: str) -> Any:\n"
                 "    \"\"\"Parses the result from container stdout.\"\"\"\n"

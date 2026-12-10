@@ -187,6 +187,79 @@ class BudgetOverrideTests(unittest.TestCase):
                 run_task.patch_budget(config, 0)
 
 
+class DivergenceGuardPatchTests(unittest.TestCase):
+    UPSTREAM = (
+        "from components import exceptions\n\n\n"
+        "class BaseEvaluator:\n"
+        "    pass\n\n\n"
+        "class DockerEvaluator(BaseEvaluator):\n"
+        "    def run(self, code, parent_output=None):\n"
+        "        return {'score': 1.0}, None\n"
+    )
+
+    def _patch(self, text: str, **overrides) -> str:
+        task = Path(self._temp.name) / "task"
+        task.mkdir(exist_ok=True)
+        source = Path(self._temp.name) / "evaluator_client.py"
+        source.write_text(text, encoding="utf-8")
+        arguments = {
+            "mode": "enforce",
+            "task": task,
+            "task_name": "demo",
+            "report": Path(self._temp.name) / "divergence.jsonl",
+            "timeout": 120,
+            "memory": "512m",
+        }
+        arguments.update(overrides)
+        run_task.patch_divergence_guard(source, **arguments)
+        return source.read_text(encoding="utf-8")
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+
+    def test_guard_patch_appends_a_compiling_wrapper(self) -> None:
+        updated = self._patch(self.UPSTREAM)
+
+        compile(updated, "patched-evaluator.py", "exec")
+        self.assertTrue(updated.startswith(self.UPSTREAM), "the upstream copy must be unchanged")
+        self.assertIn("from studio_trusted.divergence import install_guard", updated)
+        self.assertIn("_studio_install_guard(DockerEvaluator,", updated)
+        self.assertIn("exceptions.CodeExecutionError", updated)
+        self.assertIn("'mode': 'enforce'", updated)
+        self.assertIn("'taskName': 'demo'", updated)
+        self.assertIn("'wallSeconds': 180", updated)
+        self.assertIn("'memoryBytes': 536870912", updated)
+
+    def test_guard_patch_caps_the_recomputation_at_the_platform_ceiling(self) -> None:
+        updated = self._patch(self.UPSTREAM, timeout=2000)
+
+        self.assertIn("'wallSeconds': 300", updated)
+
+    def test_guard_patch_fails_closed_for_unrecognized_upstream_layout(self) -> None:
+        for text in (
+            "class DockerEvaluator:\n    pass\n",
+            "from components import exceptions\n",
+            "from components import exceptions\n\n\nclass OtherEvaluator:\n    pass\n",
+        ):
+            with self.subTest(text=text), self.assertRaisesRegex(
+                SystemExit, "Unsupported upstream evaluator layout"
+            ):
+                self._patch(text)
+
+    def test_divergence_report_summary_counts_rejections(self) -> None:
+        report = Path(self._temp.name) / "divergence.jsonl"
+        self.assertIsNone(run_task.summarise_divergence_report(report))
+
+        report.write_text(
+            '{"rejected": false}\n{"rejected": true}\n\n{"rejected": false}\n', encoding="utf-8"
+        )
+        self.assertEqual(run_task.summarise_divergence_report(report), (3, 1))
+
+        report.write_text('{"rejected": false}\nnot json\n', encoding="utf-8")
+        self.assertIsNone(run_task.summarise_divergence_report(report))
+
+
 class RunAuthorizationTests(unittest.TestCase):
     def test_live_model_run_requires_explicit_authorization_even_with_key(self) -> None:
         with self.assertRaisesRegex(SystemExit, "allow-paid-model-calls"):
