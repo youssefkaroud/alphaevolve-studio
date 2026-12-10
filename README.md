@@ -168,7 +168,7 @@ may run. It fails closed, and it reads evidence rather than a constant.
 
 | Gate | State | Why |
 | :--- | :--- | :--- |
-| `trusted-scoring` | **ready** | 3/3 tasks score on the host, exact parity with each in-container evaluator |
+| `trusted-scoring` | **ready** | 3/3 tasks score on the host, exact parity with each in-container evaluator; every in-container claim is compared with the controller during a run |
 | `isolation-integration` | blocked | Namespaces contain all 14 adversarial cases; the Docker/cgroup boundary has not run |
 | `docker-runtime` | missing | No Docker on this host |
 | `official-runner` | `not-configured` | No separate `ALPHAEVOLVE_REPO` checkout |
@@ -181,6 +181,10 @@ python3 evaluation_readiness.py      # live state, read from the gates
 
 - **Candidate execution is blocked.** `--trusted-scoring` defaults to `enforce`; a
   non-dry run refuses to continue when the controller cannot confirm a score.
+- **A forged score never enters the database.** During a run the evaluator's
+  claim is compared with the controller's recomputed score for the seed and for
+  every candidate; in `enforce` mode a claim the controller does not confirm is
+  rejected and the run exits with status 3.
 - **No credentials in the browser or REST layer.** The API has no key field,
   rejects credential headers, and makes no provider calls.
 - **Paid model calls need explicit per-run consent** via `--allow-paid-model-calls`.

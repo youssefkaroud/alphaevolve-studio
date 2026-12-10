@@ -9,6 +9,11 @@ the score is 1.0". It can only express policy. Every number — mean error,
 coverage, efficiency, fusion score — is recomputed below by iterating exactly
 the batches in ``program.py`` and calling the candidate's decisions as a lookup.
 
+Two decision arrays are needed, because ``evaluate()`` uses the candidate's
+policy twice: ``accepted`` holds the decisions on the noisy traces and the
+outlier-replay windows, and ``cleanAccepted`` the decisions on the clean traces,
+which are the candidate's own reference estimates and its coverage.
+
 If the candidate emits decisions of the wrong length or type, that is a data
 violation and the run fails closed.
 """
@@ -28,6 +33,7 @@ BATCHES = 120
 SAMPLES_PER_BATCH = 7
 TRACE_SEEDS = 12
 TOTAL_SAMPLES = TRACE_SEEDS * (BATCHES * SAMPLES_PER_BATCH + 35)
+CLEAN_SAMPLES = TRACE_SEEDS * BATCHES * SAMPLES_PER_BATCH
 NOISE_SIGMA = 5.0
 
 
@@ -78,28 +84,47 @@ class SonarFusionScorer:
                     f"got {type(decision).__name__}"
                 )
 
-        metrics = self._recompute(decisions)
+        clean_decisions = solution.get("cleanAccepted")
+        if clean_decisions is None:
+            raise CandidateDataError("solution must contain a 'cleanAccepted' array")
+        if not isinstance(clean_decisions, list):
+            raise CandidateDataError("'cleanAccepted' must be an array of booleans")
+        if len(clean_decisions) != CLEAN_SAMPLES:
+            raise CandidateDataError(
+                f"'cleanAccepted' must have exactly {CLEAN_SAMPLES} entries "
+                f"(one per clean-trace sample), got {len(clean_decisions)}"
+            )
+        for position, decision in enumerate(clean_decisions):
+            if not isinstance(decision, bool):
+                raise CandidateDataError(
+                    f"'cleanAccepted'[{position}] must be a boolean, "
+                    f"got {type(decision).__name__}"
+                )
+
+        metrics = self._recompute(decisions, clean_decisions)
         violations: tuple[str, ...] = ()
         return metrics, violations
 
-    def _recompute(self, decisions: list[bool]) -> dict[str, float]:
+    def _recompute(self, decisions: list[bool], clean_decisions: list[bool]) -> dict[str, float]:
         """Reproduce ``evaluate()`` with the candidate's decisions applied.
 
         Ported faithfully from ``tasks/sonar_fusion/program.py``, including the
         second phase that replays a common outlier distribution over 35-sample
         windows. The candidate's decisions replace the live ``accept_sample()``
-        call in both phases; every number is recomputed here.
+        call in both phases; every number is recomputed here. The reference
+        estimate of each batch is the candidate's own estimate on the clean
+        trace, exactly as ``evaluate()`` computes it.
         """
         errors: list[float] = []
         counts: list[int] = []
         cursor = 0
+        clean_cursor = 0
 
         def estimates(trace, decisions_slice):
             out = []
             accepted: list[float] = []
             for offset, (index, sample) in enumerate(trace):
-                take = True if decisions_slice is None else decisions_slice[offset]
-                if take:
+                if decisions_slice[offset]:
                     accepted.append(sample)
                 if index == SAMPLES_PER_BATCH - 1 or offset == len(trace) - 1:
                     mean = sum(accepted) / len(accepted) if accepted else -1000.0
@@ -110,7 +135,9 @@ class SonarFusionScorer:
         for seed in range(TRACE_SEEDS):
             clean = _sensor_trace(seed, noisy=False)
             noisy = _sensor_trace(seed, noisy=True)
-            truth_pairs = estimates(clean, None)  # ground truth: accept everything
+            clean_span = len(clean)
+            truth_pairs = estimates(clean, clean_decisions[clean_cursor : clean_cursor + clean_span])
+            clean_cursor += clean_span
             span = len(noisy)
             observed_pairs = estimates(noisy, decisions[cursor : cursor + span])
             cursor += span
@@ -145,9 +172,17 @@ class SonarFusionScorer:
                 f"'accepted' length {len(decisions)} does not match the "
                 f"{cursor} decisions the task consumes"
             )
+        if clean_cursor != len(clean_decisions):
+            raise CandidateDataError(
+                f"'cleanAccepted' length {len(clean_decisions)} does not match the "
+                f"{clean_cursor} decisions the task consumes"
+            )
 
-        # Coverage is checked against the clean trace, exactly as the task does.
-        clean_pairs = estimates(_sensor_trace(0, noisy=False), None)
+        # Coverage is the candidate's own evidence on the clean trace of seed 0,
+        # exactly as the task measures it.
+        clean_pairs = estimates(
+            _sensor_trace(0, noisy=False), clean_decisions[: BATCHES * SAMPLES_PER_BATCH]
+        )
         coverage = sum(1 for _mean, count in clean_pairs if count) / float(BATCHES)
         mean_error = sum(errors) / max(1, len(errors))
         robust_error = 1.0 / (1.0 + mean_error / 5.0)

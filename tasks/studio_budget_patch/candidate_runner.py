@@ -1,8 +1,10 @@
 """Extract patch OUTPUT DATA from a budget-patch candidate. Runs in the sandbox.
 
 The candidate exposes ``update_budget_text(text, budget) -> str``. This runner
-feeds it every case (valid first, then invalid), records the returned text or an
-error marker, and emits that list as data. It contains no reference
+feeds it every case (valid first, then invalid) and emits, as data, the text it
+returned and whether it raised. ``raised`` distinguishes the three outcomes
+``evaluate()`` distinguishes: ``"returned"``, ``"ValueError"`` (the only
+rejection the task credits), or ``"OtherError"``. It contains no reference
 implementation and no scoring logic, so it cannot judge the candidate.
 """
 
@@ -12,7 +14,6 @@ import json
 import sys
 
 SOLUTION_SCHEMA = "studio.solution/v1"
-ERROR_MARKER = "__STUDIO_ERROR__"
 
 #: Must match ``tasks/studio_budget_patch/scorer.py``.
 VALID_CASES = 64
@@ -63,20 +64,25 @@ def main(argv: list[str] | None = None) -> int:
         ("name: outside_section\nbudget:\n  num_coroutines: 1\nmetadata: {}\n  num_llm_calls: 887\n", 5),
     ]
 
+    cases = [make_case(seed) for seed in range(VALID_CASES)] + list(invalid_cases)
     outputs: list[str] = []
-    for seed in range(VALID_CASES):
-        text, requested = make_case(seed)
+    raised: list[str] = []
+    for text, requested in cases:
         try:
             outputs.append(str(update(text, requested)))
-        except Exception:  # noqa: BLE001 - a raise is a legitimate rejection
-            outputs.append(ERROR_MARKER)
-    for text, requested in invalid_cases:
-        try:
-            outputs.append(str(update(text, requested)))
-        except Exception:  # noqa: BLE001
-            outputs.append(ERROR_MARKER)
+            raised.append("returned")
+        except ValueError:
+            outputs.append("")
+            raised.append("ValueError")
+        except Exception:  # noqa: BLE001 - reported as data, never judged here
+            outputs.append("")
+            raised.append("OtherError")
 
-    sys.stdout.write(json.dumps({"schema": SOLUTION_SCHEMA, "solution": {"outputs": outputs}}))
+    sys.stdout.write(
+        json.dumps(
+            {"schema": SOLUTION_SCHEMA, "solution": {"outputs": outputs, "raised": raised}}
+        )
+    )
     return 0
 
 
