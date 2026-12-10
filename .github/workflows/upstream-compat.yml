@@ -1,0 +1,53 @@
+name: Upstream compatibility
+
+# The runner patches a temporary copy of the upstream AlphaEvolve source by
+# exact text anchors, last inspected against snapshot c426949. If upstream moves
+# those anchors, the runner refuses to start. This workflow notices that on a
+# schedule instead of at the next real run. It executes no candidate code and
+# calls no model: --dry-run with --trusted-scoring off only validates the task
+# and applies the patches to a temporary copy.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "run_task.py"
+      - "studio_search/genetic_population.py"
+      - "studio_providers/**"
+      - "tasks/**/task.yaml"
+      - ".github/workflows/upstream-compat.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    name: Upstream AlphaEvolve dry run (no execution, no model call)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install optional local YAML validator
+        run: python -m pip install --disable-pip-version-check -r requirements-studio.txt
+
+      - name: Clone the upstream AlphaEvolve checkout
+        run: git clone --depth 1 https://github.com/google-deepmind/alphaevolve.git "$RUNNER_TEMP/alphaevolve"
+
+      - name: Record the upstream commit
+        run: git -C "$RUNNER_TEMP/alphaevolve" rev-parse HEAD
+
+      - name: Dry-run every task against the upstream source
+        run: |
+          for task in tasks/*/; do
+            echo "== $task"
+            python run_task.py "$task" --repo "$RUNNER_TEMP/alphaevolve" --dry-run --trusted-scoring off
+          done

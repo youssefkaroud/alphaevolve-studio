@@ -2,8 +2,10 @@
 """Prepare or, once approved, run an AlphaEvolve task through the local runner.
 
 Candidate execution currently fails closed until trusted-scoring and isolation
-readiness gates pass. Dry-run, static preflight and request-context preview are
-available without executing task code or calling a model provider.
+readiness gates pass. Dry-run, static preflight and request-context preview make
+no model call. With the default ``--trusted-scoring enforce`` they do run the
+task's candidate runner inside the isolation sandbox so the controller can score
+it; ``--trusted-scoring off`` skips that.
 """
 
 import argparse
@@ -232,9 +234,9 @@ def _run_trusted_scoring(
     cannot reach.
 
     Never raises for a scoring problem: a failure to score is recorded and
-    reported. In ``enforce`` mode a divergence or a failed trusted score aborts
-    the run before any Docker/model work, because continuing would mean acting
-    on a number the controller could not confirm.
+    reported. In ``enforce`` mode a failed trusted score aborts the run before
+    any Docker/model work, because continuing would mean acting on a number the
+    controller could not confirm.
     """
     try:
         from studio_isolation import IsolationPolicy
@@ -276,10 +278,9 @@ def _run_trusted_scoring(
         policy=IsolationPolicy(wall_seconds=60, cpu_seconds=40),
     )
 
-    # The seed's own in-container claim, computed WITHOUT executing candidate
-    # code on the host: the same module is imported in a subprocess-free path
-    # only when it is the shipped seed. For arbitrary candidates this is None
-    # and the comparison simply records the controller score.
+    # No in-container claim exists at this point: the upstream evaluator has not
+    # run, so the comparison records the controller score alone. Supplying a claim
+    # here would need a post-run hook that does not exist yet.
     in_container = None
     comparison = compare_with_in_container(trusted, in_container)
 
@@ -304,7 +305,7 @@ def _run_trusted_scoring(
         raise SystemExit(
             "Refusing to continue with --trusted-scoring enforce: the controller could not "
             "confirm the candidate's score ("
-            + (trusted.failure or "in-container score exceeds the controller score")
+            + (trusted.failure or "the controller did not confirm a feasible score")
             + "). No Docker container or model call was started."
         )
 
@@ -522,9 +523,10 @@ def main() -> None:
         default="enforce",
         help=(
             "Controller-side rescoring of candidate DATA. 'report' scores the candidate in "
-            "isolation and logs any divergence from the in-container claim without changing "
-            "behaviour; 'enforce' refuses to continue when the container's claimed score "
-            "exceeds the controller score; 'off' disables the second opinion."
+            "isolation and logs the controller result; 'enforce' additionally refuses to "
+            "continue when the controller cannot score the candidate (infeasible solution "
+            "or failed sandbox). The in-container claim is not compared here: it does not "
+            "exist until the upstream evaluator has run. 'off' disables the second opinion."
         ),
     )
     parser.add_argument(

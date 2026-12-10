@@ -21,7 +21,7 @@ Studio's [score-integrity root-cause note](score-integrity-root-cause.md) docume
 | Interactive contract | [`local_studio/web/openapi.yaml`](../local_studio/web/openapi.yaml), [`local_studio/web/swagger/`](../local_studio/web/swagger/) | OAS 3.0.3 spec + offline vendored Swagger UI at `/docs` |
 | Optional sidecar | [`services/score-service/`](../services/score-service/) | Spring Boot 3.3 / Java 17 + JPA + Flyway implementation of the same domain on H2 (PostgreSQL mode) or PostgreSQL/Supabase |
 
-Default loopback startup (`./run_local_studio.sh`) still needs only **JDK 11+ and Python 3.10+ stdlib** (`PyYAML` is used for task YAML). Maven, npm install, a CDN, an external database server, and API keys are not required.
+Default loopback startup (`./run_local_studio.sh`) still needs only **JDK 11+ and Python 3.11+ stdlib** (`PyYAML` is used for task YAML). Maven, npm install, a CDN, an external database server, and API keys are not required.
 
 ## The five council seats
 

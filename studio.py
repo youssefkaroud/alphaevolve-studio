@@ -33,6 +33,9 @@ from studio_search.config import parse_studio_search
 
 HERE = Path(__file__).resolve().parent
 VERSION = "0.2.0"
+#: Oldest interpreter the project supports. The previous floor reached
+#: end-of-life on 2026-10-01.
+MIN_PYTHON = (3, 11)
 
 try:
     import yaml  # Optional; declared in requirements-studio.txt for full validation.
@@ -307,8 +310,11 @@ def _doctor(repo_arg: str | None, probe_docker: bool) -> int:
     print("=" * 75)
     issues = 0
 
-    python_ok = sys.version_info >= (3, 10)
-    print(f"{'OK' if python_ok else 'WARN'}  Python {sys.version.split()[0]} (requires 3.10+)")
+    python_ok = sys.version_info >= MIN_PYTHON
+    print(
+        f"{'OK' if python_ok else 'WARN'}  Python {sys.version.split()[0]} "
+        f"(requires {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+)"
+    )
     if not python_ok:
         issues += 1
 

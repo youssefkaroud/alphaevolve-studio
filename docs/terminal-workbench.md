@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- Python 3.10 or newer.
+- Python 3.11 or newer.
 - The official AlphaEvolve clone for dry runs; pass it with `--repo` or set `ALPHAEVOLVE_REPO`.
 - Docker is a future execution prerequisite, but `--eval-only` and live candidate runs are currently blocked until trusted-scoring and adversarial-isolation gates pass. The `doctor` command checks for the CLI; only `--probe-docker` contacts the local Docker daemon.
 - Optional PyYAML for full safe YAML parsing and task-schema checks:

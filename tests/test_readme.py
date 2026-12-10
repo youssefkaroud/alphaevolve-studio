@@ -15,6 +15,7 @@ document's internal consistency, which is where real breakage originates.
 
 from __future__ import annotations
 
+import os
 import re
 import unittest
 from pathlib import Path
@@ -143,6 +144,108 @@ class ClaimTests(unittest.TestCase):
         for pattern in (r"\bI \b", r"\bmy \b", r"\bI've\b", r"\bmy\b"):
             with self.subTest(pattern=pattern):
                 self.assertIsNone(re.search(pattern, prose))
+
+    def test_diagram_parity_label_matches_scorer_coverage(self) -> None:
+        """The "3/3 parity" label is a claim about migrated tasks, so derive it."""
+        import evaluation_readiness
+
+        coverage = evaluation_readiness.trusted_scoring_coverage()
+        expected = (len(coverage["migrated"]), len(coverage["migrated"]) + len(coverage["legacy"]))
+        quoted = {(int(a), int(b)) for a, b in re.findall(r"(\d+)/(\d+) parity", _readme())}
+        self.assertTrue(quoted, "the diagram states no parity label")
+        for pair in sorted(quoted):
+            with self.subTest(quoted=pair):
+                self.assertEqual(
+                    pair,
+                    expected,
+                    f"README claims {pair[0]}/{pair[1]} parity; coverage is {expected[0]}/{expected[1]}",
+                )
+        table = {(int(a), int(b)) for a, b in re.findall(r"(\d+)/(\d+) tasks score on the host", _readme())}
+        for pair in sorted(table):
+            with self.subTest(table=pair):
+                self.assertEqual(pair, expected, "the gate table's task count disagrees with coverage")
+
+    def test_diagram_containment_label_matches_the_evidence(self) -> None:
+        """The "14/14 contained" label must match the recorded adversarial matrix."""
+        import json
+
+        import evaluation_readiness
+
+        path = Path(os.environ.get(evaluation_readiness.EVIDENCE_ENV) or evaluation_readiness.DEFAULT_EVIDENCE_PATH)
+        if not path.is_absolute():
+            path = ROOT / path
+        evidence = json.loads(path.read_text(encoding="utf-8"))
+        self.assertTrue(evidence.get("safe"), "the evidence file does not record a contained matrix")
+        expected = (int(evidence["passed"]), int(evidence["total"]))
+        quoted = {(int(a), int(b)) for a, b in re.findall(r"(\d+)/(\d+) contained", _readme())}
+        self.assertTrue(quoted, "the diagram states no containment label")
+        for pair in sorted(quoted):
+            with self.subTest(quoted=pair):
+                self.assertEqual(
+                    pair,
+                    expected,
+                    f"README claims {pair[0]}/{pair[1]} contained; the evidence records {expected[0]}/{expected[1]}",
+                )
+        row = next((line for line in _readme().splitlines() if "`isolation-integration`" in line), "")
+        self.assertTrue(row, "README has no isolation-integration row")
+        match = re.search(r"contain all (\d+) adversarial cases", row)
+        self.assertIsNotNone(match, "the isolation row does not state a case count")
+        self.assertEqual(
+            int(match.group(1)),
+            expected[1],
+            "the isolation row's case count disagrees with the evidence",
+        )
+        backend = ((evidence.get("backend") or {}).get("probe") or {}).get("name")
+        self.assertIn(
+            str(backend).lower(),
+            row.lower(),
+            "the isolation row does not name the backend the evidence records",
+        )
+
+    def test_readme_identifiers_exist_in_the_code(self) -> None:
+        """A backticked camelCase identifier in the README must exist in the code.
+
+        ``evaluationAllowed`` was published in the README while the gate reports
+        ``executionAllowed``. No test read the prose identifiers, so nothing
+        caught it.
+        """
+        tokens = sorted(set(re.findall(r"`([a-z][a-z0-9]*(?:[A-Z][A-Za-z0-9]*)+)`", _readme())))
+        self.assertTrue(tokens, "README has no camelCase identifiers to check")
+        suffixes = {".py", ".java", ".yaml", ".yml", ".sql", ".js", ".html"}
+        skipped = {".venv", ".git", "build", "vendor", "node_modules", "__pycache__"}
+        chunks: list[str] = []
+        for directory, subdirs, files in os.walk(ROOT):
+            subdirs[:] = [name for name in subdirs if name not in skipped]
+            for name in files:
+                if Path(name).suffix in suffixes:
+                    chunks.append((Path(directory) / name).read_text(encoding="utf-8", errors="ignore"))
+        corpus = "\n".join(chunks)
+        for token in tokens:
+            with self.subTest(token=token):
+                self.assertIn(token, corpus, f"README names {token}, which no source file contains")
+
+    def test_supported_python_floor_is_consistent(self) -> None:
+        """The advertised floor is the one the CLI enforces, and the retired one is gone."""
+        import studio
+
+        major, minor = studio.MIN_PYTHON
+        self.assertEqual((major, minor), (3, 11), "the floor changed; update the badge and this pin")
+        self.assertIn(f"python-{major}.{minor}%2B", _readme())
+        retired = re.compile(r"(?<![\d.])3\.10(?![\d])")
+        files = [
+            README,
+            ROOT / "CONTRIBUTING.md",
+            ROOT / "SUPPORT.md",
+            ROOT / "studio.py",
+            ROOT / "studio_council" / "context.py",
+            *sorted((ROOT / "docs").glob("*.md")),
+        ]
+        for path in files:
+            with self.subTest(path=path.name):
+                self.assertIsNone(
+                    retired.search(path.read_text(encoding="utf-8")),
+                    f"{path.name} still names the retired interpreter",
+                )
 
 
 if __name__ == "__main__":

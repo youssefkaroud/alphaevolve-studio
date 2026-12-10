@@ -5,7 +5,7 @@
 **Author, validate, and score optimization tasks — locally, with the gate closed by default.**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.10%2B-3776AB.svg)](requirements-studio.txt)
+[![Python](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](requirements-studio.txt)
 [![Java](https://img.shields.io/badge/java-17%2B-007396.svg)](services/score-service)
 [![CI](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml/badge.svg?branch=main)](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml)
 [![Execution](https://img.shields.io/badge/candidate%20execution-blocked-critical.svg)](evaluation_readiness.py)
@@ -76,12 +76,12 @@ flowchart LR
     classDef trust fill:#1f2937,stroke:#ef4444,color:#e5e7eb
 ```
 
-The red box is the point. `evaluationAllowed` is `false` and stays that way until
+The red box is the point. `executionAllowed` is `false` and stays that way until
 three gates pass. Everything else in the diagram works today.
 
 ## Install
 
-Studio needs Python 3.10+ and a JDK 11+ for the web workbench. There is one
+Studio needs Python 3.11+ and a JDK 11+ for the web workbench. There is one
 runtime dependency, used for YAML parsing.
 
 ```bash
@@ -92,6 +92,14 @@ python3 -m pip install -r requirements-studio.txt
 
 No Maven, no `npm install`, no CDN, no API key, no external database. The optional
 Spring sidecar needs JDK 17+ and Maven 3.9+.
+
+### Supported platforms
+
+CI runs the suite on Linux with Python 3.11 and 3.15 and Temurin 17. The CLI,
+ledger, and solvers are plain Python. The web workbench needs a JDK 11+ and is
+started by Bash scripts. The namespaces isolation backend needs Linux user
+namespaces; the Docker backend is the portable path and has not run yet.
+Windows and macOS are untested.
 
 ## Try it
 

@@ -103,6 +103,36 @@ jobs:
           smoke 2>&1 | defuse | tee "$log"
           exit "${PIPESTATUS[0]}"
 
+  python-latest:
+    name: Python 3.15 compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.15
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+
+      - name: Install optional local YAML validator
+        run: python -m pip install --disable-pip-version-check -r requirements-studio.txt
+
+      - name: Run unit tests (no JDK; JDK-dependent tests skip)
+        shell: bash
+        run: |
+          set +e
+          log="$RUNNER_TEMP/pytest.log"
+          defuse() { sed -E 's/^([[:space:]]*)::/\1\\:\\:/'; }
+          python -m pip install --disable-pip-version-check -r requirements-dev.txt
+          python -m pytest tests -q 2>&1 | defuse | tee "$log"
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then
+            python .github/scripts/publish_failure_output.py "$log" "$rc" --label pytest
+          fi
+          exit "$rc"
+
   score-service:
     name: Spring score sidecar (Flyway + Hibernate validate + MockMvc)
     runs-on: ubuntu-latest

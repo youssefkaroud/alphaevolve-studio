@@ -4,6 +4,8 @@
 **Scope:** standalone AlphaEvolve Studio workbench at base `9b9594d` plus the provenance ledger, five-mindset advisory council, live OpenAPI/Swagger contract, rerunnable Postman suite, and optional Spring Boot score sidecar.  
 **Boundary:** AlphaEvolve Studio is independent and is **not affiliated with, endorsed by, or maintained by Google DeepMind**. This review is an engineering self-assessment against runnable local checks — not evaluator-security certification, upstream review, or a benchmark study.
 
+**Snapshot:** the figures below are those of 2026-12-08 and are not revised as the suite grows; the live count is whatever CI reports on `main`.
+
 ## Verdict
 
 **`approve_local` for offline use** (task authoring/scaffolding, static validation, request-size preview, bounded declarative QUBO solving, advisory council deliberation/prompt packs, and trust-tiered observation recording).
@@ -43,11 +45,11 @@ executes `program.py`.
 
 ## Verified evidence vs. unverified claims
 
-All results below are from commands actually executed on 2026-12-08 (Python suite **212/212**, wire-format suite **15/15**, Newman **21 requests / 72 assertions twice**): Python/Java-workbench checks ran in the authoring workspace (Python 3.11 `.venv` with `requirements-studio.txt`; `/tmp/jdk-full` providing `javac`/`java`), and `mvn verify` ran in GitHub Actions because Maven Central was unreachable from this sandbox.
+All results below are from commands actually executed on 2026-12-08 (Python suite **324 under pytest / 327 under unittest**, wire-format suite **15/15**, Newman **21 requests / 72 assertions twice**): Python/Java-workbench checks ran in the authoring workspace (Python 3.11 `.venv` with `requirements-studio.txt`; `/tmp/jdk-full` providing `javac`/`java`), and `mvn verify` ran in GitHub Actions because Maven Central was unreachable from this sandbox.
 
 | Check | Observed result | What it proves | What it does **not** prove |
 | --- | --- | --- | --- |
-| `pytest tests` and `python -m unittest discover -s tests` (JDK on `PATH`) | **324 tests pass under pytest, 327 under unittest, 0 failures** (~36 s; 217 subtests). The sandbox and live-server tests are marked `slow`/`isolation`/`live_server`, so `pytest -m "not slow"` gives a 12 s loop. | | Stdlib domain/store, CLI, council, both wire codecs, aspect weaver, provider registry, Java REST + client, live OAS subset validation, parser patch model, sidecar parity + real `JavacTask.parse()` syntax check all pass | Docker container isolation; Spring dependency resolution (covered by CI job below) |
+| `pytest tests` and `python -m unittest discover -s tests` (JDK on `PATH`) | **324 tests pass under pytest, 327 under unittest, 0 failures** (~36 s; 217 subtests). The sandbox and live-server tests are marked `slow`/`isolation`/`live_server`, so `pytest -m "not slow"` gives a 12 s loop. | Stdlib domain/store, CLI, council, both wire codecs, aspect weaver, provider registry, Java REST + client, live OAS subset validation, parser patch model, sidecar parity + real `JavacTask.parse()` syntax check all pass | Docker container isolation; Spring dependency resolution (covered by CI job below) |
 | `tests/test_council_wire_formats.py` | **15/15 OK** | JSON/TOON/XML pack views decode to the same object; CLI `--emit`/`--format`; `council-ingest` from stdin in all three; `format:toon` bridge; malformed alternate body → `415 unsupported_media_type`; Java `text/toon` ingest 201 and `text/plain` 415; all three validated transcripts converge on one canonical content key | Third-party TOON interoperability; non-Python decode paths |
 | `tests/test_toon_codec.py` | **22/22 OK** + 400-case randomized round-trip | TOON encoder/decoder limits, escapes, strict errors, and float typing (`1.0`/`0.0`/`-0.0` distinct from `1`/`0`) hold | Formal spec conformance suite from the reference implementation |
 | `test_openapi_contract` + `test_local_studio_api` | **18/18 OK** against a live compiled `LocalStudioServer` on an ephemeral loopback port and temp `STUDIO_LEDGER_DB` | Served JSON responses conform to declared OAS 3.0 schemas (including `allOf` claim extension and `SolutionMethod` labels); credential/Host/Origin/423 boundaries hold | Full JSON Schema / OAS conformance suite beyond the tested subset; production hardening |
@@ -89,7 +91,7 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 | `laziness-protocol` | No new runtime dependency: TOON/XML codecs, the aspect weaver, and the provider clients are stdlib-only, and the Spring sidecar gained no AOP starter. |
 | `subtract-before-you-add` | One credential rule set replaced four drifting copies; `studio_aspects/credentials.py` is the single source with parity tests against Java. |
 | `prove-it-works` | TOON/XML claim "same transcript, same digest" is proven by an end-to-end CLI test into one SQLite ledger, not by inspection. |
-| `explain-the-number` | The changelog and this review report exact counts (212 tests, 21 requests, 72 assertions) and name what stayed unrun. |
+| `explain-the-number` | The changelog and this review report exact counts (324 tests, 21 requests, 72 assertions) and name what stayed unrun. |
 | `fail-closed-execution` | Wire-format support touched no gate: `423`, `executionAllowed: false`, and advisory `consensusIsAdvisory: true` are asserted in the wire suite. |
 
 ## Necessary, not necessary, optional, and gaps
@@ -130,6 +132,7 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 6. **Alternate wire formats are Python-side only — open.** `text/toon`/`application/xml` decode through the single Python codec bridge, so the Java facade is a transport, not a second implementation; JSON is the only format it parses itself. Round-trip and digest equality are tested (15 wire-format tests), but no third-party TOON implementation is used as an oracle.
 7. **Provider adapters are unexercised against live endpoints.** The Gemini/OpenAI/Anthropic/loopback clients are covered by offline contract tests and a no-model dry run; no paid or live provider call occurred, so latency, retry, and error-shape behavior are unmeasured.
 8. **Local REST security scope — loopback/trusted-preview only.** Both HTTP services are unauthenticated and reject credential headers; they are not hardened for public internet exposure.
+9. **In-container divergence is not compared during a run — open.** `run_task.py` passes no in-container score to `compare_with_in_container`, because the upstream evaluator has not run at that point. `--trusted-scoring enforce` therefore aborts only when the controller cannot score the candidate; the divergence check is unit-tested but not wired into a run.
 
 ## Rerunnable reviewer checklist
 
