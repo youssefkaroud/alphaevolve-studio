@@ -1,0 +1,99 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "alphaevolve-studio"
+dynamic = ["version"]
+description = "Author, validate, and score optimization tasks — locally, with the gate closed by default."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+authors = [{ name = "youssefkaroud" }]
+keywords = ["optimization", "qubo", "qaoa", "genetic-algorithm", "provenance"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Scientific/Engineering",
+]
+# The one runtime dependency the README names: task.yaml parsing.
+dependencies = ["PyYAML>=6.0,<7.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0,<10.0", "ruff==0.17.7", "mypy==2.4.1"]
+
+[project.urls]
+Homepage = "https://github.com/youssefkaroud/alphaevolve-studio"
+Repository = "https://github.com/youssefkaroud/alphaevolve-studio"
+Issues = "https://github.com/youssefkaroud/alphaevolve-studio/issues"
+Changelog = "https://github.com/youssefkaroud/alphaevolve-studio/blob/main/CHANGELOG.md"
+
+[project.scripts]
+alphaevolve-studio = "studio:main"
+
+[tool.setuptools]
+# Flat layout: the CLI is a set of top-level modules next to the packages it
+# imports. Install from a checkout with `pip install -e .`: the command reads
+# tasks/, templates/, docs/ and the web workbench from the checkout, and
+# writes its ledger there.
+py-modules = [
+    "evaluation_readiness",
+    "new_task",
+    "request_optimizer",
+    "run_task",
+    "studio",
+    "studio_api",
+]
+packages = [
+    "prototypes",
+    "prototypes.genetic_quantum",
+    "studio_aspects",
+    "studio_codec",
+    "studio_council",
+    "studio_isolation",
+    "studio_ledger",
+    "studio_models",
+    "studio_providers",
+    "studio_search",
+    "studio_trusted",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "studio.VERSION" }
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["build", "studio_models/weights"]
+
+[tool.ruff.lint]
+# Correctness, import hygiene and modern syntax. The wider families (B, SIM,
+# RUF, and line length) are not enabled yet; see docs/project-review.md.
+select = ["E4", "E7", "E9", "F", "W", "I", "UP", "C4"]
+
+[tool.mypy]
+python_version = "3.11"
+files = [
+    "evaluation_readiness.py",
+    "new_task.py",
+    "request_optimizer.py",
+    "run_task.py",
+    "studio.py",
+    "studio_api.py",
+    "studio_aspects",
+    "studio_codec",
+    "studio_council",
+    "studio_isolation",
+    "studio_ledger",
+    "studio_models",
+    "studio_providers",
+    "studio_search",
+    "studio_trusted",
+]
+ignore_missing_imports = true
+warn_unused_ignores = true

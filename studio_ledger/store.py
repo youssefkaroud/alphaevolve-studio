@@ -8,22 +8,23 @@ without side effects; reusing a key with different content fails with 409.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import sqlite3
-from typing import Any, Callable, Iterator, Mapping
 import uuid
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 from .domain import (
     DEFAULT_LIMIT,
     RUN_KINDS,
     RUN_STATUSES,
     SEAT_IDS,
-    TRUST_TIERS,
     TRUST_TIER_RULES,
+    TRUST_TIERS,
     DomainInvariantError,
     IdempotencyConflictError,
     LedgerError,
@@ -46,7 +47,7 @@ RANKABLE_TIERS = tuple(tier for tier in TRUST_TIERS if TRUST_TIER_RULES[tier]["r
 
 
 def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def resolve_ledger_path(root: Path, explicit: str | Path | None = None) -> Path | str:
@@ -359,7 +360,7 @@ class LedgerStore:
             ).fetchall()
             return [self._server_json(row) for row in rows]
 
-    def get_server(self, server_key: str) -> dict[str, Any]:
+    def get_server(self, server_key: str | None) -> dict[str, Any]:
         key = slug(server_key, "serverKey")
         with self._connection() as connection:
             row = connection.execute(
@@ -832,7 +833,7 @@ class LedgerStore:
             ).fetchall()
             return [self._council_json(row, include_transcript=include_transcripts) for row in rows]
 
-    def get_council_session(self, session_id: str) -> dict[str, Any]:
+    def get_council_session(self, session_id: str | None) -> dict[str, Any]:
         with self._connection() as connection:
             row = connection.execute(
                 "SELECT * FROM council_sessions WHERE id = ?", (session_id,)

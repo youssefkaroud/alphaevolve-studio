@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from studio_ledger.domain import (
     COUNCIL_MODES,
@@ -17,7 +18,7 @@ from studio_ledger.domain import (
 
 from .context import INTENTS, CouncilContext
 from .principles import PRINCIPLES, RUBRIC
-from .seats import SPECIALIST_SEATS, Claim, SeatPosition, run_specialists
+from .seats import SPECIALIST_SEATS, SeatPosition, run_specialists
 
 SCHEMA_VERSION = "studio.council/v1"
 _VERDICT_VOTE = {"approve_local": "support", "revise": "revise", "blocked": "block", "abstain": "abstain"}

@@ -12,7 +12,7 @@
 <body>
   <div class="page-shell">
     <header class="topbar">
-      <a class="brand" href="/" aria-label="AlphaEvolve Studio home">
+      <a class="brand" href="/">
         <span class="brand-mark" aria-hidden="true">A</span>
         <span class="brand-copy"><strong>ALPHAEVOLVE</strong><small>STUDIO · LOCAL WORKBENCH</small></span>
       </a>
@@ -95,9 +95,9 @@
           </div>
         </article>
 
-        <aside class="panel readiness-panel">
+        <aside class="panel readiness-panel" aria-labelledby="readiness-title">
           <div class="panel-heading">
-            <div><span class="panel-kicker">TRUST BOUNDARY</span><h3>Execution readiness</h3></div>
+            <div><span class="panel-kicker">TRUST BOUNDARY</span><h3 id="readiness-title">Execution readiness</h3></div>
             <span id="readiness-pill" class="status-pill status-blocked">BLOCKED</span>
           </div>
           <p class="readiness-intro">Generic candidate evaluation stays visible, but no candidate code runs until the trusted-scoring and adversarial-isolation gates pass.</p>
@@ -153,7 +153,7 @@
             <p class="form-footnote">Original context remains available as the fallback. Compacted context is not used for a run unless you explicitly select and export it.</p>
           </form>
 
-          <aside class="preview-column">
+          <aside class="preview-column" aria-label="Request preview">
             <div class="preview-card">
               <div class="preview-card-head">
                 <div><span class="panel-kicker">SIDE-BY-SIDE</span><h3>Request size estimate</h3></div>
@@ -175,7 +175,7 @@
               </div>
               <div class="selected-context-wrap">
                 <div class="selected-context-head"><span id="selected-context-label">Original context preview</span><button id="download-context" class="text-button" type="button" disabled>Download .txt</button></div>
-                <textarea id="selected-context" rows="8" readonly placeholder="Run a preview to compare the original and compacted context."></textarea>
+                <textarea id="selected-context" rows="8" readonly aria-labelledby="selected-context-label" placeholder="Run a preview to compare the original and compacted context."></textarea>
               </div>
               <details class="removed-details"><summary>Review removed duplicate blocks</summary><ul id="removed-blocks"><li class="muted">Nothing removed yet.</li></ul></details>
             </div>
@@ -204,7 +204,7 @@
 
       <footer class="footer">
         <div><strong>ALPHAEVOLVE STUDIO</strong><span> · Independent local workbench</span></div>
-        <div><span>No browser key field</span><span class="footer-dot">·</span><span>No provider calls from this UI</span><span class="footer-dot">·</span><a href="/docs">Interactive API docs (Swagger)</a><span class="footer-dot">·</span><a href="/openapi.yaml">OpenAPI YAML</a></div>
+        <div><span>No browser key field</span><span class="footer-dot" aria-hidden="true">·</span><span>No provider calls from this UI</span><span class="footer-dot" aria-hidden="true">·</span><a href="/docs">Interactive API docs (Swagger)</a><span class="footer-dot" aria-hidden="true">·</span><a href="/openapi.yaml">OpenAPI YAML</a></div>
       </footer>
     </main>
   </div>

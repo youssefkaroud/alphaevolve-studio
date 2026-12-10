@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, Mapping
+from typing import Any, Literal
 
 from .qubo import MAX_GENETIC_EVALUATIONS, MAX_QAOA_QUBITS, MAX_QAOA_SHOTS, QUBOProblem
 

@@ -12,7 +12,8 @@ comparable with the CLI's ``solve`` output.
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from .contract import CandidateDataError
 
@@ -100,7 +101,7 @@ class IntervalSchedulingScorer:
 
     def _overlaps(self, indices: list[int]) -> list[str]:
         ordered = sorted(
-            ((self.jobs[index][0], self.jobs[index][1], index) for index in indices)
+            (self.jobs[index][0], self.jobs[index][1], index) for index in indices
         )
         violations = []
         for (start_a, end_a, index_a), (start_b, _end_b, index_b) in zip(ordered, ordered[1:]):

@@ -12,8 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from studio_models import clarity  # noqa: E402
-from studio_models import evaluate_clarity  # noqa: E402
+from studio_models import (  # noqa: E402
+    clarity,
+    evaluate_clarity,
+)
 
 
 class ClarityBenchmarkTests(unittest.TestCase):
@@ -71,6 +73,16 @@ class ClarityBenchmarkTests(unittest.TestCase):
         finally:
             clarity.MUTATIONS = saved
 
+    def test_an_unclear_item_carries_the_text_the_mutation_introduced(self) -> None:
+        mutations = {mutation.mutation_id: mutation for mutation in clarity.MUTATIONS}
+        for item in self.items:
+            with self.subTest(item=item.item_id):
+                if item.label == clarity.LABEL_CLEAR:
+                    self.assertIsNone(item.span)
+                    continue
+                self.assertEqual(item.span, mutations[item.item_id].replace)
+                self.assertIn(item.span, item.text)
+
     def test_prompt_carries_the_passage_and_both_answers(self) -> None:
         item = next(item for item in self.items if item.item_id == "search-vague-quantity")
         prompt = clarity.prompt_for(item)
@@ -78,6 +90,34 @@ class ClarityBenchmarkTests(unittest.TestCase):
         self.assertNotIn("≤12 variables", prompt)
         self.assertIn("CLEAR or UNCLEAR", prompt)
         self.assertIn("\n- `solver:", prompt)
+
+    def test_each_protocol_builds_its_own_prompt(self) -> None:
+        item = self.items[0]
+        direct = clarity.messages_for(item)
+        self.assertEqual([message["role"] for message in direct], ["system", "user"])
+        self.assertEqual(direct[0]["content"], clarity.SYSTEM_PROMPT)
+        self.assertEqual(direct[1]["content"], clarity.prompt_for(item))
+
+        examples = len(clarity.FEWSHOT_EXAMPLES)
+        fewshot = clarity.messages_for(item, "fewshot")
+        self.assertEqual(len(fewshot), 2 + 2 * examples)
+        self.assertEqual([message["role"] for message in fewshot[1:-1]], ["user", "assistant"] * examples)
+        self.assertEqual(fewshot[-1]["content"], direct[1]["content"])
+        self.assertEqual(sum(message["content"] == "CLEAR" for message in fewshot), examples // 2)
+        self.assertEqual(sum(message["content"] == "UNCLEAR" for message in fewshot), examples // 2)
+
+        quote = clarity.prompt_for(item, "quote")
+        self.assertIn(clarity.present(item.text), quote)
+        self.assertIn("write exactly: NONE", quote)
+        self.assertEqual(clarity.messages_for(item, "quote")[-1]["content"], quote)
+
+    def test_the_worked_examples_are_not_benchmark_items(self) -> None:
+        items = {clarity.normalise(item.text) for item in self.items}
+        passages = {clarity.normalise(passage.text) for passage in clarity.PASSAGES}
+        for passage, label in clarity.FEWSHOT_EXAMPLES:
+            with self.subTest(passage=passage):
+                self.assertIn(label, (clarity.LABEL_CLEAR, clarity.LABEL_UNCLEAR))
+                self.assertNotIn(clarity.normalise(passage), items | passages)
 
     def test_present_keeps_plain_paragraphs_on_one_line(self) -> None:
         self.assertEqual(clarity.present("one - two - three"), "one - two - three")
@@ -105,9 +145,11 @@ class AnswerParsingTests(unittest.TestCase):
         report = {
             "model": "example/model",
             "dtype": "float32",
+            "protocol": "direct",
             "items": 4,
             "accuracy": 0.75,
             "scoredAccuracy": 0.5,
+            "calibratedAccuracy": 0.75,
             "clearAccuracy": 0.5,
             "unclearRecall": 1.0,
             "alwaysUnclearBaseline": 0.5,
@@ -122,10 +164,68 @@ class AnswerParsingTests(unittest.TestCase):
             ],
         }
         section = evaluate_clarity.render_markdown(report)
-        self.assertIn("### example/model (float32)", section)
+        self.assertIn("### example/model (float32, direct protocol)", section)
         self.assertIn("75.0% (3/4)", section)
         self.assertIn("| contradiction | 2/2 |", section)
         self.assertIn("| always-UNCLEAR baseline | 50.0% |", section)
+        self.assertNotIn("not applicable", section)
+
+    def test_a_measure_that_does_not_apply_is_said_so(self) -> None:
+        report = {
+            "model": "example/model",
+            "dtype": "float32",
+            "protocol": "quote",
+            "items": 2,
+            "accuracy": 0.5,
+            "scoredAccuracy": None,
+            "calibratedAccuracy": None,
+            "clearAccuracy": 1.0,
+            "unclearRecall": 0.0,
+            "alwaysUnclearBaseline": 0.5,
+            "localized": 0.0,
+            "truncated": 0,
+            "unparsed": 0,
+            "byDefect": {},
+            "seconds": 1.0,
+            "answers": [{"label": "clear"}, {"label": "unclear"}],
+        }
+        section = evaluate_clarity.render_markdown(report)
+        self.assertIn("| accuracy, first-token score | not applicable |", section)
+        self.assertIn("| unclear passages whose sentence was quoted | 0.0% (0/1) |", section)
+
+    def test_quotes_parse_to_a_label(self) -> None:
+        cases = {
+            "NONE": "clear",
+            "none.": "clear",
+            "**NONE**": "clear",
+            "": "other",
+            "   ": "other",
+            "The service stores no data on disk.": "unclear",
+            "Install the package, then apply the settings listed in the table below.": "unclear",
+        }
+        for answer, expected in cases.items():
+            with self.subTest(answer=answer):
+                self.assertEqual(evaluate_clarity.parse_quote(answer), expected)
+
+    def test_a_reasoning_trace_is_stripped_before_parsing(self) -> None:
+        self.assertEqual(evaluate_clarity.after_thinking("<think>long thought</think>\n\nUNCLEAR"), "UNCLEAR")
+        self.assertEqual(evaluate_clarity.after_thinking("CLEAR"), "CLEAR")
+        self.assertEqual(evaluate_clarity.after_thinking("<|im_start|>CLEAR<|im_end|>"), "CLEAR")
+        self.assertEqual(evaluate_clarity.after_thinking("<think>still thinking"), "")
+
+    def test_localization_compares_the_quote_with_the_mutation(self) -> None:
+        span = "See the attached review for verified evidence and open gaps."
+        self.assertTrue(evaluate_clarity.localized(span, span))
+        self.assertTrue(evaluate_clarity.localized("see the attached review for verified evidence", span))
+        self.assertFalse(evaluate_clarity.localized("See the attached review", span))
+        self.assertFalse(evaluate_clarity.localized("The passage is fine.", span))
+        self.assertFalse(evaluate_clarity.localized(span, None))
+
+
+class EvaluatorArgumentTests(unittest.TestCase):
+    def test_an_unknown_protocol_is_refused_before_a_model_is_loaded(self) -> None:
+        with self.assertRaisesRegex(ValueError, "unknown protocol"):
+            evaluate_clarity.evaluate("example/model", [], protocol="guess")
 
 
 def _has_model_stack() -> bool:
@@ -205,9 +305,44 @@ class EvaluationLoopTests(unittest.TestCase):
         class Plain:
             chat_template = None
 
-        prompt = evaluate_clarity.build_prompt(Plain(), "the passage")
-        self.assertTrue(prompt.startswith(clarity.SYSTEM_PROMPT))
-        self.assertTrue(prompt.endswith("Answer:"))
+        item = clarity.build_items(ROOT)[0]
+        prompt = evaluate_clarity.build_prompt(Plain(), clarity.messages_for(item), "direct")
+        self.assertTrue(prompt.startswith(f"SYSTEM: {clarity.SYSTEM_PROMPT}"))
+        self.assertIn(clarity.present(item.text), prompt)
+        self.assertTrue(prompt.endswith("ASSISTANT:"))
+
+    def test_the_quote_protocol_runs_on_a_real_model(self) -> None:
+        items = clarity.build_items(ROOT)
+        sample = items[:2] + items[-2:]
+        with tempfile.TemporaryDirectory() as temp:
+            self._tiny_model(Path(temp))
+            report = evaluate_clarity.evaluate(temp, sample, protocol="quote", max_new_tokens=3)
+
+        self.assertEqual(report["protocol"], "quote")
+        self.assertIsNone(report["scoredAccuracy"])
+        self.assertIsNone(report["calibratedAccuracy"])
+        self.assertIsNotNone(report["localized"])
+        for item, row in zip(sample, report["answers"], strict=True):
+            with self.subTest(item=item.item_id):
+                self.assertIn(row["parsed"], (clarity.LABEL_CLEAR, clarity.LABEL_UNCLEAR, "other"))
+                self.assertIsNone(row["scored"])
+                self.assertEqual(row["localized"], evaluate_clarity.localized(row["answer"], item.span))
+
+    def test_the_think_protocol_runs_on_a_real_model(self) -> None:
+        sample = clarity.build_items(ROOT)[:2]
+        saved = evaluate_clarity.THINK_TOKENS
+        evaluate_clarity.THINK_TOKENS = 4
+        try:
+            with tempfile.TemporaryDirectory() as temp:
+                self._tiny_model(Path(temp))
+                report = evaluate_clarity.evaluate(temp, sample, protocol="think", max_new_tokens=2)
+        finally:
+            evaluate_clarity.THINK_TOKENS = saved
+
+        self.assertEqual(report["protocol"], "think")
+        self.assertEqual(len(report["answers"]), 2)
+        self.assertLessEqual(report["truncated"], 2)
+        self.assertIn("answers cut off at the token limit", evaluate_clarity.render_markdown(report))
 
 
 if __name__ == "__main__":

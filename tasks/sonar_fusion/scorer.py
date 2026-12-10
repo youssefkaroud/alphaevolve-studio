@@ -23,7 +23,8 @@ from __future__ import annotations
 import dataclasses
 import math
 import random
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 from studio_trusted.contract import CandidateDataError
 

@@ -16,8 +16,8 @@ see THIRD_PARTY_NOTICES.md and docs/ai-council-and-scores.md.
 from .context import INTENTS, CouncilContext, build_task_context
 from .engine import SCHEMA_VERSION as TRANSCRIPT_SCHEMA_VERSION
 from .engine import deliberated_verdict, run_offline_council, validate_transcript
-from .prompt_pack import PROMPT_PACK_VERSION, build_prompt_pack
 from .principles import PRINCIPLES
+from .prompt_pack import PROMPT_PACK_VERSION, build_prompt_pack
 
 __all__ = [
     "INTENTS",

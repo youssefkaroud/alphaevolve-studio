@@ -16,9 +16,12 @@ Thanks for helping improve AlphaEvolve Studio. This is an independent, local-fir
 Use Python 3.11+, JDK 11+, and Node.js 22+ for the complete local check set. No provider key or Docker daemon is required for these checks.
 
 ```bash
-python3 -m pytest tests -q          # preferred; pytest is a dependency of the dev extra
+python3 -m pip install -e ".[dev]"  # console script, pytest, ruff and mypy
+python3 -m pytest tests -q          # preferred
 python3 -m unittest discover -s tests  # unittest-compatible fallback
 python3 studio.py validate
+python3 -m ruff check .             # linter
+python3 -m mypy                     # type checker; scope is [tool.mypy] in pyproject.toml
 bash -n run_secure.sh run_local_studio.sh run_java_studio_client.sh \
   services/score-service/run_score_service.sh
 node --check local_studio/web/assets/studio.js

@@ -9,9 +9,10 @@ weakening any cloud boundary.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
 import re
-from typing import Any, Mapping
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from typing import Any
 from urllib.parse import urlsplit
 
 PROVIDERS: dict[str, dict[str, Any]] = {
@@ -185,7 +186,7 @@ class ProviderConfig:
         model: str | None = None,
         api_key_env: str | None = None,
         base_url: str | None = None,
-    ) -> "ProviderConfig":
+    ) -> ProviderConfig:
         target = provider or self.provider
         if target != self.provider:
             spec = PROVIDERS.get(target)
@@ -215,11 +216,13 @@ class ProviderConfig:
         caller already resolved a key from the selected variable, that single
         value under ``STUDIO_MODEL_API_KEY``.
         """
-        values = {
+        # __post_init__ has replaced a missing model or key variable with the
+        # provider's default, so neither is empty here.
+        values: dict[str, str] = {
             "STUDIO_PROVIDER": self.provider,
             "STUDIO_PROVIDER_KIND": self.kind,
-            "STUDIO_MODEL": self.model,
-            "STUDIO_MODEL_API_KEY_ENV": self.api_key_env,
+            "STUDIO_MODEL": self.model or "",
+            "STUDIO_MODEL_API_KEY_ENV": self.api_key_env or "",
         }
         base_url = self.effective_base_url
         if base_url:

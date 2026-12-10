@@ -26,7 +26,8 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 from xml.etree import ElementTree
 
 DEFAULT_MAX_BYTES = 1_500_000
@@ -208,7 +209,6 @@ def _type_of(value: Any) -> str:
 def _render_children(value: Any, depth: int, indent: int, *, framing: bool = False) -> list[str]:
     """Render a mapping's fields or a list's items (no enclosing element)."""
     lines: list[str] = []
-    pad = " " * (indent * depth)
     if isinstance(value, Mapping):
         for key, item in value.items():
             if not isinstance(key, str):
@@ -328,8 +328,8 @@ def _typed_value(element: ElementTree.Element) -> Any:
 
 def _decode_document(root: ElementTree.Element) -> dict[str, Any]:
     result: dict[str, Any] = {}
-    for key, value in root.attrib.items():
-        result[key] = value
+    for attribute, value in root.attrib.items():
+        result[attribute] = value
     for child in root:
         if child.tag == "section":
             name = child.get("name")

@@ -28,10 +28,11 @@ import random
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 try:  # Upstream module is optional: this adapter still runs without it.
-    from components.exceptions import LLMInferenceError  # type: ignore
+    from components.exceptions import LLMInferenceError
 except Exception:  # pragma: no cover - used only inside the upstream tree
     class LLMInferenceError(RuntimeError):  # type: ignore[no-redef]
         """Fallback used when the upstream exception class is unavailable."""
@@ -286,7 +287,7 @@ class GenAILLMClient(StudioProviderLLMClient):
     def _sdk(self) -> Any:
         if self._client is None:
             try:
-                from google import genai  # type: ignore
+                from google import genai
             except ImportError:
                 return None
             if not self._api_key:
@@ -306,7 +307,7 @@ class GenAILLMClient(StudioProviderLLMClient):
         client = self._sdk()
         if client is not None:
             try:
-                from google.genai import types as genai_types  # type: ignore
+                from google.genai import types as genai_types
 
                 config = (
                     genai_types.GenerateContentConfig(system_instruction=system_instruction)

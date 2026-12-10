@@ -44,8 +44,9 @@ import os
 import re
 import sys
 import threading
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, cast
 
 from studio_isolation import IsolationPolicy
 from studio_isolation.policy import (
@@ -92,7 +93,7 @@ class GuardConfig:
             raise DivergenceGuardError(f"unknown guard mode: {self.mode!r}")
 
     @classmethod
-    def from_mapping(cls, payload: Mapping[str, Any]) -> "GuardConfig":
+    def from_mapping(cls, payload: Mapping[str, Any]) -> GuardConfig:
         return cls(
             mode=str(payload["mode"]),
             task_dir=Path(str(payload["taskDir"])),
@@ -126,12 +127,12 @@ def parse_memory_limit(text: str) -> int:
     return int(float(match.group(1)) * scale)
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _setup_for(task_dir: str):
     return load_task_setup(task_dir)
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _task_sha256(task_dir: str) -> str:
     program = Path(task_dir) / "program.py"
     data = program.read_bytes() if program.is_file() else b""
@@ -272,7 +273,7 @@ def install_guard(evaluator_cls: type, config: GuardConfig | Mapping[str, Any], 
 
     run.__name__ = "run"
     run.__doc__ = "Run the evaluator, then compare its claim with the controller score."
-    run.__wrapped__ = original
+    cast(Any, run).__wrapped__ = original
     setattr(evaluator_cls, "run", run)
     setattr(evaluator_cls, "StudioDivergenceRejection", rejection_cls)
     setattr(evaluator_cls, _GUARD_MARKER, config)

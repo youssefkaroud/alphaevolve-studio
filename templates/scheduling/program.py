@@ -10,6 +10,7 @@ import bisect
 import math
 import random
 
+
 # EVOLVE-BLOCK-START
 def choose_jobs(jobs):
     """Return indices of a high-value, non-overlapping job schedule.

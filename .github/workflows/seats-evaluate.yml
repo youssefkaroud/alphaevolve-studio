@@ -4,10 +4,12 @@ name: Seat clarity measurement
 # unclear on the benchmark in studio_models/clarity.py. A GitHub-hosted runner
 # can download models from the hub; the development sandbox cannot. The report
 # is posted as a comment on the pull request that triggered the run, because
-# the sandbox cannot read job logs.
+# the sandbox cannot read job logs or download artifacts.
 #
 # The job is CPU-only and takes tens of minutes: it downloads each model in
-# turn, evaluates it, then deletes it before the next.
+# turn, evaluates it under every requested protocol, then deletes it before
+# the next. The "think" protocol generates a reasoning trace per item and is
+# slow enough that it is not part of the default set.
 
 on:
   workflow_dispatch:
@@ -16,7 +18,19 @@ on:
         description: Comma-separated Hugging Face model ids
         required: false
         default: Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct
+      protocols:
+        description: Comma-separated protocols (direct, fewshot, quote, think)
+        required: false
+        default: direct,fewshot,quote
+      dtype:
+        description: Weights to load (float32, or bfloat16 for models float32 cannot hold)
+        required: false
+        default: float32
   pull_request:
+    # Only when the pull request is opened. The paths filter is evaluated against
+    # the whole pull request, so every later push would otherwise re-run a
+    # measurement of an hour or more; use "Run workflow" for those.
+    types: [opened, ready_for_review, reopened]
     paths:
       - "studio_models/clarity.py"
       - "studio_models/evaluate_clarity.py"
@@ -31,7 +45,7 @@ jobs:
   measure:
     name: Clarity benchmark on candidate seat models
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - name: Check out source
         uses: actions/checkout@v5
@@ -56,38 +70,66 @@ jobs:
           HF_HUB_DISABLE_TELEMETRY: "1"
           TOKENIZERS_PARALLELISM: "false"
           MODELS: ${{ inputs.models || 'Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct' }}
+          PROTOCOLS: ${{ inputs.protocols || 'direct,fewshot,quote' }}
+          DTYPE: ${{ inputs.dtype || 'float32' }}
         run: |
           mkdir -p "$RUNNER_TEMP/clarity"
           : > "$RUNNER_TEMP/clarity/sections.md"
           IFS=',' read -ra ids <<< "$MODELS"
+          IFS=',' read -ra protocols <<< "$PROTOCOLS"
           for id in "${ids[@]}"; do
             id="$(echo "$id" | xargs)"
             [ -n "$id" ] || continue
-            echo "== $id"
-            if python -m studio_models.evaluate_clarity --model "$id" \
-                --out "$RUNNER_TEMP/clarity/$(echo "$id" | tr '/' '_').json" \
-                --markdown "$RUNNER_TEMP/clarity/section.md"; then
-              cat "$RUNNER_TEMP/clarity/section.md" >> "$RUNNER_TEMP/clarity/sections.md"
-            else
-              echo "Evaluation failed for $id." >> "$RUNNER_TEMP/clarity/sections.md"
-            fi
+            for protocol in "${protocols[@]}"; do
+              protocol="$(echo "$protocol" | xargs)"
+              [ -n "$protocol" ] || continue
+              echo "== $id [$protocol]"
+              name="$(echo "$id" | tr '/' '_')-$protocol"
+              if python -m studio_models.evaluate_clarity --model "$id" --protocol "$protocol" --dtype "$DTYPE" \
+                  --out "$RUNNER_TEMP/clarity/$name.json" \
+                  --markdown "$RUNNER_TEMP/clarity/section.md"; then
+                cat "$RUNNER_TEMP/clarity/section.md" >> "$RUNNER_TEMP/clarity/sections.md"
+              else
+                echo "Evaluation failed for $id under the $protocol protocol." >> "$RUNNER_TEMP/clarity/sections.md"
+              fi
+            done
             rm -rf "$HF_HOME"
           done
           cat "$RUNNER_TEMP/clarity/sections.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report on the pull request
-        if: github.event_name == 'pull_request'
+        if: always()
         uses: actions/github-script@v8
         env:
           CLARITY_REPORT: ${{ runner.temp }}/clarity/sections.md
+          CLARITY_MODELS: ${{ inputs.models || 'Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct' }}
+          CLARITY_PROTOCOLS: ${{ inputs.protocols || 'direct,fewshot,quote' }}
         with:
           script: |
             const fs = require('fs');
             const marker = '<!-- seat-clarity -->';
             const report = fs.readFileSync(process.env.CLARITY_REPORT, 'utf8').slice(0, 60000);
-            const body = `${marker}\n### Seat clarity benchmark\n\n${report}`;
             const { owner, repo } = context.repo;
-            const issue_number = context.payload.pull_request.number;
+            // A dispatched run has no pull request in its payload; find the one
+            // whose head is this branch, if there is one.
+            const pull = context.payload.pull_request
+              ?? (await github.rest.pulls.list({
+                owner, repo, state: 'open', head: `${owner}:${context.ref.replace('refs/heads/', '')}`,
+              })).data[0];
+            if (!pull) {
+              core.info('No open pull request for this branch; the report is in the step summary.');
+              return;
+            }
+            const revision = pull.head.sha.slice(0, 7);
+            const body = [
+              marker,
+              '### Seat clarity benchmark',
+              '',
+              `Measured at \`${revision}\` under: ${process.env.CLARITY_PROTOCOLS}.`,
+              '',
+              report,
+            ].join('\n');
+            const issue_number = pull.number;
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number, per_page: 100,
             });
