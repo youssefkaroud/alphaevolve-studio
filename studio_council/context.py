@@ -220,7 +220,7 @@ def build_architecture_context(
         "solver_summary": None,
         "runtime.pythonStdlibWorkbench": True,
         "runtime.candidateExecutionFromRest": False,
-        "architecture.defaultStack": "JDK 11 jdk.httpserver + Python 3.10+ stdlib + PyYAML validator",
+        "architecture.defaultStack": "JDK 11 jdk.httpserver + Python 3.11+ stdlib + PyYAML validator",
         "architecture.optionalSidecar": "Spring Boot 3 / JPA / Flyway / H2 or PostgreSQL (optional, not default startup)",
         "architecture.stateOwners": {
             "taskCatalog": "tasks/ and templates/ (filesystem)",

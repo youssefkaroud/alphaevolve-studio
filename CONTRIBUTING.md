@@ -13,7 +13,7 @@ Thanks for helping improve AlphaEvolve Studio. This is an independent, local-fir
 
 ## Local checks
 
-Use Python 3.10+, JDK 11+, and Node.js 22+ for the complete local check set. No provider key or Docker daemon is required for these checks.
+Use Python 3.11+, JDK 11+, and Node.js 22+ for the complete local check set. No provider key or Docker daemon is required for these checks.
 
 ```bash
 python3 -m pytest tests -q          # preferred; pytest is a dependency of the dev extra
