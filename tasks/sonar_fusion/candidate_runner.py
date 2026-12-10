@@ -1,9 +1,13 @@
 """Extract decision DATA from a sonar-fusion candidate. Runs inside the sandbox.
 
 The candidate exposes ``accept_sample(index, raw_cm) -> bool``. This runner
-replays both phases of the task (the 12-seed clean/noisy traces and the
-outlier-replay window) and records the candidate's decisions. It emits
-``{"schema": ..., "solution": {"accepted": [...]}}`` and never mentions a score.
+replays the task exactly as ``evaluate()`` does (per seed: the clean trace, the
+noisy trace, then the outlier-replay window) and records the candidate's
+decisions. It emits ``{"schema": ..., "solution": {"accepted": [...],
+"cleanAccepted": [...]}}`` and never mentions a score. ``cleanAccepted`` holds
+the decisions on the clean traces, which the controller needs because
+``evaluate()`` compares each noisy estimate with the candidate's own clean
+estimate and measures coverage on the clean trace.
 """
 
 from __future__ import annotations
@@ -44,8 +48,11 @@ def main(argv: list[str] | None = None) -> int:
         return 5
 
     decisions: list[bool] = []
+    clean_decisions: list[bool] = []
     try:
         for seed in range(12):
+            for index, sample in make_trace(seed, noisy=False):
+                clean_decisions.append(bool(accept(index, sample)))
             for index, sample in make_trace(seed, noisy=True):
                 decisions.append(bool(accept(index, sample)))
             rng = random.Random(1000 + seed)
@@ -58,7 +65,14 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(f"accept_sample() raised {type(error).__name__}: {error}\n")
         return 6
 
-    sys.stdout.write(json.dumps({"schema": SOLUTION_SCHEMA, "solution": {"accepted": decisions}}))
+    sys.stdout.write(
+        json.dumps(
+            {
+                "schema": SOLUTION_SCHEMA,
+                "solution": {"accepted": decisions, "cleanAccepted": clean_decisions},
+            }
+        )
+    )
     return 0
 
 

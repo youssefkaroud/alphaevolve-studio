@@ -9,8 +9,10 @@ a file the candidate cannot import or monkeypatch. A parity test
 (``tests/test_task_scorers.py``) asserts the copies still match the program, so
 the two can never silently diverge.
 
-The candidate supplies only returned patch text. A score is computed here by
-regenerating every case and comparing against the reference above.
+The candidate supplies only what its function returned and whether it raised.
+A score is computed here by regenerating every case and comparing against the
+reference above, crediting a rejection only for a ``ValueError``, exactly as
+``evaluate()`` does.
 """
 
 from __future__ import annotations
@@ -21,9 +23,6 @@ import re
 from typing import Any, Mapping
 
 from studio_trusted.contract import CandidateDataError
-
-#: Emitted by the runner when the candidate raises, i.e. rejects an input.
-ERROR_MARKER = "__STUDIO_ERROR__"
 
 VALID_CASES = 64
 
@@ -174,6 +173,22 @@ class BudgetPatchScorer:
                     f"'outputs'[{position}] must be a string; got {type(entry).__name__}"
                 )
 
+        raised = solution.get("raised")
+        if raised is None:
+            raise CandidateDataError("solution must contain a 'raised' array")
+        if not isinstance(raised, list):
+            raise CandidateDataError("'raised' must be an array")
+        if len(raised) != expected_total:
+            raise CandidateDataError(
+                f"'raised' must have exactly {expected_total} entries, got {len(raised)}"
+            )
+        for position, entry in enumerate(raised):
+            if entry not in ("returned", "ValueError", "OtherError"):
+                raise CandidateDataError(
+                    f"'raised'[{position}] must be 'returned', 'ValueError' or 'OtherError'; "
+                    f"got {entry!r}"
+                )
+
         valid_passed = 0
         for seed in range(VALID_CASES):
             text, requested = _make_case(seed)
@@ -181,13 +196,13 @@ class BudgetPatchScorer:
                 expected = _reference_patch(text, requested)
             except ValueError:  # pragma: no cover - the generator produces valid cases
                 continue
-            if outputs[seed] == expected:
+            if raised[seed] == "returned" and outputs[seed] == expected:
                 valid_passed += 1
 
         invalid_rejected = sum(
             1
             for offset in range(len(INVALID_CASES))
-            if outputs[VALID_CASES + offset] == ERROR_MARKER
+            if raised[VALID_CASES + offset] == "ValueError"
         )
 
         total = VALID_CASES + len(INVALID_CASES)

@@ -99,9 +99,12 @@ controller at 30.0 against a computed optimum of 30.0.
 **Not established:** the isolation gates remain closed. The `trusted-scoring`
 gate opened on 2026-12-08, after the controller reproduced each task's
 in-container score. `studio_trusted` still does not replace the upstream
-evaluator's score channel: `run_task.py` scores the seed program on the
-controller before the upstream run, and no comparison against the in-container
-claim happens during a run. `docker-runtime` is absent, and rlimits are
+evaluator's score channel: the database keeps the evaluator's number. Since
+2026-12-10 every such number is compared with a controller recomputation
+during the run (`studio_trusted/divergence.py`): `enforce` rejects a
+candidate whose claim exceeds the controller score, and each comparison is
+recorded in `runs/latest_divergence.jsonl`. The recomputation is capped at
+300 s and uses the standard library only. `docker-runtime` is absent, and rlimits are
 per-process, not cgroup caps, so a forking candidate can multiply its allowance.
 Kernel exploits are out of scope for every userspace backend — only a separate
 VM addresses that.
