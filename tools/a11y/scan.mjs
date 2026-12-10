@@ -10,6 +10,10 @@
 //   A11Y_REPORT     JSON report path      (default axe-report.json)
 //   A11Y_MARKDOWN   Markdown report path  (default axe-report.md)
 //
+// Whatever happens, the Markdown report is written: a failure in the browser
+// is reported there, because CI readers see the pull-request comment and not
+// the job log.
+//
 // CI only: it needs a Chromium that Playwright downloads. The static checks
 // that run without a browser are in tests/test_web_accessibility.py.
 import { writeFileSync } from 'node:fs';
@@ -23,14 +27,13 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 const SETTLED_PREVIEW = /^(Preview ready|No duplicates found|Preview failed)$/;
 const INITIAL_ACTIVITY = 'Ready. Previews and scaffolding stay on this machine; model execution is disabled here.';
 
-const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-await page.goto(base, { waitUntil: 'networkidle' });
-
 const states = [];
 let engine = 'axe-core';
+let stage = 'launching the browser';
+let failure = null;
+let browser;
 
-async function scan(name) {
+async function scan(page, name) {
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   engine = `${results.testEngine.name} ${results.testEngine.version}`;
   states.push({
@@ -54,47 +57,67 @@ async function scan(name) {
   console.log(`scanned: ${name} (${results.violations.length} violation kinds, ${results.incomplete.length} undecided)`);
 }
 
-await scan('loaded page');
+try {
+  browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 
-await page.fill('#objective', 'Reduce median latency while keeping the output identical.');
-await page.fill('#context', 'A repeated paragraph.\n\nA repeated paragraph.\n\nA different note.');
-await page.click('#request-form button[type="submit"]');
-await page.waitForFunction(
-  (settled) => settled.test(document.querySelector('#preview-state').textContent.trim()),
-  SETTLED_PREVIEW,
-);
-await scan('after a context preview');
+  stage = 'loading the page';
+  await page.goto(base, { waitUntil: 'networkidle' });
+  await scan(page, 'loaded page');
 
-await page.fill('#evaluation-name', 'interval_scheduling_qaoa');
-await page.click('#evaluation-form button[type="submit"]');
-await page.waitForFunction(
-  (initial) => document.querySelector('#activity').textContent.trim() !== initial,
-  INITIAL_ACTIVITY,
-);
-await scan('after an evaluation-gate check');
+  stage = 'running a context preview';
+  await page.fill('#objective', 'Reduce median latency while keeping the output identical.');
+  await page.fill('#context', 'A repeated paragraph.\n\nA repeated paragraph.\n\nA different note.');
+  await page.click('#request-form button[type="submit"]');
+  await page.waitForFunction(
+    (settled) => settled.test(document.querySelector('#preview-state').textContent.trim()),
+    SETTLED_PREVIEW,
+  );
+  await scan(page, 'after a context preview');
 
-await page.setViewportSize({ width: 360, height: 800 });
-await scan('narrow viewport (360 px)');
+  stage = 'checking the evaluation gate';
+  await page.fill('#evaluation-name', 'interval_scheduling_qaoa');
+  await page.fill('#task-contract', 'The output must stay byte-for-byte identical.');
+  await page.fill('#program', 'def solve(data):\n    return data\n');
+  await page.fill('#evaluator', 'Score = fraction of cases that pass.');
+  await page.click('#evaluation-form button[type="submit"]');
+  await page.waitForFunction(
+    (initial) => document.querySelector('#activity').textContent.trim() !== initial,
+    INITIAL_ACTIVITY,
+  );
+  await scan(page, 'after an evaluation-gate check');
 
-await browser.close();
+  stage = 'scanning at a narrow viewport';
+  await page.setViewportSize({ width: 360, height: 800 });
+  await scan(page, 'narrow viewport (360 px)');
+} catch (error) {
+  failure = error;
+  console.error(`scan failed while ${stage}: ${error.stack ?? error}`);
+} finally {
+  if (browser) {
+    await browser.close().catch(() => {});
+  }
+}
 
 const violations = states.flatMap((state) => state.violations.map((violation) => ({ state: state.name, ...violation })));
 const undecided = states.flatMap((state) => state.incomplete.map((item) => ({ state: state.name, ...item })));
-const report = { base, engine, tags: TAGS, states, violations: violations.length, undecided: undecided.length };
-writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+writeFileSync(
+  reportPath,
+  `${JSON.stringify({ base, engine, tags: TAGS, states, violations: violations.length, undecided: undecided.length, failure: failure ? String(failure.stack ?? failure) : null }, null, 2)}\n`,
+);
 
-const lines = [
-  `### axe-core scan: ${violations.length ? `${violations.length} violation kinds` : 'no violations'}`,
-  '',
-  `${engine}, tags ${TAGS.join(', ')}, against \`${base}\`.`,
-  '',
-  '| state | violation kinds | rules passed | undecided |',
-  '| :--- | ---: | ---: | ---: |',
-  ...states.map(
-    (state) => `| ${state.name} | ${state.violations.length} | ${state.passes} | ${state.incomplete.length} |`,
-  ),
-  '',
-];
+const verdict = failure ? 'scan failed' : violations.length ? `${violations.length} violation kinds` : 'no violations';
+const lines = [`### axe-core scan: ${verdict}`, '', `${engine}, tags ${TAGS.join(', ')}, against \`${base}\`.`, ''];
+if (failure) {
+  lines.push(`The scan stopped while ${stage}:`, '', '```', String(failure.stack ?? failure).slice(0, 2000), '```', '');
+}
+if (states.length) {
+  lines.push('| state | violation kinds | rules passed | undecided |', '| :--- | ---: | ---: | ---: |');
+  for (const state of states) {
+    lines.push(`| ${state.name} | ${state.violations.length} | ${state.passes} | ${state.incomplete.length} |`);
+  }
+  lines.push('');
+}
 for (const state of states) {
   for (const violation of state.violations) {
     lines.push(`#### ${state.name}: ${violation.id} (${violation.impact ?? 'no impact'})`, '', violation.help, '');
@@ -118,7 +141,6 @@ const markdown = lines.join('\n');
 writeFileSync(markdownPath, markdown);
 console.log(markdown);
 
-if (violations.length) {
-  console.error(`axe-core found ${violations.length} violation kinds.`);
+if (failure || violations.length) {
   process.exit(1);
 }

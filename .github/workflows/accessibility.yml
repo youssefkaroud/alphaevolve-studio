@@ -57,6 +57,7 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/studio-a11y"
           export STUDIO_LEDGER_DB="$RUNNER_TEMP/studio-a11y/ledger.sqlite3"
           STUDIO_HOST=127.0.0.1 ./run_local_studio.sh >"$RUNNER_TEMP/studio.log" 2>&1 &
           server_pid=$!
@@ -68,8 +69,9 @@ jobs:
           curl --fail --silent --show-error --retry 60 --retry-connrefused --retry-delay 1 \
             http://127.0.0.1:8765/api/v1/readiness >/dev/null
           cd tools/a11y
+          : >"$RUNNER_TEMP/scan.log"
           A11Y_REPORT="$RUNNER_TEMP/axe-report.json" A11Y_MARKDOWN="$RUNNER_TEMP/axe-report.md" \
-            node scan.mjs | tee "$RUNNER_TEMP/scan.log"
+            node scan.mjs 2>&1 | tee "$RUNNER_TEMP/scan.log"
           exit "${PIPESTATUS[0]}"
 
       - name: Report on the pull request
@@ -77,15 +79,37 @@ jobs:
         uses: actions/github-script@v8
         env:
           A11Y_MARKDOWN: ${{ runner.temp }}/axe-report.md
+          A11Y_SCAN_LOG: ${{ runner.temp }}/scan.log
+          A11Y_SERVER_LOG: ${{ runner.temp }}/studio.log
         with:
           script: |
             const fs = require('fs');
             const marker = '<!-- a11y-scan -->';
-            let report = '';
+            const tail = (path, lines) => {
+              try {
+                return fs.readFileSync(path, 'utf8').split('\n').slice(-lines).join('\n');
+              } catch (error) {
+                return `(no ${path}: ${error.message})`;
+              }
+            };
+            let report;
             try {
               report = fs.readFileSync(process.env.A11Y_MARKDOWN, 'utf8');
             } catch (error) {
-              report = `The scan did not produce a report: ${error.message}`;
+              // The step failed before the scanner ran: show what it did print.
+              report = [
+                'The scan did not produce a report.',
+                '',
+                '#### Scanner output',
+                '```',
+                tail(process.env.A11Y_SCAN_LOG, 40),
+                '```',
+                '',
+                '#### Workbench server log',
+                '```',
+                tail(process.env.A11Y_SERVER_LOG, 40),
+                '```',
+              ].join('\n');
             }
             const revision = context.payload.pull_request.head.sha.slice(0, 7);
             const body = `${marker}\nScanned at \`${revision}\`.\n\n${report}`.slice(0, 60000);
