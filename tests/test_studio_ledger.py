@@ -72,7 +72,7 @@ def server_payload(**overrides):
         "kind": "local_workbench",
         "displayName": "Local workbench",
         "baseUrl": "http://127.0.0.1:8765",
-        "version": "0.2.0-dev",
+        "version": "0.2.0",
         "status": "online",
         "executionAllowed": False,
     }
