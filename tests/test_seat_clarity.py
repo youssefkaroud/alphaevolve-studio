@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import http.server
 import importlib.util
+import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -15,6 +18,7 @@ if str(ROOT) not in sys.path:
 from studio_models import (  # noqa: E402
     clarity,
     evaluate_clarity,
+    llama,
 )
 
 
@@ -335,6 +339,243 @@ class OperatingPointTests(unittest.TestCase):
         self.assertIn("| clear passages flagged | margin required | defects caught |", section)
         self.assertIn("| 0/8 (0.0%) | +3.00 | 1/6 (16.7%) |", section)
         self.assertIn("| 2/8 (25.0%) | +1.00 | 3/6 (50.0%) |", section)
+
+
+def _reply(
+    content: str,
+    *,
+    top: list[tuple[str, float]] | None = None,
+    finish_reason: str = "stop",
+    prompt_tokens: int = 123,
+    reasoning: str | None = None,
+) -> dict[str, object]:
+    """One answer in the shape a llama.cpp server returns."""
+    message: dict[str, object] = {"role": "assistant", "content": content}
+    if reasoning is not None:
+        message["reasoning_content"] = reasoning
+    choice: dict[str, object] = {"index": 0, "message": message, "finish_reason": finish_reason}
+    if top is not None:
+        choice["logprobs"] = {
+            "content": [
+                {
+                    "token": content[:1] or " ",
+                    "logprob": -0.05,
+                    "bytes": [],
+                    "top_logprobs": [{"token": token, "logprob": score, "bytes": []} for token, score in top],
+                }
+            ]
+        }
+    return {"choices": [choice], "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": 1}}
+
+
+class _StubServer:
+    """A llama.cpp chat endpoint that answers with canned replies."""
+
+    def __init__(self, replies: list[dict[str, object]] | dict[str, object], status: int = 200) -> None:
+        self.requests: list[dict[str, object]] = []
+        self.replies = replies
+        self.status = status
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    def _handler(self) -> type[http.server.BaseHTTPRequestHandler]:
+        stub = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802 - the name the standard library asks for
+                length = int(self.headers.get("Content-Length", "0"))
+                stub.requests.append(json.loads(self.rfile.read(length).decode("utf-8")))
+                reply = stub.replies
+                if isinstance(reply, list):
+                    reply = reply[min(len(stub.requests) - 1, len(reply) - 1)]
+                body = json.dumps(reply).encode("utf-8")
+                self.send_response(stub.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args: object) -> None:
+                return
+
+        return Handler
+
+    @property
+    def endpoint(self) -> str:
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/v1/chat/completions"
+
+    def __enter__(self) -> _StubServer:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
+
+
+class LlamaClientTests(unittest.TestCase):
+    def test_the_two_words_are_scored_from_the_first_token(self) -> None:
+        body = _reply("UNCLEAR", top=[("CLEAR", -2.0), ("UNCLEAR", -0.5), ("The", -3.0)])
+        self.assertEqual(llama.first_token_scores(body), (-2.0, -0.5))
+
+    def test_a_word_split_across_tokens_is_scored_by_its_first_piece(self) -> None:
+        body = _reply("UNCLEAR", top=[("UN", -0.7), ("C", -1.9), ("The", -3.0)])
+        self.assertEqual(llama.first_token_scores(body), (-1.9, -0.7))
+        self.assertEqual(llama.first_token_scores(_reply("CLEAR", top=[("UNC", -2.5), ("CLE", -0.2)])), (-0.2, -2.5))
+        self.assertEqual(llama.first_token_scores(_reply("UNCLEAR", top=[("U", -0.9), ("C", -1.5)])), (-1.5, -0.9))
+
+    def test_markup_and_spaces_around_a_token_are_ignored(self) -> None:
+        body = _reply("**UNCLEAR**", top=[("**UNCLEAR**", -0.4), (" clear", -1.4)])
+        self.assertEqual(llama.first_token_scores(body), (-1.4, -0.4))
+
+    def test_a_word_that_is_not_among_the_likely_tokens_has_no_score(self) -> None:
+        self.assertIsNone(llama.first_token_scores(_reply("CLEAR", top=[("CLEAR", -0.2), ("The", -3.0)])))
+        self.assertIsNone(llama.first_token_scores(_reply("CLEAR")))
+        self.assertIsNone(llama.first_token_scores({"choices": []}))
+        self.assertIsNone(llama.first_token_scores({"choices": [{"logprobs": {"content": []}}]}))
+        self.assertIsNone(llama.first_token_scores({"choices": [{"logprobs": {"content": [{}]}}]}))
+
+    def test_a_malformed_candidate_is_skipped(self) -> None:
+        body = {
+            "choices": [
+                {
+                    "logprobs": {
+                        "content": [
+                            {
+                                "top_logprobs": [
+                                    "not an object",
+                                    {"token": "CLEAR"},
+                                    {"token": "CLEAR", "logprob": "high"},
+                                    {"token": "UNCLEAR", "logprob": -1.0},
+                                    {"token": "C", "logprob": -0.5},
+                                ]
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+        self.assertEqual(llama.first_token_scores(body), (-0.5, -1.0))
+
+    def test_the_request_carries_the_conversation_and_its_settings(self) -> None:
+        with _StubServer(_reply("CLEAR", top=[("CLEAR", -0.1), ("UNCLEAR", -3.0)])) as stub:
+            client = llama.LlamaClient(stub.endpoint, "example/model")
+            result = client.answer([{"role": "user", "content": "Is it clear?"}], max_tokens=8, logprobs=True)
+        (request,) = stub.requests
+        self.assertEqual(request["model"], "example/model")
+        self.assertEqual(request["messages"], [{"role": "user", "content": "Is it clear?"}])
+        self.assertEqual(request["max_tokens"], 8)
+        self.assertEqual(request["temperature"], 0)
+        self.assertIs(request["cache_prompt"], False)
+        self.assertEqual(request["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertIs(request["logprobs"], True)
+        self.assertEqual(request["top_logprobs"], llama.DEFAULT_TOP_LOGPROBS)
+        self.assertEqual(result["answer"], "CLEAR")
+        self.assertEqual(result["logits"], (-0.1, -3.0))
+        self.assertIs(result["truncated"], False)
+        self.assertEqual(result["promptTokens"], 123)
+
+    def test_thinking_and_the_prompt_cache_are_asked_for_only_when_wanted(self) -> None:
+        with _StubServer(_reply("UNCLEAR")) as stub:
+            client = llama.LlamaClient(stub.endpoint, "example/model", cache_prompt=True)
+            result = client.answer([{"role": "user", "content": "?"}], max_tokens=4, thinking=True)
+        (request,) = stub.requests
+        self.assertEqual(request["chat_template_kwargs"], {"enable_thinking": True})
+        self.assertIs(request["cache_prompt"], True)
+        self.assertNotIn("logprobs", request)
+        self.assertIsNone(result["logits"])
+
+    def test_an_answer_cut_off_at_the_limit_is_counted_as_such(self) -> None:
+        with _StubServer(_reply("The passage states", finish_reason="length")) as stub:
+            result = llama.LlamaClient(stub.endpoint).answer([{"role": "user", "content": "?"}], max_tokens=4)
+        self.assertIs(result["truncated"], True)
+
+    def test_an_error_answer_is_reported_with_its_detail(self) -> None:
+        with _StubServer({"error": {"message": "the context is too small"}}, status=400) as stub:
+            with self.assertRaisesRegex(llama.LlamaError, r"answered 400: .*context is too small"):
+                llama.LlamaClient(stub.endpoint).answer([{"role": "user", "content": "?"}], max_tokens=4)
+
+    def test_an_unreachable_server_is_reported(self) -> None:
+        with _StubServer(_reply("CLEAR")) as stub:
+            endpoint = stub.endpoint
+        with self.assertRaisesRegex(llama.LlamaError, "could not be reached"):
+            llama.LlamaClient(endpoint, timeout=5).answer([{"role": "user", "content": "?"}], max_tokens=4)
+
+    def test_an_answer_that_is_not_json_or_has_no_choices_is_refused(self) -> None:
+        with _StubServer({"choices": []}) as stub:
+            with self.assertRaisesRegex(llama.LlamaError, "no choices"):
+                llama.LlamaClient(stub.endpoint).answer([{"role": "user", "content": "?"}], max_tokens=4)
+        with _StubServer({"choices": [{"message": {"content": "CLEAR"}}]}) as stub:
+            result = llama.LlamaClient(stub.endpoint).answer([{"role": "user", "content": "?"}], max_tokens=4)
+        self.assertEqual(result["answer"], "CLEAR")
+        self.assertEqual(result["promptTokens"], 0)
+
+
+class LlamaEvaluationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.items = clarity.build_items(ROOT)
+        cls.sample = cls.items[:2] + cls.items[-2:]
+
+    def test_the_benchmark_runs_against_the_server(self) -> None:
+        clear = _reply("CLEAR", top=[("CLEAR", -0.1), ("UNCLEAR", -3.0)])
+        unclear = _reply("UNCLEAR", top=[("CLEAR", -3.0), ("UNCLEAR", -0.1)])
+        with _StubServer(
+            [_reply("CLEAR", top=[("CLEAR", -0.2), ("UNCLEAR", -2.2)]), clear, clear, unclear, unclear]
+        ) as stub:
+            report = evaluate_clarity.evaluate("stub/model", self.sample, backend="llama", endpoint=stub.endpoint)
+        self.assertEqual(report["backend"], "llama")
+        self.assertEqual(report["dtype"], evaluate_clarity.DEFAULT_QUANT)
+        self.assertEqual(report["items"], 4)
+        self.assertEqual(report["accuracy"], 1.0)
+        self.assertEqual(report["scoredAccuracy"], 1.0)
+        self.assertEqual(len(stub.requests), 5)
+        # The first request is the content-free passage, with one token.
+        self.assertEqual(stub.requests[0]["max_tokens"], 1)
+        self.assertIn(evaluate_clarity.NULL_PASSAGE, stub.requests[0]["messages"][-1]["content"])
+        self.assertTrue(all(request["max_tokens"] == 8 for request in stub.requests[1:]))
+        for row in report["answers"]:
+            self.assertIsNotNone(row["logits"])
+        for point in report["operatingPoints"]:
+            self.assertEqual((point["flaggedClear"], point["caughtUnclear"]), (0, 2))
+        self.assertIn("### stub/model (Q4_K_M, direct protocol)", evaluate_clarity.render_markdown(report))
+
+    def test_a_sentence_protocol_asks_for_no_scores(self) -> None:
+        with _StubServer(
+            [_reply("NONE"), _reply("NONE"), _reply("They do not import program.py."), _reply("NONE")]
+        ) as stub:
+            report = evaluate_clarity.evaluate(
+                "stub/model", self.sample, protocol="quote", backend="llama", endpoint=stub.endpoint
+            )
+        self.assertEqual(len(stub.requests), 4)
+        self.assertTrue(all("logprobs" not in request for request in stub.requests))
+        self.assertTrue(all(request["max_tokens"] == evaluate_clarity.QUOTE_TOKENS for request in stub.requests))
+        self.assertIsNone(report["scoredAccuracy"])
+        self.assertEqual([row["parsed"] for row in report["answers"]], ["clear", "clear", "unclear", "clear"])
+        self.assertIsNone(report["answers"][2]["scored"])
+        self.assertIn("| unclear passages whose sentence was quoted |", evaluate_clarity.render_markdown(report))
+
+    def test_the_think_protocol_takes_the_answer_after_the_trace(self) -> None:
+        replies = [
+            _reply("<think>the two statements disagree</think>\nUNCLEAR"),
+            _reply("<think>nothing wrong</think>CLEAR"),
+            _reply("UNCLEAR", reasoning="the two statements disagree"),
+            _reply("<think>still thinking", finish_reason="length"),
+        ]
+        with _StubServer(replies) as stub:
+            report = evaluate_clarity.evaluate(
+                "stub/model", self.sample, protocol="think", backend="llama", endpoint=stub.endpoint
+            )
+        self.assertEqual([row["parsed"] for row in report["answers"]], ["unclear", "clear", "unclear", "other"])
+        self.assertTrue(all(request["chat_template_kwargs"] == {"enable_thinking": True} for request in stub.requests))
+        self.assertTrue(all(request["max_tokens"] == evaluate_clarity.THINK_TOKENS for request in stub.requests))
+        self.assertEqual(report["truncated"], 1)
+
+    def test_an_unknown_backend_is_refused_before_anything_is_loaded(self) -> None:
+        with self.assertRaisesRegex(ValueError, "unknown backend"):
+            evaluate_clarity.evaluate("example/model", [], backend="guess")
 
 
 class EvaluatorArgumentTests(unittest.TestCase):
