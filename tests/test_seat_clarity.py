@@ -413,7 +413,13 @@ class EvaluationLoopTests(unittest.TestCase):
             self.assertIn(row["parsed"], (clarity.LABEL_CLEAR, clarity.LABEL_UNCLEAR, "other"))
             self.assertIn(row["scored"], (clarity.LABEL_CLEAR, clarity.LABEL_UNCLEAR))
             self.assertGreater(row["promptTokens"], 100)
+            # The operating points are worked out from the report's own rows.
+            self.assertIsNotNone(row["logits"])
         self.assertEqual(report["alwaysUnclearBaseline"], 0.5)
+        self.assertEqual(len(report["operatingPoints"]), len(evaluate_clarity.FALSE_ALARM_TARGETS))
+        for point in report["operatingPoints"]:
+            self.assertEqual((point["clearTotal"], point["unclearTotal"]), (2, 2))
+            self.assertLessEqual(point["flaggedClear"], int(point["allowedShare"] * 2))
         self.assertIn("### ", evaluate_clarity.render_markdown(report))
 
     def test_a_tokenizer_without_a_chat_template_still_gets_a_prompt(self) -> None:

@@ -213,6 +213,11 @@ def null_logits(tokenizer: Any, model: Any, torch: Any, protocol: str) -> tuple[
     return result["logits"]
 
 
+def _margins(answers: list[dict[str, Any]], label: str) -> list[float]:
+    """How far the model prefers UNCLEAR over CLEAR on each item of one label."""
+    return [row["logits"][1] - row["logits"][0] for row in answers if row["label"] == label and row.get("logits")]
+
+
 def operating_points(answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What a model catches when it is allowed to flag only so many clean passages.
 
@@ -222,13 +227,8 @@ def operating_points(answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     alarms. Each point is the widest margin at which at most the allowed share
     of clear passages is flagged.
     """
-    clear = sorted(
-        (row["logits"][1] - row["logits"][0] for row in answers if row["label"] == LABEL_CLEAR and row["logits"]),
-        reverse=True,
-    )
-    unclear = [
-        row["logits"][1] - row["logits"][0] for row in answers if row["label"] == LABEL_UNCLEAR and row["logits"]
-    ]
+    clear = sorted(_margins(answers, LABEL_CLEAR), reverse=True)
+    unclear = _margins(answers, LABEL_UNCLEAR)
     if not clear or not unclear:
         return []
     points: list[dict[str, Any]] = []
@@ -281,6 +281,9 @@ def evaluate(
                 "parsed": result["parsed"],
                 "correct": result["parsed"] == item.label,
                 "scored": result["scored"],
+                # Kept so the operating points, and any later threshold, can be
+                # worked out from the report alone.
+                "logits": result["logits"],
                 "scoredCorrect": result["scored"] == item.label if result["scored"] else None,
                 "calibrated": calibrated,
                 "calibratedCorrect": calibrated == item.label if calibrated else None,
