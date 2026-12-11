@@ -9,8 +9,8 @@ name: Seat clarity measurement
 # Every model and every protocol is its own job, so each has the full
 # three-hour allowance and a slow model cannot hold up the others. Each job
 # posts its own comment, keyed by model, protocol and weights, so a later run
-# updates its own comment and leaves the others in place. A job that fails
-# still comments, with the last lines of its error output.
+# updates its own comment and leaves the others in place. A job that fails at
+# any step still comments, with the last lines of that step's output.
 #
 # The jobs are CPU-only. The default candidates have four billion parameters
 # and are loaded in bfloat16, which the 16 GB runner can hold; float32 would
@@ -89,6 +89,10 @@ jobs:
       matrix:
         model: ${{ fromJSON(needs.plan.outputs.models) }}
         protocol: ${{ fromJSON(needs.plan.outputs.protocols) }}
+    env:
+      MODEL: ${{ matrix.model }}
+      PROTOCOL: ${{ matrix.protocol }}
+      DTYPE: ${{ needs.plan.outputs.dtype }}
     steps:
       - name: Check out source
         uses: actions/checkout@v5
@@ -98,63 +102,68 @@ jobs:
         with:
           python-version: "3.11"
 
+      # Each step that can fail leaves its output and a marker file; the
+      # report step turns the first marker it finds into the comment.
       - name: Install the CPU build of torch and transformers
         run: |
-          python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install --disable-pip-version-check "transformers>=5.0,<6.0" safetensors
+          mkdir -p "$RUNNER_TEMP/clarity"
+          {
+            python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu &&
+            python -m pip install --disable-pip-version-check "transformers>=5.0,<6.0" safetensors
+          } > "$RUNNER_TEMP/clarity/install.txt" 2>&1 || { touch "$RUNNER_TEMP/clarity/install.failed"; exit 1; }
 
       - name: Check the benchmark builds
-        run: python -m unittest discover -s tests -p "test_seat_clarity.py" -v
+        run: |
+          python -m unittest discover -s tests -p "test_seat_clarity.py" -v > "$RUNNER_TEMP/clarity/tests.txt" 2>&1 \
+            || { touch "$RUNNER_TEMP/clarity/tests.failed"; exit 1; }
 
       - name: Evaluate the model
-        env:
-          HF_HOME: ${{ runner.temp }}/hf
-          HF_HUB_DISABLE_TELEMETRY: "1"
-          TOKENIZERS_PARALLELISM: "false"
-          MODEL: ${{ matrix.model }}
-          PROTOCOL: ${{ matrix.protocol }}
-          DTYPE: ${{ needs.plan.outputs.dtype }}
         run: |
-          mkdir -p "$RUNNER_TEMP/clarity"
-          section="$RUNNER_TEMP/clarity/section.md"
-          errors="$RUNNER_TEMP/clarity/errors.txt"
-          status=0
           python -m studio_models.evaluate_clarity --model "$MODEL" --protocol "$PROTOCOL" --dtype "$DTYPE" \
-            --out "$RUNNER_TEMP/clarity/report.json" --markdown "$section" 2> "$errors" || status=$?
-          if [ "$status" -ne 0 ]; then
-            # The report step always runs, so the failure reaches the comment.
-            {
-              echo "### $MODEL ($DTYPE, $PROTOCOL protocol)"
-              echo
-              echo "The evaluation failed. The last lines of its error output:"
-              echo
-              echo '```'
-              tail -n 30 "$errors"
-              echo '```'
-            } > "$section"
-          fi
-          cat "$section" >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
+            --out "$RUNNER_TEMP/clarity/report.json" --markdown "$RUNNER_TEMP/clarity/section.md" \
+            > "$RUNNER_TEMP/clarity/evaluate.txt" 2> "$RUNNER_TEMP/clarity/errors.txt" \
+            || { touch "$RUNNER_TEMP/clarity/evaluate.failed"; exit 1; }
 
       - name: Report on the pull request
         if: always()
         uses: actions/github-script@v8
         env:
-          CLARITY_SECTION: ${{ runner.temp }}/clarity/section.md
+          CLARITY_DIR: ${{ runner.temp }}/clarity
           CLARITY_MODEL: ${{ matrix.model }}
           CLARITY_PROTOCOL: ${{ matrix.protocol }}
           CLARITY_DTYPE: ${{ needs.plan.outputs.dtype }}
         with:
           script: |
             const fs = require('fs');
+            const path = require('path');
+            const dir = process.env.CLARITY_DIR;
             const model = process.env.CLARITY_MODEL;
             const protocol = process.env.CLARITY_PROTOCOL;
             const dtype = process.env.CLARITY_DTYPE;
             const marker = `<!-- seat-clarity:${model.toLowerCase()}:${protocol}:${dtype} -->`;
-            const path = process.env.CLARITY_SECTION;
-            const section = fs.existsSync(path)
-              ? fs.readFileSync(path, 'utf8').slice(0, 60000)
-              : 'The job failed before the model was evaluated. Open the run for its logs.';
+            const heading = `### ${model} (${dtype}, ${protocol} protocol)`;
+            const read = (name) => {
+              const file = path.join(dir, name);
+              return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+            };
+            const failed = (name, what, lines) => {
+              const output = read(name);
+              if (output === null) return `${what} did not run.`;
+              const kept = output.split('\n').slice(-lines).join('\n');
+              return `${what} failed. The last lines of its output:\n\n\`\`\`\n${kept}\n\`\`\``;
+            };
+            let section;
+            if (fs.existsSync(path.join(dir, 'evaluate.failed'))) {
+              section = `${heading}\n\n${failed('errors.txt', 'The evaluation', 30)}`;
+            } else if (fs.existsSync(path.join(dir, 'tests.failed'))) {
+              section = `${heading}\n\n${failed('tests.txt', "The benchmark's own tests", 40)}`;
+            } else if (fs.existsSync(path.join(dir, 'install.failed'))) {
+              section = `${heading}\n\n${failed('install.txt', 'Installing torch and transformers', 30)}`;
+            } else {
+              section = read('section.md')
+                ?? `${heading}\n\nThe job failed before the model was evaluated. Open the run for its logs.`;
+            }
+            section = section.slice(0, 60000);
             const { owner, repo } = context.repo;
             const revision = (context.payload.pull_request?.head.sha ?? context.sha).slice(0, 7);
             const runUrl = `https://github.com/${owner}/${repo}/actions/runs/${context.runId}`;
@@ -164,6 +173,7 @@ jobs:
               '',
               section,
             ].join('\n');
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${section}\n`);
             // A dispatched run has no pull request in its payload; find the one
             // whose head is this branch, if there is one.
             const pull = context.payload.pull_request
