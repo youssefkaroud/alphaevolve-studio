@@ -269,6 +269,19 @@ jobs:
           # The bracket keeps the pattern from matching this step's own command.
           pkill -f "[l]lama-server" || true
 
+      # A report is kept even when there is no open pull request to comment on.
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          # An artifact name cannot contain a slash; a model id does.
+          name: seat-clarity-${{ replace(matrix.model, '/', '-') }}-${{ matrix.protocol }}-${{ needs.plan.outputs.dtype }}
+          path: |
+            ${{ runner.temp }}/clarity/report.json
+            ${{ runner.temp }}/clarity/section.md
+          if-no-files-found: ignore
+          retention-days: 30
+
       - name: Report on the pull request
         if: always()
         uses: actions/github-script@v8
