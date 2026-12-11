@@ -141,10 +141,15 @@ jobs:
 
       # Each step that can fail leaves its output and a marker file; the
       # report step turns the first marker it finds into the comment.
+      - name: Prepare the output directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/clarity"
+          # Its absence in a report means the job failed before this step.
+          touch "$RUNNER_TEMP/clarity/started"
+
       - name: Install the CPU build of torch and transformers
         if: env.BACKEND != 'llama'
         run: |
-          mkdir -p "$RUNNER_TEMP/clarity"
           {
             python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu &&
             python -m pip install --disable-pip-version-check "transformers>=5.0,<6.0" safetensors
@@ -305,6 +310,8 @@ jobs:
               section = `${heading}\n\n${failed('llama.txt', 'Installing llama.cpp', 30)}`;
             } else if (fs.existsSync(path.join(dir, 'install.failed'))) {
               section = `${heading}\n\n${failed('install.txt', 'Installing torch and transformers', 30)}`;
+            } else if (!fs.existsSync(path.join(dir, 'started'))) {
+              section = `${heading}\n\nThe job failed before its first step had run.`;
             } else {
               section = read('section.md')
                 ?? `${heading}\n\nThe job failed before the model was evaluated. Open the run for its logs.`;
