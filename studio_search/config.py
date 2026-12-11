@@ -6,7 +6,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from .qubo import MAX_GENETIC_EVALUATIONS, MAX_QAOA_QUBITS, MAX_QAOA_SHOTS, QUBOProblem
+from .qubo import (
+    MAX_GENETIC_EVALUATIONS,
+    MAX_GENETIC_WORK,
+    MAX_QAOA_QUBITS,
+    MAX_QAOA_SHOTS,
+    QUBOProblem,
+    genetic_work,
+)
 
 
 @dataclass(frozen=True)
@@ -135,6 +142,13 @@ def _parse_solver(raw: Any) -> SolverConfig:
     if method in ("genetic", "hybrid") and population_size * generations > MAX_GENETIC_EVALUATIONS:
         raise ValueError(
             f"studio_search.solver genetic workload is limited to {MAX_GENETIC_EVALUATIONS} candidate evaluations"
+        )
+    if method in ("genetic", "hybrid") and genetic_work(problem, population_size, generations) > MAX_GENETIC_WORK:
+        raise ValueError(
+            f"studio_search.solver genetic workload is limited to {MAX_GENETIC_WORK:,} steps "
+            f"(candidates x (variables + pair weights)); this search needs "
+            f"{genetic_work(problem, population_size, generations):,}. "
+            "Use fewer pair weights, or a smaller population and fewer generations."
         )
     if method == "genetic" and ("shots" in raw or "grid_size" in raw):
         raise ValueError("QAOA settings shots and grid_size require solver.method: qaoa or hybrid")

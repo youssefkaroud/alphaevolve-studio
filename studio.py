@@ -618,6 +618,8 @@ def _solve_task(
         print(f"Exact classical reference: {solution['exact_objective']:.8g}")
         if solution["exact_bitstrings"]:
             print("Exact reference assignments: " + ", ".join(solution["exact_bitstrings"]))
+    else:
+        print("No exact reference: this problem is too large to check every combination, so the answer is not proven best.")
     if solution["qaoa_expected_objective"] is not None:
         print(f"QAOA expected objective at selected angles: {solution['qaoa_expected_objective']:.8g}")
         print(f"Sampled mean objective: {solution['qaoa_sampled_mean']:.8g}")

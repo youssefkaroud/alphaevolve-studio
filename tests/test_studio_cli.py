@@ -232,6 +232,31 @@ class SolveOutputTests(unittest.TestCase):
                 self.assertIn(heading, report)
         self.assertRegex(report, r"Most frequent samples: [01]{8} × \d+")
 
+    def test_the_readable_report_says_when_the_answer_is_not_proven_best(self) -> None:
+        variables = [f"x{index:02d}" for index in range(20)]
+        linear = ", ".join(f"{name}: {index + 1}" for index, name in enumerate(variables))
+        with tempfile.TemporaryDirectory() as temp_dir:
+            task = Path(temp_dir)
+            (task / "task.yaml").write_text(
+                "name: large_fixture\n"
+                "studio_search:\n  solver:\n    method: genetic\n    seed: 1\n"
+                "    population_size: 16\n    generations: 8\n"
+                f"    problem:\n      name: twenty_variable_fixture\n      variables: [{', '.join(variables)}]\n"
+                f"      linear: {{{linear}}}\n",
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(studio._solve_task(str(task), as_json=False), 0)
+        report = output.getvalue()
+        self.assertIn("No exact reference", report)
+        self.assertIn("not proven best", report)
+        self.assertNotIn("Exact classical reference", report)
+        lines = report.splitlines()
+        objective = float(next(line for line in lines if line.startswith("Objective: ")).split(": ")[1])
+        assignment = next(line for line in lines if line.startswith("Best assignment: ")).split(": ")[1]
+        self.assertEqual(objective, sum(index + 1 for index, bit in enumerate(assignment) if bit == "1"))
+
     def test_the_json_report_carries_the_same_fields(self) -> None:
         output = io.StringIO()
         with contextlib.redirect_stdout(output):

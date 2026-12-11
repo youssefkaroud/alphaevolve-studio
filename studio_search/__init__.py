@@ -4,6 +4,7 @@ from .config import CandidateSearchConfig, SolverConfig, StudioSearchConfig, par
 from .genetic_population import GeneticPopulationDatabase
 from .qubo import (
     MAX_QAOA_QUBITS,
+    MAX_VARIABLES,
     QAOAParameters,
     QAOASampleResult,
     QUBOProblem,
@@ -23,6 +24,7 @@ __all__ = [
     "StudioSearchConfig",
     "parse_studio_search",
     "MAX_QAOA_QUBITS",
+    "MAX_VARIABLES",
     "QAOAParameters",
     "QAOASampleResult",
     "QUBOProblem",
