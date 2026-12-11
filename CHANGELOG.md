@@ -2,6 +2,14 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The search takes 5000 yes/no switches — 2026-12-11
+
+- **`studio_search` accepts up to 5000 variables, up from 20.** The 20 was the limit of the exhaustive check, not of the search. That check enumerates every assignment, so it stays at 20 variables (28 already take 89 s on the machine this was measured on, and each extra variable doubles the time), and the p=1 simulator stays at 12.
+- **A search that would take more than 500 million steps is refused.** Steps are candidates scored times (variables + pair weights), so the bound holds whatever the problem looks like; it is about a minute for the default 15,360 candidates. `studio.py validate` and the solver both refuse such a task and say what to reduce.
+- **The readable report says when the answer is not proven best.** Above 16 variables there is no exact reference, and the report now says so instead of staying silent.
+- **What a large search returns is not good.** Measured with the default search: on a chain of 60 switches where every other one should be on, it found 27 of 30; at 200 it found 65 of 100; at 1000, 56 of 500; at 5000, an objective of −458 against a best of 2500, in 28 s. The limit is raised; the search is not stronger.
+- **The study-plan example keeps the limits of the search.** It now takes any list the default search can run (249 courses at 8 hours a day) and says how many fit; its README records how often the search finds the best plan at 15, 20, 30 and 50 courses.
+
 ## A second example for a new user: a study plan for three days — 2026-12-11
 
 - **Added `examples/study_plan/`.** Fifteen courses and 24 hours, as one yes/no variable per course plus five for the unused hours. `show_plan.py` runs `studio.py solve` on it, prints the courses spread over the three days, and compares the total with the best possible value, worked out separately. `make_task.py` writes the problem from `(name, hours, value)` rows and refuses a list the solver cannot take. It needs no Docker, no model and no network.
