@@ -320,7 +320,26 @@ def render_markdown(report: dict[str, Any]) -> str:
     ]
     for defect, bucket in report["byDefect"].items():
         lines.append(f"| {defect} | {bucket['correct']}/{bucket['total']} |")
-    lines.append("")
+    lines += ["", _mistakes_table(report["answers"]), ""]
+    return "\n".join(lines)
+
+
+def _mistakes_table(answers: list[dict[str, Any]]) -> str:
+    """The items the model judged wrongly, with what it said.
+
+    A total says how often a model is wrong; this says where. It is also how
+    a disagreement between a model and the benchmark's label is found: a
+    passage the label calls clear and a careful reader would not.
+    """
+    wrong = [row for row in answers if row.get("correct") is False]
+    if not wrong:
+        return "Every item was judged as the benchmark labels it."
+    lines = ["| item judged wrongly | benchmark label | the model's answer |", "| :--- | :--- | :--- |"]
+    for row in wrong:
+        answer = normalise(str(row.get("answer", ""))).replace("|", "\\|")
+        if len(answer) > 200:
+            answer = answer[:197] + "..."
+        lines.append(f"| `{row['itemId']}` | {row['label']} | {answer or '(no answer)'} |")
     return "\n".join(lines)
 
 

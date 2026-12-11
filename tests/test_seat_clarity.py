@@ -170,6 +170,54 @@ class AnswerParsingTests(unittest.TestCase):
         self.assertIn("| always-UNCLEAR baseline | 50.0% |", section)
         self.assertNotIn("not applicable", section)
 
+    def test_the_wrong_answers_are_listed_with_what_the_model_said(self) -> None:
+        report = {
+            "model": "example/model",
+            "dtype": "bfloat16",
+            "protocol": "quote",
+            "items": 3,
+            "accuracy": 1 / 3,
+            "scoredAccuracy": None,
+            "calibratedAccuracy": None,
+            "clearAccuracy": 0.0,
+            "unclearRecall": 0.5,
+            "alwaysUnclearBaseline": 0.5,
+            "localized": 0.0,
+            "truncated": 0,
+            "unparsed": 0,
+            "byDefect": {"contradiction": {"correct": 0, "total": 1}},
+            "seconds": 3.0,
+            "answers": [
+                {"itemId": "intro:clear", "label": "clear", "answer": "Studio | solves\nparts", "correct": False},
+                {"itemId": "intro-contradiction", "label": "unclear", "answer": "NONE", "correct": False},
+                {"itemId": "install:clear", "label": "clear", "answer": "NONE", "correct": True},
+            ],
+        }
+        section = evaluate_clarity.render_markdown(report)
+        self.assertIn("| item judged wrongly | benchmark label | the model's answer |", section)
+        self.assertIn("| `intro:clear` | clear | Studio \\| solves parts |", section)
+        self.assertIn("| `intro-contradiction` | unclear | NONE |", section)
+        self.assertNotIn("`install:clear`", section)
+
+    def test_a_model_that_is_never_wrong_is_said_so(self) -> None:
+        report = {
+            "model": "example/model",
+            "dtype": "float32",
+            "protocol": "direct",
+            "items": 1,
+            "accuracy": 1.0,
+            "scoredAccuracy": 1.0,
+            "calibratedAccuracy": 1.0,
+            "clearAccuracy": 1.0,
+            "unclearRecall": 0.0,
+            "alwaysUnclearBaseline": 0.0,
+            "unparsed": 0,
+            "byDefect": {},
+            "seconds": 1.0,
+            "answers": [{"itemId": "intro:clear", "label": "clear", "answer": "CLEAR", "correct": True}],
+        }
+        self.assertIn("Every item was judged as the benchmark labels it.", evaluate_clarity.render_markdown(report))
+
     def test_a_measure_that_does_not_apply_is_said_so(self) -> None:
         report = {
             "model": "example/model",
