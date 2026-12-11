@@ -2,6 +2,16 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The seat benchmark: one job per model and protocol, and what a seat can be trusted with — 2026-12-11
+
+- **Every model and protocol is measured in its own job.** The workflow builds a matrix of model × protocol, so each has the full three-hour allowance and a slow model cannot hold up the others. A job that fails at any step still comments on the pull request, with the last lines of the step that failed.
+- **A report lists the items a model judges wrongly, with what it said.** Totals alone did not show that the mistakes of the 4B model were readings of clear passages that sound plausible.
+- **A new `explain` protocol asks for the problem in one sentence.** This is what a seat tells the person who has to judge its finding. `quote` and `explain` now have a system turn of their own; before, one turn said "answer with one word" while the question asked for a sentence. On Qwen3-4B-Instruct-2507 that raised `quote` from 63.6% to 68.2%, the defects caught from 8 of 22 to 13, and the right sentence quoted from 4 to 9.
+- **Operating points.** For the one-word protocols the report shows what the model catches when it may flag at most 0, 10, 20 and 30% of clear passages by mistake.
+- **Measured on 44 items, 22 clear and 22 unclear; always answering UNCLEAR scores 50.0%.** Qwen3-4B-Instruct-2507: 70.5% `direct`, 72.7% `fewshot`, 68.2% `quote`, 56.8% `explain`. Qwen3-4B: 68.2% `direct`. No 2–4B model measured beats them: Qwen2.5-3B-Instruct 47.7% `direct` and 56.8% `fewshot`, Phi-3.5-mini-instruct 50.0% and 59.1%, Granite-3.3-2B-Instruct 54.5% `direct`. Each of those three answers one word to nearly everything.
+- **The speed of a measurement depends on the runner.** bfloat16 took 3.1 s per item on one runner and 30.7 s on another. The bias-calibrated score moved from 72.7% to 68.2% between them for the same model and protocol, while the generated-answer and first-token scores were the same, so the calibrated score is not stable to two items.
+- **A quantized model can be served by llama.cpp instead** (`--backend llama`): the benchmark asks the same questions over the server's chat endpoint and scores the first answer token from the log-probabilities it returns. Qwen3-8B at Q4_K_M scored 63.6% `direct`, 61.4% `quote` and 59.1% `explain` at 11–12 s per item; Qwen3-4B-Instruct-2507 at Q4_K_M scored 65.9% `direct` at 7.1 s per item, against 70.5% in bfloat16. Integer arithmetic should not depend on the runner's CPU; that is not yet measured on more than one kind of runner.
+
 ## The search takes 5000 yes/no switches — 2026-12-11
 
 - **`studio_search` accepts up to 5000 variables, up from 20.** The 20 was the limit of the exhaustive check, not of the search. That check enumerates every assignment, so it stays at 20 variables (28 already take 89 s on the machine this was measured on, and each extra variable doubles the time), and the p=1 simulator stays at 12.
