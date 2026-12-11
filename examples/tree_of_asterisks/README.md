@@ -30,8 +30,9 @@ The solver found the best tree.
 ## Change the tree
 
 Edit `HEIGHT` or `TRUNK` in `make_task.py`, run `python make_task.py`, then run
-`show_tree.py` again. The grid holds at most 20 cells, which is the solver's
-limit for this kind of problem.
+`show_tree.py` again. The search takes up to 5000 cells. The tree stays small
+because a search can stop short of the best tree on a large grid, and
+`show_tree.py` says so when it does.
 
 ## What this is not
 

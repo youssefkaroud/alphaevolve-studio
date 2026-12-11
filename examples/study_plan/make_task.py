@@ -17,13 +17,17 @@ Replace COURSES with your own list, run make_task.py, then run show_plan.py.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
 DAYS = 3
 HOURS_PER_DAY = 8
 SEED = 0
-MAX_VARIABLES = 20  # the solver's limit for this kind of problem
+POPULATION = 96
+GENERATIONS = 160
+MAX_VARIABLES = 5000  # the most yes/no variables the search takes
+MAX_STEPS = 500_000_000  # the most steps one search may take
 
 # (name, hours, value): how long the course takes, and how much it is worth to
 # you. The value can be an exam weight, a number of credits, or a priority
@@ -62,6 +66,27 @@ def penalty() -> int:
     return sum(value for _name, _hours, value in COURSES) + 1
 
 
+def variable_count() -> int:
+    """Yes/no variables for this list: one per course, plus the unused hours."""
+    return len(COURSES) + len(slack_weights())
+
+
+def pair_count() -> int:
+    """Pair weights: the time limit needs one for every two variables."""
+    return variable_count() * (variable_count() - 1) // 2
+
+
+def steps() -> int:
+    """What one search over this list costs: candidates times (variables + pair weights)."""
+    return POPULATION * GENERATIONS * (variable_count() + pair_count())
+
+
+def most_courses() -> int:
+    """The longest list the default search can take within MAX_STEPS."""
+    spare = MAX_STEPS // (POPULATION * GENERATIONS)
+    return (math.isqrt(8 * spare + 1) - 1) // 2 - len(slack_weights())
+
+
 def check() -> None:
     """Refuse a list the solver cannot take, and say what to change."""
     for name, hours, value in COURSES:
@@ -72,14 +97,17 @@ def check() -> None:
     names = [name for name, _hours, _value in COURSES]
     if len(set(names)) != len(names):
         raise SystemExit("Two courses have the same name.")
-    unused = len(slack_weights())
-    count = len(COURSES) + unused
-    if count > MAX_VARIABLES:
+    if variable_count() > MAX_VARIABLES:
         raise SystemExit(
-            f"{len(COURSES)} courses and {capacity()} hours need {count} yes/no variables "
-            f"({len(COURSES)} courses plus {unused} for the unused hours), and the solver takes "
-            f"{MAX_VARIABLES}. So at most {MAX_VARIABLES - unused} courses fit. Drop a course, or "
-            "study fewer hours a day."
+            f"{len(COURSES)} courses and {capacity()} hours need {variable_count()} yes/no variables, "
+            f"and the search takes {MAX_VARIABLES}."
+        )
+    if steps() > MAX_STEPS:
+        raise SystemExit(
+            f"{len(COURSES)} courses need {pair_count():,} pair weights, so the default search would take "
+            f"{steps():,} steps and a search may take {MAX_STEPS:,}. At {HOURS_PER_DAY} hours a day the "
+            f"longest list the default search can take is {most_courses()} courses. Use fewer courses, or "
+            "lower POPULATION and GENERATIONS here."
         )
 
 
@@ -136,8 +164,8 @@ def to_yaml(problem: dict[str, Any]) -> str:
         "  solver:",
         "    method: genetic",
         f"    seed: {SEED}",
-        "    population_size: 96",
-        "    generations: 160",
+        f"    population_size: {POPULATION}",
+        f"    generations: {GENERATIONS}",
         "    problem:",
         f'      name: "{problem["name"]}"',
         "      variables: [" + ", ".join(problem["variables"]) + "]",
@@ -153,6 +181,9 @@ def main() -> None:
     target = Path(__file__).resolve().parent / "task.yaml"
     target.write_text(to_yaml(build_problem()), encoding="utf-8")
     print(f"wrote {target} ({len(COURSES)} courses, {capacity()} hours, best plan worth {best_value():g})")
+    if len(COURSES) > 15:
+        print("note: with more than 15 courses the search does not always find the best plan;")
+        print("      show_plan.py says when it falls short.")
 
 
 if __name__ == "__main__":

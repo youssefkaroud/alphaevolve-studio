@@ -35,10 +35,16 @@ the course takes, and how much it is worth to you. The value can be an exam
 weight, a number of credits, or a priority from 1 to 10. Then run
 `python make_task.py` and `python show_plan.py`.
 
-The solver takes 20 yes/no variables. At 8 hours a day the unused hours take 5
-of them, so 15 courses fit. Fewer hours a day leave more room: 5 hours a day
-takes 4, and 2 hours a day takes 3. `make_task.py` refuses a longer list and
-says how many fit.
+The search takes up to 5000 yes/no variables. A time limit needs one pair
+weight for every two variables, and a search may take a bounded number of
+steps, so at 8 hours a day the default search takes at most 249 courses.
+`make_task.py` refuses a longer list and says how many fit.
+
+The search is weaker on a longer list. On ten random course lists with 24 hours
+to fill, it found the best plan 8 times out of 10 for 15 courses, 8 out of 10
+for 20, 5 out of 10 for 30, and 0 out of 10 for 50, where it was 2 to 14 points
+short. `show_plan.py` compares the answer with the best possible value and says
+when it falls short.
 
 A course's hours can be shared between days, as the plan above does for
 Biology and Computer science.

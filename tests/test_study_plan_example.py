@@ -36,11 +36,24 @@ class StudyPlanExampleTests(unittest.TestCase):
             make_task.to_yaml(make_task.build_problem()),
         )
 
-    def test_the_task_uses_every_variable_the_solver_takes(self) -> None:
-        self.assertEqual(len(make_task.build_problem()["variables"]), make_task.MAX_VARIABLES)
+    def test_the_example_keeps_the_limits_of_the_search(self) -> None:
+        from studio_search import qubo
 
-    def test_the_generator_refuses_more_courses_than_fit(self) -> None:
-        with mock.patch.object(make_task, "COURSES", make_task.COURSES + make_task.COURSES[:1]):
+        self.assertEqual(make_task.MAX_VARIABLES, qubo.MAX_VARIABLES)
+        self.assertEqual(make_task.MAX_STEPS, qubo.MAX_GENETIC_WORK)
+        self.assertLessEqual(make_task.steps(), make_task.MAX_STEPS)
+
+    def test_twenty_courses_are_accepted(self) -> None:
+        extra = tuple((f"Extra {index}", 2, 3) for index in range(5))
+        with mock.patch.object(make_task, "COURSES", make_task.COURSES + extra):
+            problem = make_task.build_problem()
+        variables = 20 + len(make_task.slack_weights())
+        self.assertEqual(len(problem["variables"]), variables)
+        self.assertEqual(len(problem["quadratic"]), variables * (variables - 1) // 2)
+
+    def test_the_generator_refuses_more_courses_than_the_search_can_take(self) -> None:
+        too_many = tuple((f"Course {index}", 2, 3) for index in range(make_task.most_courses() + 1))
+        with mock.patch.object(make_task, "COURSES", too_many):
             with self.assertRaises(SystemExit):
                 make_task.build_problem()
 

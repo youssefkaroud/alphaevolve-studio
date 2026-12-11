@@ -1,4 +1,15 @@
-"""Binary quadratic search for Studio tasks, with genetic and QAOA solvers."""
+"""Binary quadratic search for Studio tasks, with genetic and QAOA solvers.
+
+The three methods have different size limits, and they are limits of the
+method rather than of the file format:
+
+* the genetic search accepts up to ``MAX_VARIABLES`` variables and scores
+  candidates one by one, so nothing it returns is proven best;
+* the exhaustive check enumerates every assignment, so it stays at
+  ``MAX_EXACT_VARIABLES`` (each extra variable doubles its time);
+* the p=1 simulator holds one amplitude per assignment, so it stays at
+  ``MAX_QAOA_QUBITS``.
+"""
 
 from __future__ import annotations
 
@@ -11,9 +22,15 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 MAX_QAOA_QUBITS = 12
+MAX_VARIABLES = 5000
 MAX_EXACT_VARIABLES = 20
 MAX_QAOA_SHOTS = 100_000
 MAX_GENETIC_EVALUATIONS = 250_000
+#: Candidates scored, times (variables + pair weights) per candidate. Scoring
+#: one candidate is linear in that size, so this bounds the time of a search
+#: whatever the problem looks like: about a minute for the default 15,360
+#: candidates on the machine this was measured on.
+MAX_GENETIC_WORK = 500_000_000
 
 
 @dataclass(frozen=True)
@@ -29,8 +46,8 @@ class QUBOProblem:
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("QUBO problem name must be a non-empty string")
         variables = tuple(self.variables)
-        if not variables or len(variables) > MAX_EXACT_VARIABLES:
-            raise ValueError(f"QUBO must define between 1 and {MAX_EXACT_VARIABLES} variables")
+        if not variables or len(variables) > MAX_VARIABLES:
+            raise ValueError(f"QUBO must define between 1 and {MAX_VARIABLES} variables")
         if any(not isinstance(name, str) or not name.strip() for name in variables):
             raise ValueError("QUBO variable names must be non-empty strings")
         if len(set(variables)) != len(variables):
@@ -245,7 +262,14 @@ def solve_genetic(
     mutation_probability: float = 0.04,
 ) -> QUBOSolution:
     """Use a binary genetic algorithm to optimize a task-defined QUBO."""
-    _validate_search_settings(population_size, generations, tournament_size, elites, mutation_probability)
+    _validate_search_settings(
+        population_size,
+        generations,
+        tournament_size,
+        elites,
+        mutation_probability,
+        len(problem.variables) + len(problem.quadratic),
+    )
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ValueError("seed must be an integer")
     rng = random.Random(seed)
@@ -298,12 +322,36 @@ def solve_genetic(
     )
 
 
+def genetic_work(problem: QUBOProblem, population_size: int, generations: int) -> int:
+    """Steps one genetic search takes: candidates scored, times the size of a score.
+
+    Scoring a candidate walks every variable and every pair weight once, so
+    this is what bounds the running time, not the variable count alone.
+    """
+    return population_size * generations * (len(problem.variables) + len(problem.quadratic))
+
+
+def _refuse_excess_work(work: int) -> None:
+    if work > MAX_GENETIC_WORK:
+        raise ValueError(
+            f"genetic search is limited to {MAX_GENETIC_WORK:,} steps "
+            f"(candidates x (variables + pair weights)); this search needs {work:,}. "
+            "Use fewer pair weights, or a smaller population and fewer generations."
+        )
+
+
+def check_genetic_work(problem: QUBOProblem, population_size: int, generations: int) -> None:
+    """Refuse a search that would run for an unreasonable time, and say why."""
+    _refuse_excess_work(genetic_work(problem, population_size, generations))
+
+
 def _validate_search_settings(
     population_size: int,
     generations: int,
     tournament_size: int,
     elites: int,
     mutation_probability: float,
+    size: int = 0,
 ) -> None:
     integers = (population_size, generations, tournament_size, elites)
     if any(isinstance(value, bool) or not isinstance(value, int) for value in integers):
@@ -312,6 +360,7 @@ def _validate_search_settings(
         raise ValueError("population_size must be at least 4 and generations at least 1")
     if population_size * generations > MAX_GENETIC_EVALUATIONS:
         raise ValueError(f"genetic search is limited to {MAX_GENETIC_EVALUATIONS} candidate evaluations")
+    _refuse_excess_work(population_size * generations * size)
     if not 2 <= tournament_size <= population_size:
         raise ValueError("tournament_size must be between 2 and population_size")
     if not 1 <= elites < population_size:
@@ -500,7 +549,14 @@ def solve_hybrid(
     population_size: int = 96,
     generations: int = 160,
 ) -> QUBOSolution:
-    _validate_search_settings(population_size, generations, 3, 2, 0.04)
+    _validate_search_settings(
+        population_size,
+        generations,
+        3,
+        2,
+        0.04,
+        len(problem.variables) + len(problem.quadratic),
+    )
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ValueError("seed must be an integer")
     if isinstance(shots, bool) or not isinstance(shots, int) or not 1 <= shots <= MAX_QAOA_SHOTS:
