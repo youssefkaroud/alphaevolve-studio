@@ -6,10 +6,17 @@ name: Seat clarity measurement
 # is posted as a comment on the pull request that triggered the run, because
 # the sandbox cannot read job logs or download artifacts.
 #
-# The job is CPU-only and takes tens of minutes: it downloads each model in
-# turn, evaluates it under every requested protocol, then deletes it before
-# the next. The "think" protocol generates a reasoning trace per item and is
-# slow enough that it is not part of the default set.
+# Every model and every protocol is its own job, so each has the full
+# three-hour allowance and a slow model cannot hold up the others. Each job
+# posts its own comment, keyed by model, protocol and weights, so a later run
+# updates its own comment and leaves the others in place. A job that fails
+# still comments, with the last lines of its error output.
+#
+# The jobs are CPU-only. The default candidates have four billion parameters
+# and are loaded in bfloat16, which the 16 GB runner can hold; float32 would
+# need 16 GB for the weights alone. The models under one billion parameters
+# that were measured first (Qwen3-0.6B, Qwen3-1.7B, SmolLM2-135M-Instruct) are
+# passed through the "models" input with "float32" weights.
 
 on:
   workflow_dispatch:
@@ -17,7 +24,7 @@ on:
       models:
         description: Comma-separated Hugging Face model ids
         required: false
-        default: Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct
+        default: Qwen/Qwen3-4B,Qwen/Qwen3-4B-Instruct-2507
       protocols:
         description: Comma-separated protocols (direct, fewshot, quote, think)
         required: false
@@ -25,7 +32,7 @@ on:
       dtype:
         description: Weights to load (float32, or bfloat16 for models float32 cannot hold)
         required: false
-        default: float32
+        default: bfloat16
   pull_request:
     # Only when the pull request is opened. The paths filter is evaluated against
     # the whole pull request, so every later push would otherwise re-run a
@@ -42,10 +49,46 @@ permissions:
   pull-requests: write  # only to post or update the report comment
 
 jobs:
+  plan:
+    name: Plan the measurement
+    runs-on: ubuntu-latest
+    env:
+      # A pull request carries no inputs, so the defaults are repeated here.
+      MODELS: ${{ inputs.models || 'Qwen/Qwen3-4B,Qwen/Qwen3-4B-Instruct-2507' }}
+      PROTOCOLS: ${{ inputs.protocols || 'direct,fewshot,quote' }}
+      DTYPE: ${{ inputs.dtype || 'bfloat16' }}
+    outputs:
+      models: ${{ steps.plan.outputs.models }}
+      protocols: ${{ steps.plan.outputs.protocols }}
+      dtype: ${{ steps.plan.outputs.dtype }}
+    steps:
+      - name: Read the inputs
+        id: plan
+        run: |
+          # The matrix reads JSON arrays; the inputs are comma-separated lists.
+          list() {
+            printf '%s\n' "$1" | jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))'
+          }
+          models="$(list "$MODELS")"
+          protocols="$(list "$PROTOCOLS")"
+          if [ "$models" = "[]" ] || [ "$protocols" = "[]" ]; then
+            echo "Give at least one model and one protocol." >&2
+            exit 1
+          fi
+          echo "models=$models" >> "$GITHUB_OUTPUT"
+          echo "protocols=$protocols" >> "$GITHUB_OUTPUT"
+          echo "dtype=$DTYPE" >> "$GITHUB_OUTPUT"
+
   measure:
-    name: Clarity benchmark on candidate seat models
+    name: ${{ matrix.model }} (${{ matrix.protocol }})
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.plan.outputs.models) }}
+        protocol: ${{ fromJSON(needs.plan.outputs.protocols) }}
     steps:
       - name: Check out source
         uses: actions/checkout@v5
@@ -63,53 +106,64 @@ jobs:
       - name: Check the benchmark builds
         run: python -m unittest discover -s tests -p "test_seat_clarity.py" -v
 
-      - name: Evaluate each model
+      - name: Evaluate the model
         env:
-          # The runner context is available to a step, not to job-level env.
           HF_HOME: ${{ runner.temp }}/hf
           HF_HUB_DISABLE_TELEMETRY: "1"
           TOKENIZERS_PARALLELISM: "false"
-          MODELS: ${{ inputs.models || 'Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct' }}
-          PROTOCOLS: ${{ inputs.protocols || 'direct,fewshot,quote' }}
-          DTYPE: ${{ inputs.dtype || 'float32' }}
+          MODEL: ${{ matrix.model }}
+          PROTOCOL: ${{ matrix.protocol }}
+          DTYPE: ${{ needs.plan.outputs.dtype }}
         run: |
           mkdir -p "$RUNNER_TEMP/clarity"
-          : > "$RUNNER_TEMP/clarity/sections.md"
-          IFS=',' read -ra ids <<< "$MODELS"
-          IFS=',' read -ra protocols <<< "$PROTOCOLS"
-          for id in "${ids[@]}"; do
-            id="$(echo "$id" | xargs)"
-            [ -n "$id" ] || continue
-            for protocol in "${protocols[@]}"; do
-              protocol="$(echo "$protocol" | xargs)"
-              [ -n "$protocol" ] || continue
-              echo "== $id [$protocol]"
-              name="$(echo "$id" | tr '/' '_')-$protocol"
-              if python -m studio_models.evaluate_clarity --model "$id" --protocol "$protocol" --dtype "$DTYPE" \
-                  --out "$RUNNER_TEMP/clarity/$name.json" \
-                  --markdown "$RUNNER_TEMP/clarity/section.md"; then
-                cat "$RUNNER_TEMP/clarity/section.md" >> "$RUNNER_TEMP/clarity/sections.md"
-              else
-                echo "Evaluation failed for $id under the $protocol protocol." >> "$RUNNER_TEMP/clarity/sections.md"
-              fi
-            done
-            rm -rf "$HF_HOME"
-          done
-          cat "$RUNNER_TEMP/clarity/sections.md" >> "$GITHUB_STEP_SUMMARY"
+          section="$RUNNER_TEMP/clarity/section.md"
+          errors="$RUNNER_TEMP/clarity/errors.txt"
+          status=0
+          python -m studio_models.evaluate_clarity --model "$MODEL" --protocol "$PROTOCOL" --dtype "$DTYPE" \
+            --out "$RUNNER_TEMP/clarity/report.json" --markdown "$section" 2> "$errors" || status=$?
+          if [ "$status" -ne 0 ]; then
+            # The report step always runs, so the failure reaches the comment.
+            {
+              echo "### $MODEL ($DTYPE, $PROTOCOL protocol)"
+              echo
+              echo "The evaluation failed. The last lines of its error output:"
+              echo
+              echo '```'
+              tail -n 30 "$errors"
+              echo '```'
+            } > "$section"
+          fi
+          cat "$section" >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       - name: Report on the pull request
         if: always()
         uses: actions/github-script@v8
         env:
-          CLARITY_REPORT: ${{ runner.temp }}/clarity/sections.md
-          CLARITY_MODELS: ${{ inputs.models || 'Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct' }}
-          CLARITY_PROTOCOLS: ${{ inputs.protocols || 'direct,fewshot,quote' }}
+          CLARITY_SECTION: ${{ runner.temp }}/clarity/section.md
+          CLARITY_MODEL: ${{ matrix.model }}
+          CLARITY_PROTOCOL: ${{ matrix.protocol }}
+          CLARITY_DTYPE: ${{ needs.plan.outputs.dtype }}
         with:
           script: |
             const fs = require('fs');
-            const marker = '<!-- seat-clarity -->';
-            const report = fs.readFileSync(process.env.CLARITY_REPORT, 'utf8').slice(0, 60000);
+            const model = process.env.CLARITY_MODEL;
+            const protocol = process.env.CLARITY_PROTOCOL;
+            const dtype = process.env.CLARITY_DTYPE;
+            const marker = `<!-- seat-clarity:${model.toLowerCase()}:${protocol}:${dtype} -->`;
+            const path = process.env.CLARITY_SECTION;
+            const section = fs.existsSync(path)
+              ? fs.readFileSync(path, 'utf8').slice(0, 60000)
+              : 'The job failed before the model was evaluated. Open the run for its logs.';
             const { owner, repo } = context.repo;
+            const revision = (context.payload.pull_request?.head.sha ?? context.sha).slice(0, 7);
+            const runUrl = `https://github.com/${owner}/${repo}/actions/runs/${context.runId}`;
+            const body = [
+              marker,
+              `**Seat clarity benchmark** - measured at \`${revision}\`, ${protocol} protocol, ${dtype} weights. [Open the run](${runUrl}).`,
+              '',
+              section,
+            ].join('\n');
             // A dispatched run has no pull request in its payload; find the one
             // whose head is this branch, if there is one.
             const pull = context.payload.pull_request
@@ -120,15 +174,6 @@ jobs:
               core.info('No open pull request for this branch; the report is in the step summary.');
               return;
             }
-            const revision = pull.head.sha.slice(0, 7);
-            const body = [
-              marker,
-              '### Seat clarity benchmark',
-              '',
-              `Measured at \`${revision}\` under: ${process.env.CLARITY_PROTOCOLS}.`,
-              '',
-              report,
-            ].join('\n');
             const issue_number = pull.number;
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number, per_page: 100,
