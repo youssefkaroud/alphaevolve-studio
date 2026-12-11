@@ -48,6 +48,20 @@ SYSTEM_PROMPT = (
     "whether it is clear and self-consistent as written. You answer with one word."
 )
 
+#: The system turn for the protocols whose answer is a sentence. Telling a
+#: model to answer with one word while the question asks for a sentence leaves
+#: it two instructions to choose between, and it tends to choose the word.
+QUOTE_SYSTEM_PROMPT = (
+    "You are a technical editor. You read a passage of documentation and find "
+    "the sentence that is unclear, if there is one. You answer with that "
+    "sentence, or with NONE."
+)
+EXPLAIN_SYSTEM_PROMPT = (
+    "You are a technical editor. You read a passage of documentation and say "
+    "what is unclear about it, if anything. You answer with one sentence, or "
+    "with NONE."
+)
+
 USER_PROMPT = """Read the passage below. It is an excerpt from technical documentation.
 
 Passage:
@@ -461,6 +475,20 @@ If the passage has no problem, write exactly: NONE
 
 Answer with the sentence or NONE."""
 
+#: The user message for the explain protocol: say what is wrong, in one sentence.
+EXPLAIN_PROMPT = """Read the passage below. It is an excerpt from technical documentation.
+
+Passage:
+\"\"\"
+{passage}
+\"\"\"
+
+If the passage has a problem — two statements that contradict each other, a term that is never defined, a pronoun that could refer to more than one thing, a reference to something that is not in the passage, a vague quantity where an exact value is needed, a negation that makes the meaning uncertain, or a list item that does not belong — say in one sentence what the problem is and which words show it.
+
+If the passage has no problem, write exactly: NONE
+
+Answer with one sentence or NONE."""
+
 _BULLET = re.compile(r" - (?=[*`A-Z])")
 
 
@@ -527,13 +555,14 @@ def build_items(root: str | Path) -> list[ClarityItem]:
 
 def prompt_for(item: ClarityItem, protocol: str = "direct") -> str:
     """The user message for one item under one protocol."""
-    template = QUOTE_PROMPT if protocol == "quote" else USER_PROMPT
+    template = {"quote": QUOTE_PROMPT, "explain": EXPLAIN_PROMPT}.get(protocol, USER_PROMPT)
     return template.format(passage=present(item.text))
 
 
 def messages_for(item: ClarityItem, protocol: str = "direct") -> list[dict[str, str]]:
     """The chat messages for one item: the system turn, worked examples, the item."""
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    system = {"quote": QUOTE_SYSTEM_PROMPT, "explain": EXPLAIN_SYSTEM_PROMPT}.get(protocol, SYSTEM_PROMPT)
+    messages = [{"role": "system", "content": system}]
     if protocol == "fewshot":
         for passage, label in FEWSHOT_EXAMPLES:
             messages.append({"role": "user", "content": USER_PROMPT.format(passage=passage)})

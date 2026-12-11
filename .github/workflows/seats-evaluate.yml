@@ -6,10 +6,22 @@ name: Seat clarity measurement
 # is posted as a comment on the pull request that triggered the run, because
 # the sandbox cannot read job logs or download artifacts.
 #
-# The job is CPU-only and takes tens of minutes: it downloads each model in
-# turn, evaluates it under every requested protocol, then deletes it before
-# the next. The "think" protocol generates a reasoning trace per item and is
-# slow enough that it is not part of the default set.
+# Every model and every protocol is its own job, so each has the full
+# three-hour allowance and a slow model cannot hold up the others. Each job
+# posts its own comment, keyed by model, protocol and weights, so a later run
+# updates its own comment and leaves the others in place. A job that fails at
+# any step still comments, with the last lines of that step's output.
+#
+# The jobs are CPU-only. The default candidates have four billion parameters
+# and are loaded in bfloat16, which the 16 GB runner can hold; float32 would
+# need 16 GB for the weights alone. The models under one billion parameters
+# that were measured first (Qwen3-0.6B, Qwen3-1.7B, SmolLM2-135M-Instruct) are
+# passed through the "models" input with "float32" weights.
+#
+# The "llama" backend serves a quantized GGUF model with llama.cpp instead.
+# Its arithmetic is integer, so its speed is the same on every runner, while
+# bfloat16 took three seconds per item on one runner and thirty on another. It
+# also fits an eight-billion-parameter model in 16 GB.
 
 on:
   workflow_dispatch:
@@ -17,15 +29,27 @@ on:
       models:
         description: Comma-separated Hugging Face model ids
         required: false
-        default: Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct
+        default: Qwen/Qwen3-4B,Qwen/Qwen3-4B-Instruct-2507
       protocols:
-        description: Comma-separated protocols (direct, fewshot, quote, think)
+        description: Comma-separated protocols (direct, fewshot, quote, explain, think)
         required: false
-        default: direct,fewshot,quote
+        default: direct,fewshot,quote,explain
       dtype:
         description: Weights to load (float32, or bfloat16 for models float32 cannot hold)
         required: false
-        default: float32
+        default: bfloat16
+      backend:
+        description: What serves the model (transformers, or llama for a quantized GGUF model)
+        required: false
+        default: transformers
+      quant:
+        description: llama backend - the quantization to load
+        required: false
+        default: Q4_K_M
+      file:
+        description: llama backend - the GGUF file (by default the shortest one named after the quantization)
+        required: false
+        default: ""
   pull_request:
     # Only when the pull request is opened. The paths filter is evaluated against
     # the whole pull request, so every later push would otherwise re-run a
@@ -42,10 +66,70 @@ permissions:
   pull-requests: write  # only to post or update the report comment
 
 jobs:
+  plan:
+    name: Plan the measurement
+    runs-on: ubuntu-latest
+    env:
+      # A pull request carries no inputs, so the defaults are repeated here.
+      MODELS: ${{ inputs.models || 'Qwen/Qwen3-4B,Qwen/Qwen3-4B-Instruct-2507' }}
+      PROTOCOLS: ${{ inputs.protocols || 'direct,fewshot,quote,explain' }}
+      DTYPE: ${{ inputs.dtype || 'bfloat16' }}
+      BACKEND: ${{ inputs.backend || 'transformers' }}
+      QUANT: ${{ inputs.quant || 'Q4_K_M' }}
+      FILE: ${{ inputs.file || '' }}
+    outputs:
+      models: ${{ steps.plan.outputs.models }}
+      protocols: ${{ steps.plan.outputs.protocols }}
+      dtype: ${{ steps.plan.outputs.dtype }}
+      backend: ${{ steps.plan.outputs.backend }}
+      quant: ${{ steps.plan.outputs.quant }}
+      file: ${{ steps.plan.outputs.file }}
+    steps:
+      - name: Read the inputs
+        id: plan
+        run: |
+          # The matrix reads JSON arrays; the inputs are comma-separated lists.
+          list() {
+            printf '%s\n' "$1" | jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))'
+          }
+          models="$(list "$MODELS")"
+          protocols="$(list "$PROTOCOLS")"
+          if [ "$models" = "[]" ] || [ "$protocols" = "[]" ]; then
+            echo "Give at least one model and one protocol." >&2
+            exit 1
+          fi
+          echo "models=$models" >> "$GITHUB_OUTPUT"
+          echo "protocols=$protocols" >> "$GITHUB_OUTPUT"
+          echo "backend=$BACKEND" >> "$GITHUB_OUTPUT"
+          echo "quant=$QUANT" >> "$GITHUB_OUTPUT"
+          echo "file=$FILE" >> "$GITHUB_OUTPUT"
+          # The report names the weights it measured: the quantization for a
+          # GGUF model, the floating-point format otherwise.
+          if [ "$BACKEND" = "llama" ]; then
+            echo "dtype=$QUANT" >> "$GITHUB_OUTPUT"
+          else
+            echo "dtype=$DTYPE" >> "$GITHUB_OUTPUT"
+          fi
+
   measure:
-    name: Clarity benchmark on candidate seat models
+    name: ${{ matrix.model }} (${{ matrix.protocol }})
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.plan.outputs.models) }}
+        protocol: ${{ fromJSON(needs.plan.outputs.protocols) }}
+    env:
+      MODEL: ${{ matrix.model }}
+      PROTOCOL: ${{ matrix.protocol }}
+      DTYPE: ${{ needs.plan.outputs.dtype }}
+      BACKEND: ${{ needs.plan.outputs.backend }}
+      QUANT: ${{ needs.plan.outputs.quant }}
+      GGUF_FILE: ${{ needs.plan.outputs.file }}
+      # The llama.cpp build the server is taken from or built at.
+      LLAMA_BUILD: b13171
     steps:
       - name: Check out source
         uses: actions/checkout@v5
@@ -55,61 +139,194 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install the CPU build of torch and transformers
-        run: |
-          python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install --disable-pip-version-check "transformers>=5.0,<6.0" safetensors
-
-      - name: Check the benchmark builds
-        run: python -m unittest discover -s tests -p "test_seat_clarity.py" -v
-
-      - name: Evaluate each model
-        env:
-          # The runner context is available to a step, not to job-level env.
-          HF_HOME: ${{ runner.temp }}/hf
-          HF_HUB_DISABLE_TELEMETRY: "1"
-          TOKENIZERS_PARALLELISM: "false"
-          MODELS: ${{ inputs.models || 'Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct' }}
-          PROTOCOLS: ${{ inputs.protocols || 'direct,fewshot,quote' }}
-          DTYPE: ${{ inputs.dtype || 'float32' }}
+      # Each step that can fail leaves its output and a marker file; the
+      # report step turns the first marker it finds into the comment.
+      - name: Prepare the output directory
         run: |
           mkdir -p "$RUNNER_TEMP/clarity"
-          : > "$RUNNER_TEMP/clarity/sections.md"
-          IFS=',' read -ra ids <<< "$MODELS"
-          IFS=',' read -ra protocols <<< "$PROTOCOLS"
-          for id in "${ids[@]}"; do
-            id="$(echo "$id" | xargs)"
-            [ -n "$id" ] || continue
-            for protocol in "${protocols[@]}"; do
-              protocol="$(echo "$protocol" | xargs)"
-              [ -n "$protocol" ] || continue
-              echo "== $id [$protocol]"
-              name="$(echo "$id" | tr '/' '_')-$protocol"
-              if python -m studio_models.evaluate_clarity --model "$id" --protocol "$protocol" --dtype "$DTYPE" \
-                  --out "$RUNNER_TEMP/clarity/$name.json" \
-                  --markdown "$RUNNER_TEMP/clarity/section.md"; then
-                cat "$RUNNER_TEMP/clarity/section.md" >> "$RUNNER_TEMP/clarity/sections.md"
-              else
-                echo "Evaluation failed for $id under the $protocol protocol." >> "$RUNNER_TEMP/clarity/sections.md"
+          # Its absence in a report means the job failed before this step.
+          touch "$RUNNER_TEMP/clarity/started"
+
+      - name: Install the CPU build of torch and transformers
+        if: env.BACKEND != 'llama'
+        run: |
+          {
+            python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu &&
+            python -m pip install --disable-pip-version-check "transformers>=5.0,<6.0" safetensors
+          } > "$RUNNER_TEMP/clarity/install.txt" 2>&1 || { touch "$RUNNER_TEMP/clarity/install.failed"; exit 1; }
+
+      - name: Install llama.cpp
+        if: env.BACKEND == 'llama'
+        run: |
+          mkdir -p "$RUNNER_TEMP/llama"
+          {
+            # The project publishes Linux x64 binaries for each build; when
+            # they cannot be fetched, the same build is made from source.
+            bin=""
+            if curl -fsSL -o "$RUNNER_TEMP/llama/llama.tar.gz" \
+              "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-ubuntu-x64.tar.gz" \
+              && tar -xzf "$RUNNER_TEMP/llama/llama.tar.gz" -C "$RUNNER_TEMP/llama"; then
+              bin="$(find "$RUNNER_TEMP/llama" -type f -name llama-server | head -n 1)"
+            fi
+            if [ -n "$bin" ]; then
+              echo "LD_LIBRARY_PATH=$(dirname "$bin")" >> "$GITHUB_ENV"
+            else
+              echo "The published binaries for $LLAMA_BUILD were not usable; building from source."
+              if git clone --depth 1 --branch "$LLAMA_BUILD" https://github.com/ggml-org/llama.cpp "$RUNNER_TEMP/llama/src" \
+                && cmake -S "$RUNNER_TEMP/llama/src" -B "$RUNNER_TEMP/llama/build" -DCMAKE_BUILD_TYPE=Release \
+                  -DLLAMA_CURL=OFF -DGGML_NATIVE=OFF \
+                && cmake --build "$RUNNER_TEMP/llama/build" --config Release -j 4 --target llama-server; then
+                bin="$RUNNER_TEMP/llama/build/bin/llama-server"
               fi
+            fi
+            # The next steps read the path from the environment; this step
+            # keeps it in a variable of its own.
+            if [ -n "$bin" ]; then
+              echo "LLAMA_BIN=$bin" >> "$GITHUB_ENV"
+              "$bin" --version
+            else
+              echo "llama.cpp could not be installed."
+              false
+            fi
+          } > "$RUNNER_TEMP/clarity/llama.txt" 2>&1 || { touch "$RUNNER_TEMP/clarity/llama.failed"; exit 1; }
+
+      - name: Download the quantized model
+        if: env.BACKEND == 'llama'
+        run: |
+          {
+            file="$GGUF_FILE"
+            if [ -z "$file" ]; then
+              if tree="$(curl -fsSL "https://huggingface.co/api/models/$MODEL/tree/main")"; then
+                file="$(printf '%s' "$tree" | jq -r --arg quant "$(printf '%s' "$QUANT" | tr '[:upper:]' '[:lower:]')" \
+                  '[.[] | select(.type == "file") | .path
+                    | select(ascii_downcase | endswith(".gguf"))
+                    | select(ascii_downcase | contains($quant))
+                    | select((ascii_downcase | contains("mmproj")) or (ascii_downcase | contains("-of-")) | not)]
+                  | sort_by(length) | .[0] // empty')"
+                if [ -z "$file" ]; then
+                  echo "No single $QUANT file in $MODEL. The repository has:"
+                  printf '%s' "$tree" | jq -r '.[].path'
+                fi
+              else
+                echo "The file list of $MODEL could not be read."
+              fi
+            fi
+            if [ -n "$file" ]; then
+              echo "Downloading $file"
+              curl -fL --retry 3 -o "$RUNNER_TEMP/llama/model.gguf" "https://huggingface.co/$MODEL/resolve/main/$file"
+              ls -la "$RUNNER_TEMP/llama/model.gguf"
+              echo "GGUF_FILE=$file" >> "$GITHUB_ENV"
+            else
+              false
+            fi
+          } > "$RUNNER_TEMP/clarity/model.txt" 2>&1 || { touch "$RUNNER_TEMP/clarity/model.failed"; exit 1; }
+
+      - name: Start the server
+        if: env.BACKEND == 'llama'
+        run: |
+          {
+            nohup "$LLAMA_BIN" --model "$RUNNER_TEMP/llama/model.gguf" --alias "$MODEL" \
+              --host 127.0.0.1 --port 8080 --ctx-size 8192 --threads 4 --jinja \
+              > "$RUNNER_TEMP/clarity/server.log" 2>&1 &
+            ready=""
+            for attempt in $(seq 1 120); do
+              if curl -fsS http://127.0.0.1:8080/health > /dev/null 2>&1; then
+                ready="$attempt"
+                break
+              fi
+              sleep 5
             done
-            rm -rf "$HF_HOME"
-          done
-          cat "$RUNNER_TEMP/clarity/sections.md" >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "$ready" ]; then
+              echo "The server answered after $((ready * 5)) seconds."
+              curl -fsS http://127.0.0.1:8080/v1/models
+            else
+              echo "The server did not become ready in ten minutes. The last lines of its log:"
+              tail -n 40 "$RUNNER_TEMP/clarity/server.log"
+              false
+            fi
+          } > "$RUNNER_TEMP/clarity/server.txt" 2>&1 || { touch "$RUNNER_TEMP/clarity/server.failed"; exit 1; }
+
+      - name: Check the benchmark builds
+        run: |
+          python -m unittest discover -s tests -p "test_seat_clarity.py" -v > "$RUNNER_TEMP/clarity/tests.txt" 2>&1 \
+            || { touch "$RUNNER_TEMP/clarity/tests.failed"; exit 1; }
+
+      - name: Evaluate the model
+        run: |
+          if [ "$BACKEND" = "llama" ]; then
+            set -- --backend llama --quant "$QUANT"
+          else
+            set -- --backend transformers --dtype "$DTYPE"
+          fi
+          python -m studio_models.evaluate_clarity --model "$MODEL" --protocol "$PROTOCOL" "$@" \
+            --out "$RUNNER_TEMP/clarity/report.json" --markdown "$RUNNER_TEMP/clarity/section.md" \
+            > "$RUNNER_TEMP/clarity/evaluate.txt" 2> "$RUNNER_TEMP/clarity/errors.txt" \
+            || { touch "$RUNNER_TEMP/clarity/evaluate.failed"; exit 1; }
+
+      - name: Stop the server
+        if: always() && env.BACKEND == 'llama'
+        run: |
+          # The bracket keeps the pattern from matching this step's own command.
+          pkill -f "[l]lama-server" || true
 
       - name: Report on the pull request
         if: always()
         uses: actions/github-script@v8
         env:
-          CLARITY_REPORT: ${{ runner.temp }}/clarity/sections.md
-          CLARITY_MODELS: ${{ inputs.models || 'Qwen/Qwen3-0.6B,Qwen/Qwen3-1.7B,HuggingFaceTB/SmolLM2-135M-Instruct' }}
-          CLARITY_PROTOCOLS: ${{ inputs.protocols || 'direct,fewshot,quote' }}
+          CLARITY_DIR: ${{ runner.temp }}/clarity
+          CLARITY_MODEL: ${{ matrix.model }}
+          CLARITY_PROTOCOL: ${{ matrix.protocol }}
+          CLARITY_DTYPE: ${{ needs.plan.outputs.dtype }}
         with:
           script: |
             const fs = require('fs');
-            const marker = '<!-- seat-clarity -->';
-            const report = fs.readFileSync(process.env.CLARITY_REPORT, 'utf8').slice(0, 60000);
+            const path = require('path');
+            const dir = process.env.CLARITY_DIR;
+            const model = process.env.CLARITY_MODEL;
+            const protocol = process.env.CLARITY_PROTOCOL;
+            const dtype = process.env.CLARITY_DTYPE;
+            const marker = `<!-- seat-clarity:${model.toLowerCase()}:${protocol}:${dtype} -->`;
+            const heading = `### ${model} (${dtype}, ${protocol} protocol)`;
+            const read = (name) => {
+              const file = path.join(dir, name);
+              return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+            };
+            const failed = (name, what, lines) => {
+              const output = read(name);
+              if (output === null) return `${what} did not run.`;
+              const kept = output.split('\n').slice(-lines).join('\n');
+              return `${what} failed. The last lines of its output:\n\n\`\`\`\n${kept}\n\`\`\``;
+            };
+            let section;
+            if (fs.existsSync(path.join(dir, 'evaluate.failed'))) {
+              section = `${heading}\n\n${failed('errors.txt', 'The evaluation', 30)}`;
+            } else if (fs.existsSync(path.join(dir, 'tests.failed'))) {
+              section = `${heading}\n\n${failed('tests.txt', "The benchmark's own tests", 40)}`;
+            } else if (fs.existsSync(path.join(dir, 'server.failed'))) {
+              section = `${heading}\n\n${failed('server.txt', 'Starting the llama.cpp server', 40)}`;
+            } else if (fs.existsSync(path.join(dir, 'model.failed'))) {
+              section = `${heading}\n\n${failed('model.txt', 'Downloading the quantized model', 20)}`;
+            } else if (fs.existsSync(path.join(dir, 'llama.failed'))) {
+              section = `${heading}\n\n${failed('llama.txt', 'Installing llama.cpp', 30)}`;
+            } else if (fs.existsSync(path.join(dir, 'install.failed'))) {
+              section = `${heading}\n\n${failed('install.txt', 'Installing torch and transformers', 30)}`;
+            } else if (!fs.existsSync(path.join(dir, 'started'))) {
+              section = `${heading}\n\nThe job failed before its first step had run.`;
+            } else {
+              section = read('section.md')
+                ?? `${heading}\n\nThe job failed before the model was evaluated. Open the run for its logs.`;
+            }
+            section = section.slice(0, 60000);
             const { owner, repo } = context.repo;
+            const revision = (context.payload.pull_request?.head.sha ?? context.sha).slice(0, 7);
+            const runUrl = `https://github.com/${owner}/${repo}/actions/runs/${context.runId}`;
+            const body = [
+              marker,
+              `**Seat clarity benchmark** - measured at \`${revision}\`, ${protocol} protocol, ${dtype} weights. [Open the run](${runUrl}).`,
+              '',
+              section,
+            ].join('\n');
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${section}\n`);
             // A dispatched run has no pull request in its payload; find the one
             // whose head is this branch, if there is one.
             const pull = context.payload.pull_request
@@ -120,15 +337,6 @@ jobs:
               core.info('No open pull request for this branch; the report is in the step summary.');
               return;
             }
-            const revision = pull.head.sha.slice(0, 7);
-            const body = [
-              marker,
-              '### Seat clarity benchmark',
-              '',
-              `Measured at \`${revision}\` under: ${process.env.CLARITY_PROTOCOLS}.`,
-              '',
-              report,
-            ].join('\n');
             const issue_number = pull.number;
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number, per_page: 100,

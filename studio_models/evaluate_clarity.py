@@ -17,18 +17,33 @@ defect.
     The same question after six worked examples, three of each label.
 ``quote``
     Name the problem: copy the sentence that contains it, or write NONE.
+``explain``
+    Say what the problem is in one sentence, or write NONE. This is what a
+    seat tells the person who has to judge its finding.
 ``think``
     The direct question with the model's own reasoning mode enabled, for
     models that have one. Slow on a CPU.
+
+Two backends answer the same questions:
+
+``transformers``
+    The model is loaded with ``transformers`` and run in-process. Needs
+    ``torch`` and ``transformers`` (``requirements-seats.txt``).
+``llama``
+    A llama.cpp server holds a quantized GGUF model and answers over its
+    OpenAI-compatible chat endpoint (:mod:`studio_models.llama`). Needs no
+    ``torch``; the model can be larger and its speed does not depend on the
+    runner's CPU.
 
 It runs wherever the model can be loaded: a GitHub-hosted runner downloads the
 model from the hub, a local checkout loads one from disk.
 
     python -m studio_models.evaluate_clarity --model Qwen/Qwen3-0.6B \\
         --protocol fewshot --out clarity.json --markdown clarity.md
+    python -m studio_models.evaluate_clarity --backend llama \\
+        --model Qwen/Qwen3-8B-GGUF --protocol direct
 
-Needs ``torch`` and ``transformers`` (``requirements-seats.txt``). The module
-itself imports without them.
+The module itself imports without ``torch``.
 """
 
 from __future__ import annotations
@@ -49,17 +64,29 @@ from studio_models.clarity import (
     messages_for,
     normalise,
 )
+from studio_models.llama import DEFAULT_ENDPOINT, LlamaClient
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 
+#: What holds the model and answers the questions.
+BACKENDS = ("transformers", "llama")
+#: The label of the quantization a GGUF model was loaded with, for the report.
+DEFAULT_QUANT = "Q4_K_M"
+
 #: How a model may be asked to judge an item.
-PROTOCOLS = ("direct", "fewshot", "quote", "think")
+PROTOCOLS = ("direct", "fewshot", "quote", "explain", "think")
 #: The protocols whose answer is one word, so the verdict token can be scored.
 VERDICT_PROTOCOLS = ("direct", "fewshot")
+#: The protocols whose answer is a sentence, or NONE when there is no problem.
+SENTENCE_PROTOCOLS = ("quote", "explain")
 #: A content-free passage, used to measure the model's bias toward one verdict.
 NULL_PASSAGE = "N/A"
 #: A quoted sentence is longer than a verdict word.
 QUOTE_TOKENS = 48
+#: One sentence of explanation is longer than a quotation.
+EXPLAIN_TOKENS = 64
+#: The shares of clear passages a seat may flag by mistake at each operating point.
+FALSE_ALARM_TARGETS = (0.0, 0.1, 0.2, 0.3)
 #: Reasoning traces are long; a trace that does not finish is counted as such.
 THINK_TOKENS = 256
 _SPECIAL = re.compile(r"<\|[^|]*\|>")
@@ -147,6 +174,12 @@ def build_prompt(tokenizer: Any, messages: list[dict[str, str]], protocol: str) 
     return f"{turns}\n\nASSISTANT:"
 
 
+def token_budget(protocol: str, max_new_tokens: int) -> int:
+    """How many tokens an answer may take: the caller's limit or the protocol's floor."""
+    floor = {"quote": QUOTE_TOKENS, "explain": EXPLAIN_TOKENS, "think": THINK_TOKENS}.get(protocol, 0)
+    return max(max_new_tokens, floor)
+
+
 def answer_item(
     tokenizer: Any,
     model: Any,
@@ -159,8 +192,7 @@ def answer_item(
     prompt = build_prompt(tokenizer, messages_for(item, protocol), protocol)
     inputs = tokenizer(prompt, return_tensors="pt")
     prompt_tokens = int(inputs["input_ids"].shape[1])
-    floor = {"quote": QUOTE_TOKENS, "think": THINK_TOKENS}.get(protocol, 0)
-    budget = max(max_new_tokens, floor)
+    budget = token_budget(protocol, max_new_tokens)
     with torch.no_grad():
         output = model.generate(
             **inputs,
@@ -186,7 +218,7 @@ def answer_item(
             first = output.scores[0][0]
             logits = (float(first[clear_id]), float(first[unclear_id]))
             scored = LABEL_UNCLEAR if logits[1] > logits[0] else LABEL_CLEAR
-    parsed = parse_quote(answer) if protocol == "quote" else parse_answer(answer)
+    parsed = parse_quote(answer) if protocol in SENTENCE_PROTOCOLS else parse_answer(answer)
     return {
         "answer": answer,
         "parsed": parsed,
@@ -197,11 +229,65 @@ def answer_item(
     }
 
 
-def null_logits(tokenizer: Any, model: Any, torch: Any, protocol: str) -> tuple[float, float] | None:
-    """The verdict logits for a content-free passage: the model's standing bias."""
-    placeholder = ClarityItem("null", NULL_PASSAGE, LABEL_CLEAR, None, "null")
-    result = answer_item(tokenizer, model, torch, placeholder, protocol, max_new_tokens=1)
-    return result["logits"]
+def answer_with_llama(client: LlamaClient, item: ClarityItem, protocol: str, max_new_tokens: int) -> dict[str, Any]:
+    """Ask a llama.cpp server to judge one item under one protocol."""
+    result = client.answer(
+        messages_for(item, protocol),
+        max_tokens=token_budget(protocol, max_new_tokens),
+        thinking=protocol == "think",
+        logprobs=protocol in VERDICT_PROTOCOLS,
+    )
+    # The server separates a reasoning trace from the answer when it can; when
+    # it cannot, the trace is still in the text and is stripped here.
+    answer = after_thinking(result["answer"]) if protocol == "think" else result["answer"]
+    logits = result["logits"]
+    scored = None
+    if logits is not None:
+        scored = LABEL_UNCLEAR if logits[1] > logits[0] else LABEL_CLEAR
+    parsed = parse_quote(answer) if protocol in SENTENCE_PROTOCOLS else parse_answer(answer)
+    return {
+        "answer": answer,
+        "parsed": parsed,
+        "scored": scored,
+        "logits": logits,
+        "truncated": result["truncated"],
+        "promptTokens": result["promptTokens"],
+    }
+
+
+def _margins(answers: list[dict[str, Any]], label: str) -> list[float]:
+    """How far the model prefers UNCLEAR over CLEAR on each item of one label."""
+    return [row["logits"][1] - row["logits"][0] for row in answers if row["label"] == label and row.get("logits")]
+
+
+def operating_points(answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What a model catches when it is allowed to flag only so many clean passages.
+
+    A model that answers UNCLEAR to everything catches every defect and is
+    useless. The first-token scores give the margin by which it prefers
+    UNCLEAR, and requiring a wider margin trades defects caught for fewer false
+    alarms. Each point is the widest margin at which at most the allowed share
+    of clear passages is flagged.
+    """
+    clear = sorted(_margins(answers, LABEL_CLEAR), reverse=True)
+    unclear = _margins(answers, LABEL_UNCLEAR)
+    if not clear or not unclear:
+        return []
+    points: list[dict[str, Any]] = []
+    for target in FALSE_ALARM_TARGETS:
+        allowed = int(target * len(clear))
+        margin = clear[allowed]
+        points.append(
+            {
+                "allowedShare": target,
+                "margin": round(margin, 4),
+                "flaggedClear": sum(1 for value in clear if value > margin),
+                "clearTotal": len(clear),
+                "caughtUnclear": sum(1 for value in unclear if value > margin),
+                "unclearTotal": len(unclear),
+            }
+        )
+    return points
 
 
 def evaluate(
@@ -211,19 +297,38 @@ def evaluate(
     protocol: str = "direct",
     dtype_name: str = "float32",
     max_new_tokens: int = 8,
+    backend: str = "transformers",
+    endpoint: str = DEFAULT_ENDPOINT,
+    quant: str = DEFAULT_QUANT,
+    cache_prompt: bool = False,
 ) -> dict[str, Any]:
     """Run every item through one model under one protocol; return the report."""
     if protocol not in PROTOCOLS:
         raise ValueError(f"unknown protocol {protocol!r}; choose from {', '.join(PROTOCOLS)}")
-    tokenizer, model, torch, dtype_label = load_model(model_id, dtype_name)
-    torch.manual_seed(0)
-    bias = null_logits(tokenizer, model, torch, protocol) if protocol in VERDICT_PROTOCOLS else None
+    if backend not in BACKENDS:
+        raise ValueError(f"unknown backend {backend!r}; choose from {', '.join(BACKENDS)}")
+    if backend == "llama":
+        client = LlamaClient(endpoint, model_id, cache_prompt=cache_prompt)
+        dtype_label = quant
+
+        def ask(item: ClarityItem, tokens: int) -> dict[str, Any]:
+            return answer_with_llama(client, item, protocol, tokens)
+    else:
+        tokenizer, model, torch, dtype_label = load_model(model_id, dtype_name)
+        torch.manual_seed(0)
+
+        def ask(item: ClarityItem, tokens: int) -> dict[str, Any]:
+            return answer_item(tokenizer, model, torch, item, protocol, tokens)
+
+    # The verdict scores for a content-free passage: the model's standing bias.
+    placeholder = ClarityItem("null", NULL_PASSAGE, LABEL_CLEAR, None, "null")
+    bias = ask(placeholder, 1)["logits"] if protocol in VERDICT_PROTOCOLS else None
 
     answers: list[dict[str, Any]] = []
     started = time.perf_counter()
     for index, item in enumerate(items, start=1):
         item_started = time.perf_counter()
-        result = answer_item(tokenizer, model, torch, item, protocol, max_new_tokens)
+        result = ask(item, max_new_tokens)
         calibrated: str | None = None
         if bias is not None and result["logits"] is not None:
             clear, unclear = result["logits"]
@@ -237,10 +342,13 @@ def evaluate(
                 "parsed": result["parsed"],
                 "correct": result["parsed"] == item.label,
                 "scored": result["scored"],
+                # Kept so the operating points, and any later threshold, can be
+                # worked out from the report alone.
+                "logits": result["logits"],
                 "scoredCorrect": result["scored"] == item.label if result["scored"] else None,
                 "calibrated": calibrated,
                 "calibratedCorrect": calibrated == item.label if calibrated else None,
-                "localized": localized(result["answer"], item.span) if protocol == "quote" else None,
+                "localized": localized(result["answer"], item.span) if protocol in SENTENCE_PROTOCOLS else None,
                 "truncated": result["truncated"],
                 "promptTokens": result["promptTokens"],
                 "seconds": round(time.perf_counter() - item_started, 3),
@@ -265,6 +373,7 @@ def evaluate(
 
     return {
         "model": model_id,
+        "backend": backend,
         "dtype": dtype_label,
         "protocol": protocol,
         "items": total,
@@ -276,7 +385,8 @@ def evaluate(
         "alwaysUnclearBaseline": round(len(unclear) / total, 4) if total else 0.0,
         "unparsed": sum(1 for row in answers if row["parsed"] == "other"),
         "truncated": sum(1 for row in answers if row["truncated"]),
-        "localized": ratio(unclear, "localized") if protocol == "quote" else None,
+        "localized": ratio(unclear, "localized") if protocol in SENTENCE_PROTOCOLS else None,
+        "operatingPoints": operating_points(answers) if protocol in VERDICT_PROTOCOLS else [],
         "byDefect": dict(sorted(by_defect.items())),
         "seconds": round(elapsed, 1),
         "answers": answers,
@@ -309,8 +419,28 @@ def render_markdown(report: dict[str, Any]) -> str:
     ]
     if report["protocol"] == "quote":
         lines.append(f"| unclear passages whose sentence was quoted | {_percent(report['localized'], unclear_total)} |")
-    if report["protocol"] in ("quote", "think"):
+    if report["protocol"] == "explain":
+        lines.append(
+            f"| unclear passages whose explanation names the text | {_percent(report['localized'], unclear_total)} |"
+        )
+    if report["protocol"] in (*SENTENCE_PROTOCOLS, "think"):
         lines.append(f"| answers cut off at the token limit | {report['truncated']} |")
+    points = report.get("operatingPoints") or []
+    if points:
+        lines += [
+            "",
+            "When the model must prefer UNCLEAR by a wider margin, it flags fewer clear passages and catches fewer defects:",
+            "",
+            "| clear passages flagged | margin required | defects caught |",
+            "| ---: | ---: | ---: |",
+        ]
+        for point in points:
+            flagged = point["flaggedClear"] / point["clearTotal"]
+            caught = point["caughtUnclear"] / point["unclearTotal"]
+            lines.append(
+                f"| {point['flaggedClear']}/{point['clearTotal']} ({flagged:.1%}) | {point['margin']:+.2f} "
+                f"| {point['caughtUnclear']}/{point['unclearTotal']} ({caught:.1%}) |"
+            )
     lines += [
         f"| answers that did not parse | {report['unparsed']} |",
         f"| seconds per item | {report['seconds'] / total:.2f} |" if total else "| seconds per item | 0 |",
@@ -320,7 +450,26 @@ def render_markdown(report: dict[str, Any]) -> str:
     ]
     for defect, bucket in report["byDefect"].items():
         lines.append(f"| {defect} | {bucket['correct']}/{bucket['total']} |")
-    lines.append("")
+    lines += ["", _mistakes_table(report["answers"]), ""]
+    return "\n".join(lines)
+
+
+def _mistakes_table(answers: list[dict[str, Any]]) -> str:
+    """The items the model judged wrongly, with what it said.
+
+    A total says how often a model is wrong; this says where. It is also how
+    a disagreement between a model and the benchmark's label is found: a
+    passage the label calls clear and a careful reader would not.
+    """
+    wrong = [row for row in answers if row.get("correct") is False]
+    if not wrong:
+        return "Every item was judged as the benchmark labels it."
+    lines = ["| item judged wrongly | benchmark label | the model's answer |", "| :--- | :--- | :--- |"]
+    for row in wrong:
+        answer = normalise(str(row.get("answer", ""))).replace("|", "\\|")
+        if len(answer) > 200:
+            answer = answer[:197] + "..."
+        lines.append(f"| `{row['itemId']}` | {row['label']} | {answer or '(no answer)'} |")
     return "\n".join(lines)
 
 
@@ -329,7 +478,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", required=True, help="Hugging Face model id, or a local directory")
     parser.add_argument("--protocol", choices=PROTOCOLS, default="direct")
     parser.add_argument("--root", default=str(DEFAULT_ROOT), help="Repository root holding the benchmark documents")
-    parser.add_argument("--dtype", choices=("float32", "bfloat16"), default="float32")
+    parser.add_argument("--backend", choices=BACKENDS, default="transformers")
+    parser.add_argument("--dtype", choices=("float32", "bfloat16"), default="float32", help="transformers backend only")
+    parser.add_argument("--endpoint", default=DEFAULT_ENDPOINT, help="llama backend: the server's chat endpoint")
+    parser.add_argument("--quant", default=DEFAULT_QUANT, help="llama backend: the quantization, for the report")
+    parser.add_argument(
+        "--cache-prompt",
+        action="store_true",
+        help="llama backend: let the server re-use a shared prompt prefix (faster, not bit-identical)",
+    )
     parser.add_argument("--limit", type=int, default=0, help="Evaluate only the first N items (smoke runs)")
     parser.add_argument("--max-new-tokens", type=int, default=8)
     parser.add_argument("--out", help="Write the full report as JSON")
@@ -345,6 +502,10 @@ def main(argv: list[str] | None = None) -> int:
         protocol=arguments.protocol,
         dtype_name=arguments.dtype,
         max_new_tokens=arguments.max_new_tokens,
+        backend=arguments.backend,
+        endpoint=arguments.endpoint,
+        quant=arguments.quant,
+        cache_prompt=arguments.cache_prompt,
     )
     if arguments.out:
         Path(arguments.out).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
