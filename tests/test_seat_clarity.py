@@ -106,10 +106,19 @@ class ClarityBenchmarkTests(unittest.TestCase):
         self.assertEqual(sum(message["content"] == "CLEAR" for message in fewshot), examples // 2)
         self.assertEqual(sum(message["content"] == "UNCLEAR" for message in fewshot), examples // 2)
 
-        quote = clarity.prompt_for(item, "quote")
-        self.assertIn(clarity.present(item.text), quote)
-        self.assertIn("write exactly: NONE", quote)
-        self.assertEqual(clarity.messages_for(item, "quote")[-1]["content"], quote)
+        quote = clarity.messages_for(item, "quote")
+        self.assertIn(clarity.present(item.text), quote[-1]["content"])
+        self.assertIn("write exactly: NONE", quote[-1]["content"])
+        self.assertEqual(clarity.prompt_for(item, "quote"), quote[-1]["content"])
+        self.assertEqual(quote[0]["content"], clarity.QUOTE_SYSTEM_PROMPT)
+        self.assertNotIn("one word", quote[0]["content"])
+
+        explain = clarity.messages_for(item, "explain")
+        self.assertEqual(explain[0]["content"], clarity.EXPLAIN_SYSTEM_PROMPT)
+        self.assertIn(clarity.present(item.text), explain[-1]["content"])
+        self.assertIn("Answer with one sentence or NONE.", explain[-1]["content"])
+        self.assertEqual(clarity.prompt_for(item, "explain"), explain[-1]["content"])
+        self.assertNotIn("one word", explain[0]["content"])
 
     def test_the_worked_examples_are_not_benchmark_items(self) -> None:
         items = {clarity.normalise(item.text) for item in self.items}
@@ -270,6 +279,64 @@ class AnswerParsingTests(unittest.TestCase):
         self.assertFalse(evaluate_clarity.localized(span, None))
 
 
+class OperatingPointTests(unittest.TestCase):
+    CLEAR_MARGINS = (-4.0, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0)
+    UNCLEAR_MARGINS = (-1.0, 0.0, 1.0, 2.0, 3.0, 4.0)
+
+    @staticmethod
+    def _answers(clear_margins: tuple[float, ...], unclear_margins: tuple[float, ...]) -> list[dict[str, object]]:
+        rows: list[dict[str, object]] = [{"label": "clear", "logits": [0.0, margin]} for margin in clear_margins]
+        rows += [{"label": "unclear", "logits": [0.0, margin]} for margin in unclear_margins]
+        return rows
+
+    def test_a_wider_margin_flags_fewer_clear_passages_and_catches_fewer_defects(self) -> None:
+        points = evaluate_clarity.operating_points(self._answers(self.CLEAR_MARGINS, self.UNCLEAR_MARGINS))
+        self.assertEqual([point["allowedShare"] for point in points], [0.0, 0.1, 0.2, 0.3])
+        self.assertEqual([point["margin"] for point in points], [3.0, 3.0, 2.0, 1.0])
+        self.assertEqual(
+            [(point["flaggedClear"], point["caughtUnclear"]) for point in points],
+            [(0, 1), (0, 1), (1, 2), (2, 3)],
+        )
+        for point in points:
+            self.assertLessEqual(point["flaggedClear"], int(point["allowedShare"] * point["clearTotal"]))
+            self.assertEqual((point["clearTotal"], point["unclearTotal"]), (8, 6))
+
+    def test_a_tie_at_the_margin_never_exceeds_the_allowed_share(self) -> None:
+        points = evaluate_clarity.operating_points(self._answers((1.0, 1.0, 1.0, 1.0), (0.0, 2.0)))
+        self.assertEqual([(point["flaggedClear"], point["caughtUnclear"]) for point in points], [(0, 1)] * 4)
+
+    def test_an_answer_without_a_score_is_left_out(self) -> None:
+        rows = self._answers(self.CLEAR_MARGINS, self.UNCLEAR_MARGINS)
+        rows.append({"label": "unclear", "logits": None})
+        points = evaluate_clarity.operating_points(rows)
+        self.assertEqual(points[-1]["unclearTotal"], 6)
+        self.assertEqual(evaluate_clarity.operating_points([{"label": "clear", "logits": [0.0, 1.0]}]), [])
+
+    def test_the_markdown_section_shows_the_operating_points(self) -> None:
+        answers = self._answers(self.CLEAR_MARGINS, self.UNCLEAR_MARGINS)
+        report = {
+            "model": "example/model",
+            "dtype": "bfloat16",
+            "protocol": "direct",
+            "items": len(answers),
+            "accuracy": 0.5,
+            "scoredAccuracy": 0.5,
+            "calibratedAccuracy": 0.5,
+            "clearAccuracy": 0.5,
+            "unclearRecall": 0.5,
+            "alwaysUnclearBaseline": 0.5,
+            "unparsed": 0,
+            "byDefect": {},
+            "seconds": 1.0,
+            "answers": answers,
+            "operatingPoints": evaluate_clarity.operating_points(answers),
+        }
+        section = evaluate_clarity.render_markdown(report)
+        self.assertIn("| clear passages flagged | margin required | defects caught |", section)
+        self.assertIn("| 0/8 (0.0%) | +3.00 | 1/6 (16.7%) |", section)
+        self.assertIn("| 2/8 (25.0%) | +1.00 | 3/6 (50.0%) |", section)
+
+
 class EvaluatorArgumentTests(unittest.TestCase):
     def test_an_unknown_protocol_is_refused_before_a_model_is_loaded(self) -> None:
         with self.assertRaisesRegex(ValueError, "unknown protocol"):
@@ -375,6 +442,22 @@ class EvaluationLoopTests(unittest.TestCase):
                 self.assertIn(row["parsed"], (clarity.LABEL_CLEAR, clarity.LABEL_UNCLEAR, "other"))
                 self.assertIsNone(row["scored"])
                 self.assertEqual(row["localized"], evaluate_clarity.localized(row["answer"], item.span))
+
+    def test_the_explain_protocol_runs_on_a_real_model(self) -> None:
+        items = clarity.build_items(ROOT)
+        sample = items[:2] + items[-2:]
+        with tempfile.TemporaryDirectory() as temp:
+            self._tiny_model(Path(temp))
+            report = evaluate_clarity.evaluate(temp, sample, protocol="explain", max_new_tokens=3)
+
+        self.assertEqual(report["protocol"], "explain")
+        self.assertIsNone(report["scoredAccuracy"])
+        self.assertIsNotNone(report["localized"])
+        for row in report["answers"]:
+            with self.subTest(item=row["itemId"]):
+                self.assertIn(row["parsed"], (clarity.LABEL_CLEAR, clarity.LABEL_UNCLEAR, "other"))
+                self.assertIsNone(row["scored"])
+        self.assertIn("whose explanation names the text", evaluate_clarity.render_markdown(report))
 
     def test_the_think_protocol_runs_on_a_real_model(self) -> None:
         sample = clarity.build_items(ROOT)[:2]

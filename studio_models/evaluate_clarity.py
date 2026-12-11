@@ -17,6 +17,9 @@ defect.
     The same question after six worked examples, three of each label.
 ``quote``
     Name the problem: copy the sentence that contains it, or write NONE.
+``explain``
+    Say what the problem is in one sentence, or write NONE. This is what a
+    seat tells the person who has to judge its finding.
 ``think``
     The direct question with the model's own reasoning mode enabled, for
     models that have one. Slow on a CPU.
@@ -53,13 +56,19 @@ from studio_models.clarity import (
 DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 
 #: How a model may be asked to judge an item.
-PROTOCOLS = ("direct", "fewshot", "quote", "think")
+PROTOCOLS = ("direct", "fewshot", "quote", "explain", "think")
 #: The protocols whose answer is one word, so the verdict token can be scored.
 VERDICT_PROTOCOLS = ("direct", "fewshot")
+#: The protocols whose answer is a sentence, or NONE when there is no problem.
+SENTENCE_PROTOCOLS = ("quote", "explain")
 #: A content-free passage, used to measure the model's bias toward one verdict.
 NULL_PASSAGE = "N/A"
 #: A quoted sentence is longer than a verdict word.
 QUOTE_TOKENS = 48
+#: One sentence of explanation is longer than a quotation.
+EXPLAIN_TOKENS = 64
+#: The shares of clear passages a seat may flag by mistake at each operating point.
+FALSE_ALARM_TARGETS = (0.0, 0.1, 0.2, 0.3)
 #: Reasoning traces are long; a trace that does not finish is counted as such.
 THINK_TOKENS = 256
 _SPECIAL = re.compile(r"<\|[^|]*\|>")
@@ -159,7 +168,7 @@ def answer_item(
     prompt = build_prompt(tokenizer, messages_for(item, protocol), protocol)
     inputs = tokenizer(prompt, return_tensors="pt")
     prompt_tokens = int(inputs["input_ids"].shape[1])
-    floor = {"quote": QUOTE_TOKENS, "think": THINK_TOKENS}.get(protocol, 0)
+    floor = {"quote": QUOTE_TOKENS, "explain": EXPLAIN_TOKENS, "think": THINK_TOKENS}.get(protocol, 0)
     budget = max(max_new_tokens, floor)
     with torch.no_grad():
         output = model.generate(
@@ -186,7 +195,7 @@ def answer_item(
             first = output.scores[0][0]
             logits = (float(first[clear_id]), float(first[unclear_id]))
             scored = LABEL_UNCLEAR if logits[1] > logits[0] else LABEL_CLEAR
-    parsed = parse_quote(answer) if protocol == "quote" else parse_answer(answer)
+    parsed = parse_quote(answer) if protocol in SENTENCE_PROTOCOLS else parse_answer(answer)
     return {
         "answer": answer,
         "parsed": parsed,
@@ -202,6 +211,41 @@ def null_logits(tokenizer: Any, model: Any, torch: Any, protocol: str) -> tuple[
     placeholder = ClarityItem("null", NULL_PASSAGE, LABEL_CLEAR, None, "null")
     result = answer_item(tokenizer, model, torch, placeholder, protocol, max_new_tokens=1)
     return result["logits"]
+
+
+def operating_points(answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What a model catches when it is allowed to flag only so many clean passages.
+
+    A model that answers UNCLEAR to everything catches every defect and is
+    useless. The first-token scores give the margin by which it prefers
+    UNCLEAR, and requiring a wider margin trades defects caught for fewer false
+    alarms. Each point is the widest margin at which at most the allowed share
+    of clear passages is flagged.
+    """
+    clear = sorted(
+        (row["logits"][1] - row["logits"][0] for row in answers if row["label"] == LABEL_CLEAR and row["logits"]),
+        reverse=True,
+    )
+    unclear = [
+        row["logits"][1] - row["logits"][0] for row in answers if row["label"] == LABEL_UNCLEAR and row["logits"]
+    ]
+    if not clear or not unclear:
+        return []
+    points: list[dict[str, Any]] = []
+    for target in FALSE_ALARM_TARGETS:
+        allowed = int(target * len(clear))
+        margin = clear[allowed]
+        points.append(
+            {
+                "allowedShare": target,
+                "margin": round(margin, 4),
+                "flaggedClear": sum(1 for value in clear if value > margin),
+                "clearTotal": len(clear),
+                "caughtUnclear": sum(1 for value in unclear if value > margin),
+                "unclearTotal": len(unclear),
+            }
+        )
+    return points
 
 
 def evaluate(
@@ -240,7 +284,7 @@ def evaluate(
                 "scoredCorrect": result["scored"] == item.label if result["scored"] else None,
                 "calibrated": calibrated,
                 "calibratedCorrect": calibrated == item.label if calibrated else None,
-                "localized": localized(result["answer"], item.span) if protocol == "quote" else None,
+                "localized": localized(result["answer"], item.span) if protocol in SENTENCE_PROTOCOLS else None,
                 "truncated": result["truncated"],
                 "promptTokens": result["promptTokens"],
                 "seconds": round(time.perf_counter() - item_started, 3),
@@ -276,7 +320,8 @@ def evaluate(
         "alwaysUnclearBaseline": round(len(unclear) / total, 4) if total else 0.0,
         "unparsed": sum(1 for row in answers if row["parsed"] == "other"),
         "truncated": sum(1 for row in answers if row["truncated"]),
-        "localized": ratio(unclear, "localized") if protocol == "quote" else None,
+        "localized": ratio(unclear, "localized") if protocol in SENTENCE_PROTOCOLS else None,
+        "operatingPoints": operating_points(answers) if protocol in VERDICT_PROTOCOLS else [],
         "byDefect": dict(sorted(by_defect.items())),
         "seconds": round(elapsed, 1),
         "answers": answers,
@@ -309,8 +354,28 @@ def render_markdown(report: dict[str, Any]) -> str:
     ]
     if report["protocol"] == "quote":
         lines.append(f"| unclear passages whose sentence was quoted | {_percent(report['localized'], unclear_total)} |")
-    if report["protocol"] in ("quote", "think"):
+    if report["protocol"] == "explain":
+        lines.append(
+            f"| unclear passages whose explanation names the text | {_percent(report['localized'], unclear_total)} |"
+        )
+    if report["protocol"] in (*SENTENCE_PROTOCOLS, "think"):
         lines.append(f"| answers cut off at the token limit | {report['truncated']} |")
+    points = report.get("operatingPoints") or []
+    if points:
+        lines += [
+            "",
+            "When the model must prefer UNCLEAR by a wider margin, it flags fewer clear passages and catches fewer defects:",
+            "",
+            "| clear passages flagged | margin required | defects caught |",
+            "| ---: | ---: | ---: |",
+        ]
+        for point in points:
+            flagged = point["flaggedClear"] / point["clearTotal"]
+            caught = point["caughtUnclear"] / point["unclearTotal"]
+            lines.append(
+                f"| {point['flaggedClear']}/{point['clearTotal']} ({flagged:.1%}) | {point['margin']:+.2f} "
+                f"| {point['caughtUnclear']}/{point['unclearTotal']} ({caught:.1%}) |"
+            )
     lines += [
         f"| answers that did not parse | {report['unparsed']} |",
         f"| seconds per item | {report['seconds'] / total:.2f} |" if total else "| seconds per item | 0 |",

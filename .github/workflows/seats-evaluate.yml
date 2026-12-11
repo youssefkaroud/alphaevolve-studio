@@ -26,9 +26,9 @@ on:
         required: false
         default: Qwen/Qwen3-4B,Qwen/Qwen3-4B-Instruct-2507
       protocols:
-        description: Comma-separated protocols (direct, fewshot, quote, think)
+        description: Comma-separated protocols (direct, fewshot, quote, explain, think)
         required: false
-        default: direct,fewshot,quote
+        default: direct,fewshot,quote,explain
       dtype:
         description: Weights to load (float32, or bfloat16 for models float32 cannot hold)
         required: false
@@ -55,7 +55,7 @@ jobs:
     env:
       # A pull request carries no inputs, so the defaults are repeated here.
       MODELS: ${{ inputs.models || 'Qwen/Qwen3-4B,Qwen/Qwen3-4B-Instruct-2507' }}
-      PROTOCOLS: ${{ inputs.protocols || 'direct,fewshot,quote' }}
+      PROTOCOLS: ${{ inputs.protocols || 'direct,fewshot,quote,explain' }}
       DTYPE: ${{ inputs.dtype || 'bfloat16' }}
     outputs:
       models: ${{ steps.plan.outputs.models }}
