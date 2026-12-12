@@ -1,10 +1,10 @@
 # Project review: evidence, decisions, and open gaps
 
-**Review date:** 2026-12-08  
+**Review date:** 2026-12-08 (evidence [refreshed](#refresh--2026-12-12) on 2026-12-12)  
 **Scope:** standalone AlphaEvolve Studio workbench at base `9b9594d` plus the provenance ledger, five-mindset advisory council, live OpenAPI/Swagger contract, rerunnable Postman suite, and optional Spring Boot score sidecar.  
 **Boundary:** AlphaEvolve Studio is independent and is **not affiliated with, endorsed by, or maintained by Google DeepMind**. This review is an engineering self-assessment against runnable local checks — not evaluator-security certification, upstream review, or a benchmark study.
 
-**Snapshot:** the figures below are those of 2026-12-08 and are not revised as the suite grows; the live count is whatever CI reports on `main`.
+**Snapshot:** the figures below are those of 2026-12-08 and are not revised as the suite grows; the live count is whatever CI reports on `main`. The figures measured again on 2026-12-12 are under [Refresh](#refresh--2026-12-12).
 
 ## Verdict
 
@@ -60,6 +60,33 @@ All results below are from commands actually executed on 2026-12-08 (Python suit
 | `test_score_service_parity` | **9/9 OK** | Sidecar enums, `TrustTier` flags/descriptions, regexes, limits, DTO field sets, `V1` DDL vs SQLite DDL (CHECK/FK/indexes/view), JPA `@Column(length)` ↔ `VARCHAR(n)`, secret-free fail-closed config, , credential-body-advice wiring, and Java syntax all match | Actual Hibernate/Flyway/springdoc bytecode linkage (requires Maven jars) |
 | CI failure readability (blocked log host) | [`.github/scripts/ci_diagnose.sh`](../.github/scripts/ci_diagnose.sh), [`publish_failure_output.py`](../.github/scripts/publish_failure_output.py), probe run [`48184235206`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/48184235206) | **PASS** — a run with a deliberately failing test surfaced `FAILED ... AssertionError: PROBE-MARKER-31337` as an annotation served by `api.github.com`, while a *forged* `::error::` printed by the same test was absent | Raw job logs are served from `*.blob.core.windows.net`, which some networks block (`api.github.com` 200 vs blob TLS `rc=35` / DNS `rc=6`); annotations and step summaries remain reachable, so failing steps publish there. Streaming steps defuse `::` prefixes so log text cannot issue workflow commands | Not a substitute for full logs: the annotation carries the punchline and a bounded tail, not the complete log |
 | `mvn -B -f services/score-service/pom.xml verify` (CI job `score-service`, Temurin 17, Actions run [`48117987427`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/48117987427)) | **PASS** — 22 JUnit tests, 0 failures/skips (`ScoreServiceApiTest` 11, `TrustedBoundaryGateTest` 1, `ApprovedTrustedBoundaryTest` 2, `PayloadGuardTest` 5, `RequestBoundaryFilterTest` 3); Flyway `V1` + Hibernate `ddl-auto: validate` on H2 PostgreSQL mode + `/v3/api-docs` checks green | Real Spring/Jackson/Hibernate/Flyway/springdoc classpath compiles and boots; entity↔migration lengths/types validate; idempotency/conflict, trust-tier quarantine, gate refusal, strict coercions, body/parser limits, and safe error shapes hold | Live PostgreSQL/Supabase connectivity, pooler behavior, and failover/performance |
+
+## Refresh — 2026-12-12
+
+The table above is the snapshot of 2026-12-08 and is left as it was. What follows was run again on 2026-12-12, on the day `main` reached `07cb60a` (the merge of #19), in a Python 3.11 `.venv` with `requirements-studio.txt`, pytest 9.2.0, ruff 0.17.7 and mypy 2.4.1. This sandbox has no JDK, so every row that needs the compiled Java server was not re-measured here and says so; the workflow that runs them is green on `main`.
+
+| Check | Observed on 2026-12-12 | Against 2026-12-08 |
+| --- | --- | --- |
+| `pytest tests -q` | **489 passed, 23 skipped** (17 need a JDK, 5 need `torch`, 1 needs `ALPHAEVOLVE_REPO`), 811 subtests, 40.6 s. `pytest -m "not slow"`: 445 passed, 22 skipped, 45 deselected, 17.4 s | 324 → 489 tests |
+| `python -m unittest discover -s tests` | **473 tests, OK** (22 skipped), 23.3 s | 327 → 473 |
+| `tests/test_council_wire_formats.py` | 14 passed, 1 skipped (the Java `text/toon` ingest needs a JDK) | 15/15 with a JDK |
+| `tests/test_toon_codec.py` | 22 passed, 17 subtests | 22/22 |
+| `tests/test_score_service_parity.py` | 8 passed, 1 skipped (the `JavacTask.parse()` check needs a JDK) | 9/9 with a JDK |
+| `test_openapi_contract` + `test_local_studio_api` | 5 passed, 15 skipped: the live compiled server did not run here | 18/18 with a JDK |
+| Redocly `@redocly/cli@2.87.0 lint --extends minimal --skip-rule operation-2xx-response local_studio/web/openapi.yaml` | **Valid, 0 warnings, 0 errors** | unchanged |
+| Newman `6.2.1` | **Not run**: it drives the compiled Java server | still the 2026-12-08 run; the collection holds 21 requests, 52 test blocks and 108 assertions |
+| `studio.py validate` | **7/7** tasks/templates pass | unchanged |
+| `studio.py solve tasks/interval_scheduling_qaoa --json` | `01010101` (`B,D,F,H`), best objective `23.0`; analytic expectation `13.96989682411619`; sampled mean `14.396484375`; 576 grid evaluations | identical |
+| `evaluation_readiness.py --json` | `executionAllowed: false`; `trusted-scoring` ready, `isolation-integration` blocked, `docker-runtime` missing, `official-runner` not configured | unchanged |
+| `ruff check .` and `mypy` | clean (46 source files) | — |
+| `mvn -B -f services/score-service/pom.xml verify` | not run here; the `score-service` job passed on `main` in run [`49006600666`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/49006600666) | 22 JUnit tests in run `48117987427` |
+
+Two smaller questions were settled by running them:
+
+- **`cache_dir` in `pytest.ini` is registered.** pytest's cache provider registers the option in every version the project supports (`pytest>=8,<10`); `pytest tests` raises no warning, and the option is in the parser's table under pytest 9.2.0. `Unknown config option: cache_dir` appears only when that plugin is switched off with `-p no:cacheprovider`, which nothing in the repository does. No change was made.
+- **`ruff format` is not enforced, and a blanket reformat is not free.** `ruff format --check .` would reformat 75 of 142 files (+707/−915 lines). It touches no Markdown, so the seat benchmark's excerpts stay pinned to their documents, and the suite passes on a formatted copy (484 passed, 23 skipped) except five tests in `tests/test_task_scorers.py`. Those five rig a candidate by exact text, and the formatter puts two blank lines before `# EVOLVE-BLOCK-END`. Enforcing the formatter would mean reformatting the task programs and rewriting those five strings; it was not done, and `ruff check` remains the gate.
+
+The seat clarity benchmark (`studio_models/`) was added after this review and is not in the table above. It runs in GitHub Actions, and its results are in [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Principles applied → concrete decision changed
 

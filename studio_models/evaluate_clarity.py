@@ -268,11 +268,17 @@ def operating_points(answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     UNCLEAR, and requiring a wider margin trades defects caught for fewer false
     alarms. Each point is the widest margin at which at most the allowed share
     of clear passages is flagged.
+
+    An item the model gave no first-token score for is flagged at no margin and
+    caught at no margin, so both shares are over every item of their label. The
+    margins that set the points come from the scored items alone.
     """
     clear = sorted(_margins(answers, LABEL_CLEAR), reverse=True)
     unclear = _margins(answers, LABEL_UNCLEAR)
     if not clear or not unclear:
         return []
+    clear_total = sum(1 for row in answers if row["label"] == LABEL_CLEAR)
+    unclear_total = sum(1 for row in answers if row["label"] == LABEL_UNCLEAR)
     points: list[dict[str, Any]] = []
     for target in FALSE_ALARM_TARGETS:
         allowed = int(target * len(clear))
@@ -282,9 +288,10 @@ def operating_points(answers: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "allowedShare": target,
                 "margin": round(margin, 4),
                 "flaggedClear": sum(1 for value in clear if value > margin),
-                "clearTotal": len(clear),
+                "clearTotal": clear_total,
                 "caughtUnclear": sum(1 for value in unclear if value > margin),
-                "unclearTotal": len(unclear),
+                "unclearTotal": unclear_total,
+                "unscored": len(answers) - len(clear) - len(unclear),
             }
         )
     return points
@@ -405,14 +412,19 @@ def render_markdown(report: dict[str, Any]) -> str:
     total = report["items"]
     clear_total = sum(1 for row in report["answers"] if row["label"] == LABEL_CLEAR)
     unclear_total = total - clear_total
+    # The two scores exist only for the items the model gave a first-token
+    # score for, so they carry their own count: a share of a part is not a
+    # share of the whole.
+    scored_total = sum(1 for row in report["answers"] if row.get("scoredCorrect") is not None)
+    calibrated_total = sum(1 for row in report["answers"] if row.get("calibratedCorrect") is not None)
     lines = [
         f"### {report['model']} ({report['dtype']}, {report['protocol']} protocol)",
         "",
         "| measure | value |",
         "| :--- | ---: |",
         f"| accuracy, generated answer | {_percent(report['accuracy'], total)} |",
-        f"| accuracy, first-token score | {_percent(report['scoredAccuracy'])} |",
-        f"| accuracy, bias-calibrated score | {_percent(report['calibratedAccuracy'])} |",
+        f"| accuracy, first-token score | {_percent(report['scoredAccuracy'], scored_total)} |",
+        f"| accuracy, bias-calibrated score | {_percent(report['calibratedAccuracy'], calibrated_total)} |",
         f"| clear passages judged clear | {_percent(report['clearAccuracy'], clear_total)} |",
         f"| unclear passages caught | {_percent(report['unclearRecall'], unclear_total)} |",
         f"| always-UNCLEAR baseline | {_percent(report['alwaysUnclearBaseline'])} |",
@@ -441,6 +453,13 @@ def render_markdown(report: dict[str, Any]) -> str:
                 f"| {point['flaggedClear']}/{point['clearTotal']} ({flagged:.1%}) | {point['margin']:+.2f} "
                 f"| {point['caughtUnclear']}/{point['unclearTotal']} ({caught:.1%}) |"
             )
+        unscored = points[0].get("unscored", 0)
+        if unscored:
+            lines += [
+                "",
+                f"{unscored} of the {total} items had no first-token score for either word, "
+                "and an item with no score is flagged at no margin and caught at no margin.",
+            ]
     lines += [
         f"| answers that did not parse | {report['unparsed']} |",
         f"| seconds per item | {report['seconds'] / total:.2f} |" if total else "| seconds per item | 0 |",

@@ -2,6 +2,13 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The operating-point table counts every defect, and the review's evidence is measured again — 2026-12-12
+
+- **The "defects caught" column of the operating-point table was printed over the defects a model had scored, not over the defects in the benchmark.** An item for which the model gives no first-token score for either word is caught at no margin, but it was left out of the denominator, so the share was too high. In the final measurement of the revised benchmark one report was affected: `unsloth/Qwen3-4B-Instruct-2507-GGUF` at Q4_K_M under `direct` showed 0, 7, 10 and 12 of 18; they are 0, 7, 10 and 12 of 22 (0.0%, 31.8%, 45.5%, 54.5%). The other four reports of that revision with an operating-point table already showed 22. The generated-answer accuracy, the clear and unclear shares and the per-defect table were always over every item and are unchanged.
+- **The first-token and bias-calibrated rows now carry their counts**, so that a share of the scored items is not read as a share of the benchmark. For that report they are 70.0% (28/40) and 55.0% (22/40).
+- **The project review's evidence was measured again** (`docs/project-review.md`, "Refresh — 2026-12-12"). The suite is 489 passed and 23 skipped under pytest (324 on 2026-12-08) and 473 under unittest; Redocly, `studio.py validate` (7/7) and the 8-variable QAOA solve give the same results as on 2026-12-08. The rows that need the compiled Java server, and Newman, were not run again: this sandbox has no JDK.
+- **`cache_dir` in `pytest.ini` is registered** in every supported pytest version; the "unknown config option" warning appears only with `-p no:cacheprovider`, which nothing in the repository uses. **`ruff format` was measured and not applied**: it would reformat 75 of 142 files and put two blank lines before `EVOLVE-BLOCK-END` in the task programs, which five tests pin by exact text.
+
 ## The seat benchmark's clear items are self-contained, and the leading models are measured again — 2026-12-12
 
 - **The clear items were not clear.** Every model measured flagged the same clear passages, and the reasons were sound: `tests:clear` spoke of a CI badge that is not in the excerpt, `search:clear` used `p=1` without saying what `p` was, and `no-maven:clear` said there is no Maven and then that the sidecar needs it. A reader is right to call those excerpts unclear, so the scores of 2026-12-11 measured a fault in the benchmark as much as in the models.
