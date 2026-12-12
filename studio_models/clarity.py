@@ -26,7 +26,7 @@ in it, use a symbol it does not define, or leave a pronoun or a role to be
 guessed. The first measurements showed that models are right to call those
 excerpts unclear, which made the clear items wrong. Such a passage carries a self-contained rendering
 (``Passage.standalone``); the clear item shows that, and the mutations apply to
-it.
+it. A passage that is clear as written carries none.
 
 Standard library only.
 """
@@ -145,6 +145,12 @@ PASSAGES: tuple[Passage, ...] = (
         "solves the declarative parts, and records every score with its provenance. It deliberately "
         "does **not** execute candidate programs — that path is gated and stays closed until trusted "
         "scoring and adversarial isolation both pass.",
+        standalone=(
+            "Studio is the workbench around an optimization run: it scaffolds tasks, validates them, solves "
+            "the parts a task declares as a quadratic unconstrained binary optimization (QUBO) problem, and "
+            "records every score with its provenance. It deliberately does **not** execute candidate programs "
+            "— that path is gated and stays closed until trusted scoring and adversarial isolation both pass."
+        ),
     ),
     Passage(
         "install",
@@ -185,12 +191,22 @@ PASSAGES: tuple[Passage, ...] = (
         "README.md",
         "The `solve` command optimizes coefficients declared in `task.yaml` on a local classical "
         "simulator. It does not import `program.py`, call a model provider, or submit a QPU job.",
+        standalone=(
+            "The `solve` command optimizes the quadratic unconstrained binary optimization (QUBO) coefficients "
+            "that `task.yaml` declares, on a local classical simulator. It does not import the candidate program "
+            "`program.py`, call a model provider, or submit a job to a quantum processing unit (QPU)."
+        ),
     ),
     Passage(
         "task-layer",
         "README.md",
         "**Task layer** - `task.yaml` declares the contract - `templates/` scaffolds new tasks - "
         "`studio.py validate` checks structure and parses code without executing it",
+        standalone=(
+            "**Task layer** - `task.yaml` declares the contract of a task: its name, problem, metric, budget, "
+            "components and search settings - `templates/` scaffolds new tasks - `studio.py validate` checks the "
+            "structure of a task and parses its code without executing it"
+        ),
     ),
     Passage(
         "search",
@@ -211,10 +227,10 @@ PASSAGES: tuple[Passage, ...] = (
         "**Provenance** - Every score carries a trust tier - Rankings never mix verified with "
         "diagnostic results - Idempotent writes: `200` replay, `409` conflict",
         standalone=(
-            "**Provenance** - Every score carries a trust tier: `verified` for a run that was checked, "
-            "`diagnostic` for a run that was not checked - Rankings never mix verified with diagnostic "
-            "results - Writes are idempotent: a repeated write is answered with `200`, a conflicting one "
-            "with `409`"
+            "**Provenance** - Every score carries a trust tier, such as `exact_classical` for an exhaustive "
+            "reference or `local_simulator` for a classical simulation - Rankings never mix results from "
+            "different tiers - Writes are idempotent: a repeated write is answered with `200`, a conflicting "
+            "one with `409`"
         ),
     ),
     Passage(
@@ -223,9 +239,8 @@ PASSAGES: tuple[Passage, ...] = (
         "**Advisory council** - Five seats over a shared rubric - Cross-review by claim ID - "
         "Consensus is always advisory, never a gate",
         standalone=(
-            "**Advisory council** - Five reviewer seats, each scoring a task against one shared rubric - Each "
-            "seat cross-reviews the other seats' claims by claim ID - Consensus is always advisory, never a "
-            "gate"
+            "**Advisory council** - Five reviewer seats that judge against one shared rubric of five criteria - "
+            "Cross-review of each claim by its ID - Consensus is always advisory, never a gate"
         ),
     ),
     Passage(
@@ -260,6 +275,18 @@ PASSAGES: tuple[Passage, ...] = (
         "makes no provider calls. - **Paid model calls need explicit per-run consent** via "
         "`--allow-paid-model-calls`. That flag is consent, not a spending cap. - **Keep it on "
         "loopback.** The local API is unauthenticated by design.",
+        standalone=(
+            "- **Candidate execution is blocked.** `--trusted-scoring` defaults to `enforce`; a non-dry run "
+            "refuses to continue when the controller cannot confirm a score. - **A forged score never enters "
+            "the database.** During a run the score claimed from inside the sandbox is compared with the score "
+            "the controller recomputes from the same source, for the seed (the initial program) and for every "
+            "candidate; in `enforce` mode a claim the controller does not confirm is rejected and the run exits "
+            "with status 3. - **No credentials in the browser or REST layer.** The API has no key field, rejects "
+            "credential headers, and makes no provider calls. - **Paid model calls need explicit per-run "
+            "consent** via `--allow-paid-model-calls`. That flag is consent, not a spending cap. - **Keep it on "
+            "loopback.** The local API is unauthenticated by design, so it must stay reachable only from this "
+            "machine, at 127.0.0.1."
+        ),
     ),
     Passage(
         "tests",
@@ -313,7 +340,7 @@ PASSAGES: tuple[Passage, ...] = (
             "Included: task scaffolding and static validation, terminal and web workbenches, genetic, QAOA "
             "and hybrid solvers for tasks declared as quadratic unconstrained binary optimization (QUBO) "
             "problems, a SQLite ledger in which every score records where it came from, an advisory five-seat "
-            "council (reviewer prompts that comment on a task and never block it), and an optional Spring "
+            "council (reviewer prompts that comment on a task and cannot stop it), and an optional Spring "
             "Boot sidecar that serves scores."
         ),
     ),
@@ -354,7 +381,7 @@ PASSAGES: tuple[Passage, ...] = (
         "`evaluation_readiness.py`, score trust tiers, or rankings.",
         standalone=(
             "An archived session in `council_sessions` is an audit record: the session never changes "
-            "`evaluation_readiness.py`, score trust tiers, or rankings."
+            "`evaluation_readiness.py`, the trust tier of any score, or rankings."
         ),
     ),
     Passage(
@@ -378,8 +405,9 @@ MUTATIONS: tuple[Mutation, ...] = (
         "intro-undefined-term",
         "intro",
         "undefined-term",
-        "solves the declarative parts",
-        "solves the declarative parts with the Zephyr heuristic",
+        "solves the parts a task declares as a quadratic unconstrained binary optimization (QUBO) problem",
+        "solves the parts a task declares as a quadratic unconstrained binary optimization (QUBO) problem "
+        "with the Zephyr heuristic",
     ),
     Mutation(
         "install-contradiction",
@@ -429,8 +457,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         "solve-negation",
         "solve",
         "negation",
-        "or submit a QPU job",
-        "or not submit a QPU job",
+        "or submit a job to a quantum processing unit (QPU)",
+        "or not submit a job to a quantum processing unit (QPU)",
     ),
     Mutation(
         "search-undefined-term",
