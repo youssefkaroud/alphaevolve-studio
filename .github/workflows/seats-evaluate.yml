@@ -10,7 +10,8 @@ name: Seat clarity measurement
 # three-hour allowance and a slow model cannot hold up the others. Each job
 # posts its own comment, keyed by model, protocol and weights, so a later run
 # updates its own comment and leaves the others in place. A job that fails at
-# any step still comments, with the last lines of that step's output.
+# any step still comments, with the last lines of that step's output. A job
+# that is cancelled does not comment: it is not a failed measurement.
 #
 # The jobs are CPU-only. The default candidates have four billion parameters
 # and are loaded in bfloat16, which the 16 GB runner can hold; float32 would
@@ -284,8 +285,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+      # A cancelled job is not a failed measurement, so it says nothing.
       - name: Report on the pull request
-        if: always()
+        if: always() && !cancelled()
         uses: actions/github-script@v8
         env:
           CLARITY_DIR: ${{ runner.temp }}/clarity

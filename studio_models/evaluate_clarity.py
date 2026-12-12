@@ -437,6 +437,13 @@ def render_markdown(report: dict[str, Any]) -> str:
         )
     if report["protocol"] in (*SENTENCE_PROTOCOLS, "think"):
         lines.append(f"| answers cut off at the token limit | {report['truncated']} |")
+    lines += [
+        f"| answers that did not parse | {report['unparsed']} |",
+        f"| seconds per item | {report['seconds'] / total:.2f} |" if total else "| seconds per item | 0 |",
+    ]
+    # The operating points are a table of their own, and they come after the
+    # measures table is complete: a blank line ends a table in Markdown, so
+    # two rows placed after them would no longer belong to the table above.
     points = report.get("operatingPoints") or []
     if points:
         lines += [
@@ -461,8 +468,6 @@ def render_markdown(report: dict[str, Any]) -> str:
                 "and an item with no score is flagged at no margin and caught at no margin.",
             ]
     lines += [
-        f"| answers that did not parse | {report['unparsed']} |",
-        f"| seconds per item | {report['seconds'] / total:.2f} |" if total else "| seconds per item | 0 |",
         "",
         "| defect | caught |",
         "| :--- | ---: |",

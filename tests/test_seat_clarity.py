@@ -367,6 +367,11 @@ class OperatingPointTests(unittest.TestCase):
         self.assertIn("| 0/8 (0.0%) | +3.00 | 1/6 (16.7%) |", section)
         self.assertIn("| 2/8 (25.0%) | +1.00 | 3/6 (50.0%) |", section)
         self.assertNotIn("had no first-token score", section)
+        # The measures table is complete before the operating points begin.
+        self.assertLess(
+            section.index("| seconds per item |"),
+            section.index("When the model must prefer UNCLEAR by a wider margin"),
+        )
 
     def test_the_markdown_section_counts_every_item_and_names_the_unscored_ones(self) -> None:
         answers = self._answers(self.CLEAR_MARGINS, self.UNCLEAR_MARGINS)
@@ -399,6 +404,7 @@ class OperatingPointTests(unittest.TestCase):
         self.assertIn("| 0/8 (0.0%) | +3.00 | 1/7 (14.3%) |", section)
         self.assertIn("| 2/8 (25.0%) | +1.00 | 3/7 (42.9%) |", section)
         self.assertIn("1 of the 15 items had no first-token score for either word", section)
+        self.assertLess(section.index("had no first-token score"), section.index("| defect | caught |"))
 
 
 def _reply(
