@@ -22,9 +22,9 @@ when an excerpt is no longer present or a mutation no longer applies, so the
 benchmark cannot silently drift away from the text it claims to measure.
 
 An excerpt can still be unclear on its own: it may speak of a badge that is not
-in it, or use a symbol it does not define. The first measurements showed that
-models are right to call those excerpts unclear, which made the clear items
-wrong. Such a passage carries a self-contained rendering
+in it, use a symbol it does not define, or leave a pronoun or a role to be
+guessed. The first measurements showed that models are right to call those
+excerpts unclear, which made the clear items wrong. Such a passage carries a self-contained rendering
 (``Passage.standalone``); the clear item shows that, and the mutations apply to
 it.
 
@@ -176,8 +176,8 @@ PASSAGES: tuple[Passage, ...] = (
         standalone=(
             "CI runs the suite on Linux with Python 3.11 and 3.15 and Temurin 17. The CLI, ledger, and "
             "solvers are plain Python. The web workbench needs a JDK 11+ and is started by Bash scripts. The "
-            "namespaces isolation backend needs Linux user namespaces. The Docker backend is the portable "
-            "path; it has not run yet, so it is not a working path today. Windows and macOS are untested."
+            "namespaces isolation backend needs Linux user namespaces. The Docker backend is meant to be "
+            "the portable option, but it has not run yet. Windows and macOS are untested."
         ),
     ),
     Passage(
@@ -211,9 +211,10 @@ PASSAGES: tuple[Passage, ...] = (
         "**Provenance** - Every score carries a trust tier - Rankings never mix verified with "
         "diagnostic results - Idempotent writes: `200` replay, `409` conflict",
         standalone=(
-            "**Provenance** - Every score carries a trust tier: `verified` for a checked run, `diagnostic` "
-            "for one that was not - Rankings never mix verified with diagnostic results - Writes are "
-            "idempotent: a repeated write is answered with `200`, a conflicting one with `409`"
+            "**Provenance** - Every score carries a trust tier: `verified` for a run that was checked, "
+            "`diagnostic` for a run that was not checked - Rankings never mix verified with diagnostic "
+            "results - Writes are idempotent: a repeated write is answered with `200`, a conflicting one "
+            "with `409`"
         ),
     ),
     Passage(
@@ -232,8 +233,8 @@ PASSAGES: tuple[Passage, ...] = (
         "README.md",
         "The ledger refuses to blend results of different quality. This is the whole reason it exists.",
         standalone=(
-            "The ledger refuses to blend results of different quality. Keeping results of different quality "
-            "apart is the whole reason the ledger exists."
+            "The ledger refuses to blend results of different quality: keeping them apart is the whole "
+            "reason it exists."
         ),
     ),
     Passage(
@@ -243,7 +244,8 @@ PASSAGES: tuple[Passage, ...] = (
         "It fails closed, and it reads evidence rather than a constant.",
         standalone=(
             "`evaluation_readiness.py` is the single place that decides whether candidate code may run. It "
-            "fails closed: it reads the evidence files it is given, rather than a constant."
+            "fails closed: when the evidence is missing, the answer is no. It reads the evidence files it "
+            "is given, rather than a hard-coded constant."
         ),
     ),
     Passage(
@@ -337,8 +339,9 @@ PASSAGES: tuple[Passage, ...] = (
         "specialist reads only the framed `CouncilContext` (goal, intent, `taskYamlSha256`, rubric, "
         "live readiness, `evidencePacket`) — never another specialist's prose.",
         standalone=(
-            "One actor deliberates through four independent specialist mindsets and a fifth synthesizer seat "
-            "(`SEAT_IDS = conductor, explorer, scientist, critic, arbiter`). In round 1 each specialist reads "
+            "One actor deliberates through four independent specialist mindsets and a fifth synthesizer seat, "
+            "the arbiter (`SEAT_IDS = conductor, explorer, scientist, critic, arbiter`). In round 1 each "
+            "specialist reads "
             "only the `CouncilContext`, the packet of facts framed for it (the goal, the intent, the SHA-256 "
             "of the task YAML, the rubric, the current readiness state and the evidence packet) — never "
             "another specialist's prose."
@@ -349,6 +352,10 @@ PASSAGES: tuple[Passage, ...] = (
         "docs/ai-council-and-scores.md",
         "An archived session in `council_sessions` is an audit record: it never changes "
         "`evaluation_readiness.py`, score trust tiers, or rankings.",
+        standalone=(
+            "An archived session in `council_sessions` is an audit record: the session never changes "
+            "`evaluation_readiness.py`, score trust tiers, or rankings."
+        ),
     ),
     Passage(
         "terminal-offline",
@@ -399,10 +406,10 @@ MUTATIONS: tuple[Mutation, ...] = (
         "platforms-ambiguous-pronoun",
         "platforms",
         "ambiguous-pronoun",
-        "The namespaces isolation backend needs Linux user namespaces. The Docker backend is the portable "
-        "path; it has not run yet, so it is not a working path today.",
+        "The namespaces isolation backend needs Linux user namespaces. The Docker backend is meant to be "
+        "the portable option, but it has not run yet.",
         "The namespaces isolation backend and the Docker backend are the two isolation backends. It is "
-        "the portable path; it has not run yet, so it is not a working path today.",
+        "meant to be the portable option, but it has not run yet.",
     ),
     Mutation(
         "platforms-contradiction",
@@ -450,8 +457,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         "trust-ambiguous-pronoun",
         "trust-tiers",
         "ambiguous-pronoun",
-        "Keeping results of different quality apart is the whole reason the ledger exists.",
-        "Keeping results of different quality apart is the whole reason they exist.",
+        "keeping them apart is the whole reason it exists.",
+        "keeping them apart is the whole reason they exist.",
     ),
     Mutation(
         "gate-contradiction",
@@ -464,8 +471,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         "gate-dangling-reference",
         "gate",
         "dangling-reference",
-        "it reads the evidence files it is given, rather than a constant",
-        "it reads the evidence in the table below, rather than a constant",
+        "It reads the evidence files it is given, rather than a hard-coded constant.",
+        "It reads the evidence in the table below, rather than a hard-coded constant.",
     ),
     Mutation(
         "safety-contradiction-run",
