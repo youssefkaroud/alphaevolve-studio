@@ -2,6 +2,27 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The seat benchmark's clear items are self-contained, and the leading models are measured again — 2026-12-12
+
+- **The clear items were not clear.** Every model measured flagged the same clear passages, and the reasons were sound: `tests:clear` spoke of a CI badge that is not in the excerpt, `search:clear` used `p=1` without saying what `p` was, and `no-maven:clear` said there is no Maven and then that the sidecar needs it. A reader is right to call those excerpts unclear, so the scores of 2026-12-11 measured a fault in the benchmark as much as in the models.
+- **Fifteen of the 22 passages now carry a self-contained rendering** (`Passage.standalone`). The clear item shows the rendering and the mutations apply to it. The excerpts stay pinned to the documents: `build_items` still refuses to build when an excerpt is no longer present. Seven mutations were updated to the new wording, and there are still 44 items and all seven defect kinds. The documents themselves are not changed.
+- **It took two passes.** After the first, the stated reasons of the 4B and 14B models were read against the text. Most were misreadings, but six items had a real fault: one sentence used "path" in two senses, "fails closed" and "a constant" were left for the reader to know, one passage said the same thing twice, one list item ended on an unfinished phrase, the council excerpt never said which seat synthesizes, and one pronoun followed two noun phrases.
+- **Measured on the revised benchmark, 44 items; always answering UNCLEAR scores 50.0%.** Accuracy % (clear passages judged clear % / defects caught %), then seconds per item:
+
+  | model | direct | explain | quote |
+  | :--- | :--- | :--- | :--- |
+  | Qwen3-4B-Instruct-2507, bfloat16 | **81.8** (86.4 / 77.3), 6.1 | 63.6 (54.5 / 72.7), 10.2 | – |
+  | Qwen3-4B-Instruct-2507, Q4_K_M | 72.7 (72.7 / 72.7), 11.3 | 61.4 (45.5 / 77.3), 10.0 | – |
+  | Qwen3-30B-A3B-Instruct-2507, Q2_K_XL | 70.5 (72.7 / 68.2), 10.6 | 68.2 (63.6 / 72.7), 10.0 | – |
+  | Phi-4 (14B), Q4_K_M | 65.9 (40.9 / 90.9), 26.2 | 70.5 (54.5 / 86.4), 30.2 | – |
+  | Qwen3-14B, Q4_K_M | 65.9 (77.3 / 54.5), 29.5 | 68.2 (90.9 / 45.5), 13.3 | 68.2 (77.3 / 59.1), 13.8 |
+
+- **The best result is the 4B model in bfloat16, and the 14B model is no longer the best.** Qwen3-4B-Instruct-2507 answers 36 of 44 correctly, flags 3 clear passages and catches 17 of 22 defects; its first-token score is 84.1%. Qwen3-14B, which scored 72.7% `direct` on the old benchmark, scores 65.9% on the corrected one: it is the most cautious model measured and catches 12 of 22 defects. A larger model is not automatically better, and the order depends on which revision of the benchmark is used.
+- **Quantizing the same 4B model to Q4_K_M costs four items**: 72.7% against 81.8% in bfloat16, on the same revision. The 4B model at Q4_K_M and the 30B at Q2_K_XL are within one item of each other.
+- **Asking for the reason with the verdict makes the 4B model flag more clear passages.** Under `explain` it flags 10 clear passages instead of 3 and scores 63.6% instead of 81.8%; its explanations name the text in 40.9% of the unclear items (54.5% at Q4_K_M, against 13.6% for the 14B).
+- **What the models still get wrong is their own reading, by their stated reasons.** The remaining false alarms are demands to define standard terms ("gate", "archived session", "classical statevector simulation"), claims that two agreeing statements contradict each other, and references to files outside the excerpt. `search:clear` is flagged by every model measured; the stated reasons do not hold on the text, so it is left as written. Two defects are missed by every model measured (`intro-undefined-term`, `solve-ambiguous-pronoun`), both safety contradictions by all but Phi-4, and `no-maven-inconsistent-list` by 7 of the 11.
+- **Not measured.** The `fewshot` protocol was not run on the revised benchmark: two bfloat16 runs of it failed before the model was evaluated and the cause is unknown. The bfloat16 speed again depended on the runner: 6.1 s per item on one and 35.0 s on another, for the same model and protocol a revision apart.
+
 ## The seat benchmark: one job per model and protocol, and what a seat can be trusted with — 2026-12-11
 
 - **Every model and protocol is measured in its own job.** The workflow builds a matrix of model × protocol, so each has the full three-hour allowance and a slow model cannot hold up the others. A job that fails at any step still comments on the pull request, with the last lines of the step that failed.
