@@ -11,8 +11,10 @@ from .qubo import (
     MAX_GENETIC_WORK,
     MAX_QAOA_QUBITS,
     MAX_QAOA_SHOTS,
+    MAX_QAOA_WORK,
     QUBOProblem,
     genetic_work,
+    qaoa_work,
 )
 
 
@@ -133,6 +135,13 @@ def _parse_solver(raw: Any) -> SolverConfig:
     seed = _integer(raw.get("seed", 0), "studio_search.solver.seed", minimum=-(2**63), maximum=2**63 - 1)
     shots = _integer(raw.get("shots", 512), "studio_search.solver.shots", minimum=1, maximum=MAX_QAOA_SHOTS)
     grid_size = _integer(raw.get("grid_size", 8), "studio_search.solver.grid_size", minimum=2, maximum=32)
+    if method in ("qaoa", "hybrid") and qaoa_work(problem, grid_size * grid_size) > MAX_QAOA_WORK:
+        raise ValueError(
+            f"studio_search.solver QAOA workload is limited to {MAX_QAOA_WORK:,} steps "
+            f"(state distributions x assignments x variables); this search needs "
+            f"{qaoa_work(problem, grid_size * grid_size):,}. "
+            "Use fewer variables or a smaller angle grid."
+        )
     population_size = _integer(
         raw.get("population_size", 96), "studio_search.solver.population_size", minimum=4, maximum=1024
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import sys
 import tempfile
@@ -79,9 +80,25 @@ class StudyPlanExampleTests(unittest.TestCase):
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
         lines = completed.stdout.splitlines()
-        for expected in ("Day 1 (8 h): Mathematics 6 h, Biology 2 h", "The solver found the best plan."):
-            with self.subTest(line=expected):
-                self.assertIn(expected, lines)
+        # More than one plan is worth the best value, so the test reads back
+        # the plan the solver printed instead of pinning one of them.
+        day_lines = [line for line in lines if line.startswith("Day ")]
+        self.assertEqual(len(day_lines), make_task.DAYS)
+        shares: dict[str, int] = {}
+        for line in day_lines:
+            match = re.fullmatch(r"Day (\d+) \((\d+) h\): (.+)", line)
+            self.assertIsNotNone(match, line)
+            assert match is not None
+            items = [(name.strip(), hours) for name, hours in re.findall(r"([A-Za-z ]+?) (\d+) h", match.group(3))]
+            self.assertEqual(int(match.group(2)), sum(int(hours) for _name, hours in items), line)
+            for name, hours in items:
+                shares[name] = shares.get(name, 0) + int(hours)
+        courses = {name: (hours, value) for name, hours, value in make_task.COURSES}
+        self.assertLessEqual(set(shares), set(courses))
+        self.assertEqual(shares, {name: courses[name][0] for name in shares})
+        self.assertEqual(sum(shares.values()), make_task.capacity())
+        self.assertEqual(sum(courses[name][1] for name in shares), make_task.best_value())
+        self.assertIn("The solver found the best plan.", lines)
 
 
 if __name__ == "__main__":

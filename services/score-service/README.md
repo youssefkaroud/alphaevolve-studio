@@ -131,6 +131,16 @@ export SCORE_DB_POOL_SIZE=5
 ./services/score-service/run_score_service.sh --postgres
 ```
 
+Verified on 2026-12-12 against a disposable Supabase project (PostgreSQL 17.12,
+free tier, deleted the same day; no project reference or credential is in this
+repository): `V1` applies as written, and SQL checks confirmed the column types
+and lengths, 16 indexes, 25 check constraints, the three `ON DELETE SET NULL`
+foreign keys, the error codes for invalid enum values (`23514`), duplicate keys
+(`23505`), unknown foreign keys (`23503`) and over-long strings (`22001`), and
+the order of `model_score_rankings`. The Spring Boot `postgres` profile has not
+been booted against PostgreSQL, so the Flyway run, Hibernate `validate` and
+pooler behaviour are still unverified.
+
 ## Security & measurement boundaries
 
 - Binds `127.0.0.1:8081` by default; the API is unauthenticated by design and must not be exposed to untrusted networks without an authenticating gateway.

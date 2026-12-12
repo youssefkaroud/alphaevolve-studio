@@ -108,7 +108,7 @@ class ClarityBenchmarkTests(unittest.TestCase):
         item = next(item for item in self.items if item.item_id == "search-vague-quantity")
         prompt = clarity.prompt_for(item)
         self.assertIn("a few variables", prompt)
-        self.assertNotIn("≤12 variables", prompt)
+        self.assertNotIn("≤20 variables", prompt)
         self.assertIn("CLEAR or UNCLEAR", prompt)
         self.assertIn("\n- `solver:", prompt)
 

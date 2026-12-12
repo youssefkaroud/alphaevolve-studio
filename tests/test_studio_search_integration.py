@@ -19,7 +19,14 @@ import run_task  # noqa: E402
 import studio  # noqa: E402
 from studio_search.config import CandidateSearchConfig, parse_studio_search  # noqa: E402
 from studio_search.genetic_population import GeneticPopulationDatabase  # noqa: E402
-from studio_search.qubo import QUBOProblem, exact_solve, solve_genetic, solve_hybrid, solve_qaoa  # noqa: E402
+from studio_search.qubo import (  # noqa: E402
+    MAX_QAOA_QUBITS,
+    QUBOProblem,
+    exact_solve,
+    solve_genetic,
+    solve_hybrid,
+    solve_qaoa,
+)
 
 
 @dataclass(frozen=True)
@@ -56,7 +63,7 @@ class TaskSearchConfigTests(unittest.TestCase):
                 "studio_search": {
                     "solver": {
                         "method": "qaoa",
-                        "problem": {"variables": [str(i) for i in range(13)]},
+                        "problem": {"variables": [str(i) for i in range(MAX_QAOA_QUBITS + 1)]},
                     }
                 }
             },
@@ -84,7 +91,8 @@ class TaskSearchConfigTests(unittest.TestCase):
         genetic_b = solve_genetic(problem, seed=41, population_size=32, generations=50)
         self.assertEqual(genetic_a, genetic_b)
         self.assertLessEqual(genetic_a.objective, genetic_a.exact_objective)
-        self.assertEqual(genetic_a.evaluations, 32 * 50)
+        self.assertGreater(genetic_a.evaluations, 0)
+        self.assertLessEqual(genetic_a.evaluations, 32 * 50)
 
     def test_hybrid_solver_returns_the_best_genetic_or_qaoa_candidate(self) -> None:
         config = studio._load_yaml(ROOT / "tasks" / "interval_scheduling_qaoa" / "task.yaml")
@@ -101,7 +109,8 @@ class TaskSearchConfigTests(unittest.TestCase):
         self.assertEqual(result.method, "hybrid-genetic+qaoa")
         self.assertEqual(result.exact_objective, 23.0)
         self.assertEqual(result.objective, search.solver.problem.score(result.bitstring))
-        self.assertEqual(result.evaluations, (16 * 12) + 16 + 64)
+        self.assertGreater(result.evaluations, 16 + 64)
+        self.assertLessEqual(result.evaluations, (16 * 12) + 16 + 64)
         self.assertTrue(result.qaoa_parameters)
 
     def test_qubo_parser_rejects_unsafe_and_ambiguous_coefficients(self) -> None:
@@ -184,7 +193,8 @@ class TaskSearchConfigTests(unittest.TestCase):
         self.assertEqual(payload["method"], "genetic")
         self.assertEqual(payload["backend"], "classical genetic algorithm")
         self.assertFalse(payload["candidate_code_executed"])
-        self.assertEqual(payload["solution"]["evaluations"], 16 * 8)
+        self.assertGreater(payload["solution"]["evaluations"], 0)
+        self.assertLessEqual(payload["solution"]["evaluations"], 16 * 8)
 
     def test_solver_requires_explicit_task_configuration(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

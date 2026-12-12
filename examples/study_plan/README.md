@@ -20,11 +20,11 @@ python examples/study_plan/show_plan.py
 ```
 $ python studio.py solve examples/study_plan --json
 
-Day 1 (8 h): Mathematics 6 h, Biology 2 h
-Day 2 (8 h): Biology 1 h, History 2 h, Economics 4 h, Computer science 1 h
+Day 1 (8 h): Mathematics 6 h, Physics 2 h
+Day 2 (8 h): Physics 3 h, Economics 4 h, Computer science 1 h
 Day 3 (8 h): Computer science 4 h, Statistics 3 h, Sports theory 1 h
 
-7 courses, 24 of 24 hours, total value 42; the best possible value is 42.
+6 courses, 24 of 24 hours, total value 42; the best possible value is 42.
 The solver found the best plan.
 ```
 
@@ -40,11 +40,12 @@ weight for every two variables, and a search may take a bounded number of
 steps, so at 8 hours a day the default search takes at most 249 courses.
 `make_task.py` refuses a longer list and says how many fit.
 
-The search is weaker on a longer list. On ten random course lists with 24 hours
-to fill, it found the best plan 8 times out of 10 for 15 courses, 8 out of 10
-for 20, 5 out of 10 for 30, and 0 out of 10 for 50, where it was 2 to 14 points
-short. `show_plan.py` compares the answer with the best possible value and says
-when it falls short.
+The search is weaker on a longer list. On ten random course lists (1 to 8 hours,
+values 1 to 10) with 24 hours to fill, it found the best plan 9 times out of 10
+for 15 courses, 10 out of 10 for 20, 9 out of 10 for 30, and 1 out of 10 for 50,
+where it was 1 to 5 points short; at 100 courses it was 10 to 26 points short
+every time. `show_plan.py` compares the answer with the best possible value and
+says when it falls short.
 
 A course's hours can be shared between days, as the plan above does for
 Biology and Computer science.

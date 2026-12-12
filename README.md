@@ -137,7 +137,7 @@ submit a QPU job.
 **Search**
 - `candidate_search: genetic` — tournament selection, elitist replacement
 - `solver: genetic | qaoa | hybrid` — optimizes declared QUBO coefficients
-- QAOA is a classical statevector simulation, ≤12 variables, p=1
+- QAOA is a classical statevector simulation, ≤20 variables, p=1
 
 </td><td width="50%" valign="top">
 

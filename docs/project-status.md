@@ -42,8 +42,9 @@ evidence and open gaps.
 
 ## Known limitations
 
-- QAOA is a classical statevector simulation bounded to 12 variables and p=1. It
-  is a correctness fixture, not a performance benchmark.
+- QAOA is a classical statevector simulation bounded to 20 variables, p=1 and
+  a work budget per parameter search. It is a correctness fixture, not a
+  performance benchmark.
 - Genetic QUBO search is classical; no scaling claim is made.
 - Isolation is enforced by namespaces with per-process rlimits on this host, not
   cgroup caps. Kernel exploits are out of scope for every userspace backend.

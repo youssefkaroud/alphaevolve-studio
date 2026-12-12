@@ -2,6 +2,35 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The default search improves every candidate, and the simulator takes twenty variables — 2026-12-12
+
+- **The default search no longer keeps a crossover child as it comes out.** Every candidate is now descended until no single flip improves it, and the last eighth of the work re-solves small blocks of variables exactly. The bound on the work is unchanged: candidates x (variables + pair weights), at most 500,000,000 steps, which took under a minute on the machine used here.
+- **What changed in what a search reports.** `evaluations` counts the candidates the search built, which is now at most `population_size * generations` instead of exactly that, because improving a candidate costs more than scoring it once. Five assertions that pinned the equality now pin the bound. `generations` is the number of generations the search completed.
+- **Measured with the default search (population 96, 160 generations), higher is better; seeds 1 and 2 for the old search, 1 to 3 for the new one:**
+
+  | problem | before | after | time before / after |
+  | :--- | :--- | :--- | :--- |
+  | chain of 5000 (best 2500) | −436, −454 | 2446, 2445, 2438 | 19 s / 8.2 s |
+  | MaxCut on a 3-regular graph, 5000 variables | 4119, 4095 | 6818, 6843, 6817 | 18–21 s / 12.5 s |
+  | random sparse, 5000 variables, 15,000 pairs | 387.7, 427.8 | 2376.3, 2376.9, 2376.8 | 27 s / 23.7 s |
+  | chain of 1000 (best 500) | 61, 79 | 493, 491, 492 | 3–4 s / 1.4 s |
+  | random sparse, 1000 variables, 3000 pairs | 174.0, 167.0 | 471.6, 471.8, 471.7 | 4–5 s / 3.6 s |
+
+- **The exact block improvement is the part that uses mathematics on a large problem.** Blocks of 12 connected variables are re-solved by enumeration with the rest held fixed, which finds the moves no single flip can make. On the search's own answer it added 44 to 52 points on the chain of 5000, 3.9 to 4.6 on the sparse problem, 8 to 17 on MaxCut, 0 to 2 on the 1000-variable problems and nothing on the study plan. It cannot lower the objective: its result is scored from scratch and kept only if it is at least as good.
+- **The search reaches the exhaustive optimum on every small problem tried** (six random 16-variable problems, three seeds each). On ten random course lists with 24 hours to fill it found the best study plan 9 times out of 10 at 15 courses, 10 out of 10 at 20 and 9 out of 10 at 30, against 7, 9 and 7 out of 10 for the old search on the same lists. At 50 courses it found the best plan once in ten and was 1 to 5 points short otherwise, against 0 in 10 and up to 17 points short.
+- **The p=1 simulator takes 20 variables, up from 12, within a work budget.** A parameter search may spend 500,000,000 steps (state distributions x assignments x variables): the default 8 x 8 angle grid reaches 18 variables, a 4 x 4 grid reaches 20, and the largest 32 x 32 grid reaches 14. A search that would exceed the budget is refused by the solver and by `studio.py validate`.
+- **The simulator is faster at the size it already had.** The objective of every assignment is walked once per search in Gray-code order instead of being scored again for every angle pair, so a 12-variable search on the 8 x 8 grid takes 0.40 s instead of 1.18 s. A 16-variable search takes 8 s, an 18-variable search 33 s, and a 20-variable search on the 4 x 4 grid 40 s with 182 MB of memory. The best sample, the angles and the expected objective are the same as before on the five problems of 2 to 12 variables that were compared.
+- **More variables on a classical simulator is not a better answer.** The simulator is still a classical CPU program at p=1; the limit is one of time and memory, not of quality. The exhaustive reference stays at 20 variables, with the automatic comparison through 16. Nothing here is a scaling claim or a quantum advantage, no QPU was used, and the comparisons above are three seeds on five problem families.
+- **The documents that quoted the old limits are corrected** (`README.md`, `docs/project-status.md`, `docs/quantum-genetic-architecture-brief.md`, `docs/project-review.md`, the council prompt pack, the seat-clarity passage and `local_studio/web/openapi.yaml`). The architecture brief also said the genetic search supports 20 variables and the exhaustive reference runs through 16; the code is 5000 variables, with the automatic reference through 16.
+- **Correction to the entry of 2026-12-09.** The `loopback_down` check described there did not show that the jail has no loopback: the jail has no loopback interface to inspect, and the check recorded "blocked" on any error. It was replaced in `07a75e0` by an attempt to reach a listener on the host's loopback address, and the Docker run of 2026-12-12 (run `49016332634`) shows all ten attempts blocked on that backend.
+- Verification: **508 passed and 23 skipped under pytest, 492 under unittest**; `ruff check` and `mypy` clean on the configured files.
+
+## The score-service migration runs on PostgreSQL 17; the application is not booted against it — 2026-12-12
+
+- **`V1__studio_score_ledger.sql` was applied to a disposable Supabase project** (PostgreSQL 17.12, free tier, created and deleted the same day; no project reference or credential is in the repository) and the schema was checked with SQL. The column counts and types are as written (13, 23, 29 and 14 columns in `server_instances`, `service_runs`, `model_scores` and `council_sessions`), with 16 indexes, 25 check constraints and 3 foreign keys that set null on delete.
+- **The constraints behave as the migration says.** Invalid enum values and out-of-range numbers are rejected with `23514`, duplicate keys with `23505`, unknown foreign keys with `23503` and over-long strings with `22001`. A QPU flag of true is rejected; a `trusted_rescore` needs its scorer hash and an executed candidate; a metric of ±1.0e150 is stored and ±1.1e150 is refused; a transcript of 240,000 characters is stored and 240,001 is refused; `model_score_rankings` orders and breaks ties as written.
+- **The Spring Boot `postgres` profile was not booted against it.** This sandbox has no JDK, Maven or `psql`, and the Supabase connector returns no connection string, so Flyway's own migration run, Hibernate `validate` and the transaction pooler are still unverified. `services/score-service/README.md` and `docs/project-review.md` say so where they listed the smoke as pending.
+
 ## The operating-point table counts every defect, and the review's evidence is measured again — 2026-12-12
 
 - **The "defects caught" column of the operating-point table was printed over the defects a model had scored, not over the defects in the benchmark.** An item for which the model gives no first-token score for either word is caught at no margin, but it was left out of the denominator, so the share was too high. In the final measurement of the revised benchmark one report was affected: `unsloth/Qwen3-4B-Instruct-2507-GGUF` at Q4_K_M under `direct` showed 0, 7, 10 and 12 of 18; they are 0, 7, 10 and 12 of 22 (0.0%, 31.8%, 45.5%, 54.5%). The other four reports of that revision with an operating-point table already showed 22. The generated-answer accuracy, the clear and unclear shares and the per-defect table were always over every item and are unchanged.
@@ -48,6 +77,7 @@ This changelog records project changes; it does not imply upstream endorsement o
 
 ## The search takes 5000 yes/no switches — 2026-12-11
 
+- **Superseded on 2026-12-12.** The search described here was replaced by one that improves every candidate and re-solves small blocks exactly, and the p=1 simulator now takes 20 variables; see the top entry for the measurements.
 - **`studio_search` accepts up to 5000 variables, up from 20.** The 20 was the limit of the exhaustive check, not of the search. That check enumerates every assignment, so it stays at 20 variables (28 already take 89 s on the machine this was measured on, and each extra variable doubles the time), and the p=1 simulator stays at 12.
 - **A search that would take more than 500 million steps is refused.** Steps are candidates scored times (variables + pair weights), so the bound holds whatever the problem looks like; it is about a minute for the default 15,360 candidates. `studio.py validate` and the solver both refuse such a task and say what to reduce.
 - **The readable report says when the answer is not proven best.** Above 16 variables there is no exact reference, and the report now says so instead of staying silent.

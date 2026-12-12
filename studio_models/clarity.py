@@ -213,12 +213,12 @@ PASSAGES: tuple[Passage, ...] = (
         "README.md",
         "**Search** - `candidate_search: genetic` — tournament selection, elitist replacement - "
         "`solver: genetic | qaoa | hybrid` — optimizes declared QUBO coefficients - QAOA is a "
-        "classical statevector simulation, ≤12 variables, p=1",
+        "classical statevector simulation, ≤20 variables, p=1",
         standalone=(
             "**Search** - `candidate_search: genetic` — tournament selection, elitist replacement - `solver: "
             "genetic | qaoa | hybrid` — optimizes the declared quadratic unconstrained binary optimization "
             "(QUBO) coefficients - QAOA, the quantum approximate optimization algorithm, is run here as a "
-            "classical statevector simulation, ≤12 variables, circuit depth `p=1`"
+            "classical statevector simulation, ≤20 variables, circuit depth `p=1`"
         ),
     ),
     Passage(
@@ -471,7 +471,7 @@ MUTATIONS: tuple[Mutation, ...] = (
         "search-vague-quantity",
         "search",
         "vague-quantity",
-        "≤12 variables",
+        "≤20 variables",
         "a few variables",
     ),
     Mutation(

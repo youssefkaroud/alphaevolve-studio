@@ -607,10 +607,10 @@ paths:
       description: >-
         Only named tasks under `tasks/` with `studio_search.solver` are
         accepted. Task `program.py` / `evaluator.py` are never imported or
-        executed. QAOA is local classical CPU p=1 statevector simulation (<=12
-        variables); exact enumeration is used only for small instances. When
-        `record` is true (default), one `solve` run is stored atomically with
-        separate rows for best-of-shots `objective`, analytic
+        executed. QAOA is local classical CPU p=1 statevector simulation (<=20
+        variables, within a work budget); exact enumeration is used only for
+        small instances. When `record` is true (default), one `solve` run is
+        stored atomically with separate rows for best-of-shots `objective`, analytic
         `qaoa_expected_objective` (when present), and the `exact_classical`
         baseline `objective` (when present).
       parameters:

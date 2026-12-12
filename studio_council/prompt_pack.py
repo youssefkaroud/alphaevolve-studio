@@ -62,7 +62,7 @@ _GUARDRAILS = [
     "Never request, invent, or embed API keys, tokens, passwords, or connection strings with credentials.",
     "Do not execute or import task program.py; static validation and declarative QUBO solving only.",
     "Any live paid model call is outside this pack and requires Studio's terminal hidden-key flow and --allow-paid-model-calls.",
-    "QAOA claims stay within local classical p=1 CPU statevector simulation (<=12 variables); no QPU or quantum-advantage claim.",
+    "QAOA claims stay within local classical p=1 CPU statevector simulation (<=20 variables); no QPU or quantum-advantage claim.",
     "Advisory council consensus is process agreement among seats, never a model or solver benchmark score.",
 ]
 
