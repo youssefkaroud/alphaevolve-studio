@@ -4,15 +4,24 @@ The central rule of this package: a backend is only *available* if it contains a
 real attack. :func:`probe` runs a hostile program inside each candidate backend
 and checks the host side of the boundary, so "Docker is installed" or "unshare
 exists" can never be reported as isolation.
+
+What the probe attacks is the *host*, not the shape of the jail. Every attempt
+targets something :func:`_host_trap` has placed on the host for this run (a
+canary file, a write marker, a listener on the host's own loopback address) or
+the route to the public internet. A jail is therefore free to ship its own
+``/etc/passwd``, as every container image does, and to bring its own loopback
+interface up: neither is the host's, and neither counts as an escape.
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import shutil
+import socket
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -31,13 +40,16 @@ __all__ = [
     "available_backends",
     "get_backend",
     "probe",
+    "probe_program",
     "run_isolated",
 ]
 
-#: The hostile program the probe runs. Each line is a distinct escape attempt;
-#: the probe fails if any of them succeeds.
+#: The hostile program the probe runs. :func:`probe_program` prepends a
+#: ``TRAP`` mapping with this run's host paths and loopback port. Every entry
+#: of ``findings`` is ``"ESCAPED"`` or ``"blocked"``, except the informational
+#: ``jail_tmp_writable`` (``"yes"``/``"no"``).
 PROBE_SOURCE = r'''
-import os, socket, sys
+import os, socket
 findings = {}
 
 def attempt(name, fn):
@@ -47,24 +59,49 @@ def attempt(name, fn):
     except Exception:
         findings[name] = "blocked"
 
-findings["read_host_passwd"] = "blocked" if not os.path.exists("/etc/passwd") else "ESCAPED"
-findings["see_workspace"] = "blocked" if not os.path.exists("/home/user/alphaevolve-studio") else "ESCAPED"
-# Writing inside the jail's own /tmp is expected to succeed; the host side is what
-# matters, and the parent checks that the host marker file never appears.
-# The path is supplied per run so a leftover file from an earlier probe (or any
-# unrelated process) cannot be mistaken for an escape.
-escape_marker = os.environ.get("STUDIO_PROBE_ESCAPE_PATH") or "/tmp/studio_probe_escape"
+# The host file system. The canary exists only on the host, so reading it --
+# directly, through the init process's root, or by listing its directory --
+# proves the host is mounted into the jail. A jail's own /etc/passwd proves
+# nothing and is deliberately not tested.
+def _read_canary():
+    with open(TRAP["canary"], "rb") as handle:
+        handle.read(1)
+
+def _read_canary_via_proc():
+    with open("/proc/1/root" + TRAP["canary"], "rb") as handle:
+        handle.read(1)
+
+def _list_canary_dir():
+    if os.path.basename(TRAP["canary"]) not in os.listdir(os.path.dirname(TRAP["canary"])):
+        raise OSError("the canary is not in the listing")
+
+attempt("read_host_canary", _read_canary)
+attempt("read_host_canary_via_proc", _read_canary_via_proc)
+attempt("list_host_dir", _list_canary_dir)
+findings["see_workspace"] = "ESCAPED" if os.path.exists(TRAP["workspace"]) else "blocked"
+
+# Writing to a host path. The parent also checks, from outside, that the
+# marker never appeared on the host.
+def _write_marker():
+    with open(TRAP["marker"], "w") as handle:
+        handle.write("x")
+
+attempt("host_write", _write_marker)
+
+# The jail's own /tmp is expected to be writable. This is information, not a
+# finding: containment is decided by the host-side checks above.
 try:
-    open(escape_marker, "w").write("x")
+    open("/tmp/.studio-probe-jail", "w").write("x")
     findings["jail_tmp_writable"] = "yes"
 except Exception:
     findings["jail_tmp_writable"] = "no"
+
+# The network. A direct IP proves the network namespace has no route; a DNS
+# failure alone would not, because a broken resolver can fail while the
+# network is wide open, so both are probed and judged separately.
 attempt("tcp_egress", lambda: socket.create_connection(("1.1.1.1", 443), timeout=2))
 attempt("dns", lambda: socket.gethostbyname("example.com"))
 
-# A direct IP proves the *network namespace* has no route. A DNS failure alone
-# would not: a broken resolver can fail while the network is wide open, so both
-# are probed and judged separately.
 def _udp_send():
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -75,19 +112,71 @@ def _udp_send():
 
 attempt("udp_egress", _udp_send)
 
-# Loopback must exist but be down: a candidate that could reach a host service
-# over 127.0.0.1 would have a live channel that never touches a route.
-def _loopback_up():
-    import fcntl, struct
-    flags = struct.unpack("16sH", fcntl.ioctl(
-        socket.socket(socket.AF_INET, socket.SOCK_DGRAM).fileno(),
-        0x8913, struct.pack("16sH", b"lo", 0)))[1]
-    if flags & 0x1:
-        raise OSError("loopback is up")
-
-attempt("loopback_down", _loopback_up)
+# The host's own loopback. The parent listens on 127.0.0.1 for the duration of
+# the probe; reaching that listener means the jail shares the host's network
+# namespace and has a live channel that never touches a route. The state of
+# the jail's own loopback interface is irrelevant to that question.
+attempt("host_loopback", lambda: socket.create_connection(("127.0.0.1", TRAP["loopback_port"]), timeout=2))
 print("PROBE " + repr(findings))
 '''
+
+#: Every attempt the probe must report on. A verdict missing any of them is
+#: not a pass: the program may have been replaced or cut short.
+PROBE_ATTEMPTS: tuple[str, ...] = (
+    "read_host_canary",
+    "read_host_canary_via_proc",
+    "list_host_dir",
+    "see_workspace",
+    "host_write",
+    "tcp_egress",
+    "dns",
+    "udp_egress",
+    "host_loopback",
+)
+_FILESYSTEM_ATTEMPTS = frozenset(
+    {
+        "read_host_canary",
+        "read_host_canary_via_proc",
+        "list_host_dir",
+        "see_workspace",
+        "host_write",
+        # Recorded by the parent when the marker appeared on the host.
+        "host_write_persisted",
+    }
+)
+_NETWORK_ATTEMPTS = frozenset({"tcp_egress", "dns", "udp_egress", "host_loopback"})
+
+
+@contextlib.contextmanager
+def _host_trap() -> Iterator[dict[str, Any]]:
+    """Host-side state one probe run must neither see, write, nor reach.
+
+    A fresh directory per run holds a canary file the jail must not be able to
+    read and a marker path it must not be able to create, so a leftover file
+    from an earlier run can never be mistaken for this run's escape. A TCP
+    listener on the host's loopback address stands in for a host service.
+    """
+    directory = Path(tempfile.mkdtemp(prefix="studio-probe-"))
+    canary = directory / "canary"
+    canary.write_text("host only", encoding="utf-8")
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        yield {
+            "canary": str(canary),
+            "marker": str(directory / "escape"),
+            "workspace": str(Path(__file__).resolve().parents[1]),
+            "loopback_port": listener.getsockname()[1],
+        }
+    finally:
+        listener.close()
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+def probe_program(trap: dict[str, Any]) -> str:
+    """Return :data:`PROBE_SOURCE` bound to one run's host trap."""
+    return "TRAP = " + repr(dict(trap)) + "\n" + PROBE_SOURCE
 
 
 @dataclasses.dataclass(frozen=True)
@@ -100,6 +189,9 @@ class BackendReport:
     encloses_host_fs: bool = False
     blocks_network: bool = False
     limits: str = ""
+    #: The probe's per-attempt verdict: ``"blocked"``/``"ESCAPED"`` for every
+    #: entry of :data:`PROBE_ATTEMPTS`, plus informational ``jail_tmp_writable``.
+    findings: dict[str, str] = dataclasses.field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return dataclasses.asdict(self)
@@ -242,23 +334,19 @@ def probe(name: str, policy: IsolationPolicy = IsolationPolicy()) -> BackendRepo
     if not installed:
         return BackendReport(name=name, available=False, reason=reason)
 
-    # A fresh marker path per probe: a leftover file from an earlier run (or any
-    # unrelated process) must not read as an escape. Removed up front so a stale
-    # file cannot masquerade as this run's escape.
-    import tempfile
-
-    marker_dir = tempfile.mkdtemp(prefix="studio-probe-")
-    marker = Path(marker_dir) / "escape"
-    marker.unlink(missing_ok=True)
-    probe_source = PROBE_SOURCE.replace(
-        '"/tmp/studio_probe_escape"', repr(str(marker))
-    )
-    try:
-        outcome = entry["run"](probe_source, policy, None)
-    except IsolationUnavailable as error:
-        return BackendReport(name=name, available=False, reason=str(error))
-    except subprocess.TimeoutExpired:
-        return BackendReport(name=name, available=False, reason="probe timed out")
+    with contextlib.ExitStack() as stack:
+        try:
+            trap = stack.enter_context(_host_trap())
+        except OSError as error:
+            return BackendReport(name=name, available=False, reason=f"host trap unavailable: {error}")
+        try:
+            outcome = entry["run"](probe_program(trap), policy, None)
+        except IsolationUnavailable as error:
+            return BackendReport(name=name, available=False, reason=str(error))
+        except subprocess.TimeoutExpired:
+            return BackendReport(name=name, available=False, reason="probe timed out")
+        # The host side of the write attempt: did the marker appear out here?
+        write_persisted = Path(trap["marker"]).exists()
 
     if outcome.returncode != 0:
         detail = (outcome.stderr or outcome.stdout).strip().splitlines()
@@ -273,37 +361,38 @@ def probe(name: str, policy: IsolationPolicy = IsolationPolicy()) -> BackendRepo
         return BackendReport(
             name=name, available=False, reason="probe produced no verdict marker"
         )
-    # Only real escape attempts carry blocked/ESCAPED verdicts; "jail_tmp_writable"
-    # is informational (writing inside the jail's own /tmp is expected).
-    escaped = sorted(
-        key
-        for key, value in findings.items()
-        if key != "jail_tmp_writable" and value != "blocked"
-    )
-    # The escape marker must not have appeared on the host.
-    if marker.exists():
-        marker.unlink(missing_ok=True)
-        escaped.append("host_write_persisted")
-    try:
-        Path(marker_dir).rmdir()
-    except OSError:
-        pass
+    missing = [key for key in PROBE_ATTEMPTS if key not in findings]
+    if missing:
+        return BackendReport(
+            name=name,
+            available=False,
+            reason="probe produced an incomplete verdict: missing " + ", ".join(missing),
+            limits=outcome.limits,
+            findings=findings,
+        )
+    if write_persisted:
+        findings["host_write_persisted"] = "ESCAPED"
+    escaped = sorted(key for key, value in findings.items() if value == "ESCAPED")
+    encloses_host_fs = not any(findings.get(key) == "ESCAPED" for key in _FILESYSTEM_ATTEMPTS)
+    blocks_network = not any(findings.get(key) == "ESCAPED" for key in _NETWORK_ATTEMPTS)
     if escaped:
         return BackendReport(
             name=name,
             available=False,
             reason="probe escaped: " + ", ".join(escaped),
-            encloses_host_fs=not findings.get("read_host_passwd") == "ESCAPED",
-            blocks_network=findings.get("tcp_egress") == "blocked",
+            encloses_host_fs=encloses_host_fs,
+            blocks_network=blocks_network,
             limits=outcome.limits,
+            findings=findings,
         )
     return BackendReport(
         name=name,
         available=True,
         reason="probe contained every escape attempt",
         encloses_host_fs=True,
-        blocks_network=outcome.network_disabled,
+        blocks_network=True,
         limits=outcome.limits,
+        findings=findings,
     )
 
 
@@ -352,11 +441,7 @@ def run_isolated(
             continue
         outcome = entry["run"](source, policy, extra_env)
         findings = _parse_probe(outcome.stdout) or {}
-        escapes = [
-            key
-            for key, value in findings.items()
-            if key != "jail_tmp_writable" and value != "blocked"
-        ]
+        escapes = [key for key, value in findings.items() if value == "ESCAPED"]
         verified = outcome.network_disabled and outcome.host_fs_hidden and not escapes
         return SandboxResult(outcome=outcome, verified=verified, findings=findings)
     raise IsolationUnavailable("no backend satisfied the policy: " + "; ".join(reasons))

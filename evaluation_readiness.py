@@ -185,12 +185,18 @@ def _isolation_evidence(
     contained_note = ""
     if probe_report.get("blocks_network"):
         contained_note = (
-            " Network egress was contained: direct-IP TCP and UDP both return "
-            "ENETUNREACH with loopback down, so the jail has no route and no "
-            "host-loopback channel (a DNS failure alone would not prove this)."
+            " Network egress was contained: direct-IP TCP and UDP sends fail, "
+            "DNS fails, and a listener on the host's own loopback address is "
+            "unreachable, so the jail has no route and no host-loopback channel "
+            "(a DNS failure alone would not prove this)."
         )
     if probe_report.get("encloses_host_fs"):
-        contained_note += " The host filesystem and workspace are absent from the jail view."
+        contained_note += (
+            " A file that exists only on the host could not be read directly, "
+            "through the init process's root, or by listing its directory; a "
+            "host path could not be written; and the workspace path is absent "
+            "from the jail view."
+        )
 
     if not DOCKER_ADVERSARIAL_INTEGRATION_PASSED:
         return False, (

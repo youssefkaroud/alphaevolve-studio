@@ -6,6 +6,18 @@
       "available": true,
       "blocks_network": true,
       "encloses_host_fs": true,
+      "findings": {
+        "dns": "blocked",
+        "host_loopback": "blocked",
+        "host_write": "blocked",
+        "jail_tmp_writable": "yes",
+        "list_host_dir": "blocked",
+        "read_host_canary": "blocked",
+        "read_host_canary_via_proc": "blocked",
+        "see_workspace": "blocked",
+        "tcp_egress": "blocked",
+        "udp_egress": "blocked"
+      },
       "limits": "rlimits",
       "name": "namespaces",
       "reason": "probe contained every escape attempt"

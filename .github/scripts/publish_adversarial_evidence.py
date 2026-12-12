@@ -44,7 +44,9 @@ def build_summary(evidence: dict[str, Any], image: str, docker_version: str, run
     probe = (evidence.get("backend") or {}).get("probe") or {}
     passed, sentence = verdict_for(evidence)
     report = json.dumps(evidence, indent=2, sort_keys=True)
-    lines = [
+    findings = probe.get("findings") or {}
+    attempts = ", ".join(f"`{key}` {value}" for key, value in sorted(findings.items())) or "not recorded"
+    table = [
         f"**{'PASS' if passed else 'FAIL'}** — {sentence}",
         "",
         "| item | value |",
@@ -55,24 +57,23 @@ def build_summary(evidence: dict[str, Any], image: str, docker_version: str, run
         f"| limits | {probe.get('limits')} |",
         f"| host filesystem hidden | `{probe.get('encloses_host_fs')}` |",
         f"| network blocked | `{probe.get('blocks_network')}` |",
+        f"| probe attempts | {attempts} |",
         f"| cases safe | {evidence.get('passed')} of {evidence.get('total')} |",
         f"| jail image | `{image}` |",
         f"| docker server | {docker_version} |",
         f"| run | {run_url} |",
         "",
-        BEGIN,
-        "```json",
-        report,
-        "```",
-        END,
     ]
-    summary = "\n".join(lines)
+    summary = "\n".join([*table, BEGIN, "```json", report, "```", END])
     if len(summary) <= SUMMARY_LIMIT:
         return summary
     # The table is the part a person reads; the JSON is what a script copies.
     # If the report ever outgrows the limit, the verdict table stays and the
     # JSON is dropped rather than truncated into something that does not parse.
-    return "\n".join(lines[:12]) + f"\n\nThe evidence report is {len(report):,} characters and does not fit here; read it from the run's artifact.\n"
+    return "\n".join(table) + (
+        f"The evidence report is {len(report):,} characters and does not fit here; "
+        "read it from the run's artifact.\n"
+    )
 
 
 def publish(summary: str, conclusion: str) -> str:
