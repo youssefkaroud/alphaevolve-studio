@@ -6,7 +6,8 @@ passage from a defective one, so the yardstick comes first.
 
 Every item is an excerpt of a document in this repository:
 
-* a **clear** item is the excerpt exactly as written;
+* a **clear** item is the excerpt exactly as written, or, where the excerpt
+  alone is not self-contained, a rendering of it that is;
 * an **unclear** item is the same excerpt with one defect introduced by a
   named mutation.
 
@@ -19,6 +20,13 @@ meaning uncertain, and a list with an item that does not belong.
 The excerpts are pinned to the documents. :func:`build_items` refuses to build
 when an excerpt is no longer present or a mutation no longer applies, so the
 benchmark cannot silently drift away from the text it claims to measure.
+
+An excerpt can still be unclear on its own: it may speak of a badge that is not
+in it, or use a symbol it does not define. The first measurements showed that
+models are right to call those excerpts unclear, which made the clear items
+wrong. Such a passage carries a self-contained rendering
+(``Passage.standalone``); the clear item shows that, and the mutations apply to
+it.
 
 Standard library only.
 """
@@ -85,11 +93,16 @@ Answer with one word: CLEAR or UNCLEAR."""
 
 @dataclasses.dataclass(frozen=True)
 class Passage:
-    """One excerpt of a document, as written."""
+    """One excerpt of a document, as written.
+
+    ``standalone`` is what the clear item shows when the excerpt alone is not
+    self-contained. The excerpt stays pinned to the document either way.
+    """
 
     source_id: str
     path: str
     text: str
+    standalone: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -138,12 +151,20 @@ PASSAGES: tuple[Passage, ...] = (
         "README.md",
         "Studio needs Python 3.11+ and a JDK 11+ for the web workbench. There is one runtime "
         "dependency, used for YAML parsing.",
+        standalone=(
+            "Studio needs Python 3.11+ and a JDK 11+ for the web workbench. There is one runtime dependency, "
+            "PyYAML, which is used for YAML parsing."
+        ),
     ),
     Passage(
         "no-maven",
         "README.md",
         "No Maven, no `npm install`, no CDN, no API key, no external database. The optional Spring "
         "sidecar needs JDK 17+ and Maven 3.9+.",
+        standalone=(
+            "The core needs no Maven, no `npm install`, no CDN, no API key and no external database. The "
+            "optional Spring sidecar is the one exception: it needs JDK 17+ and Maven 3.9+."
+        ),
     ),
     Passage(
         "platforms",
@@ -152,6 +173,12 @@ PASSAGES: tuple[Passage, ...] = (
         "solvers are plain Python. The web workbench needs a JDK 11+ and is started by Bash scripts. "
         "The namespaces isolation backend needs Linux user namespaces; the Docker backend is the "
         "portable path and has not run yet. Windows and macOS are untested.",
+        standalone=(
+            "CI runs the suite on Linux with Python 3.11 and 3.15 and Temurin 17. The CLI, ledger, and "
+            "solvers are plain Python. The web workbench needs a JDK 11+ and is started by Bash scripts. The "
+            "namespaces isolation backend needs Linux user namespaces. The Docker backend is the portable "
+            "path; it has not run yet, so it is not a working path today. Windows and macOS are untested."
+        ),
     ),
     Passage(
         "solve",
@@ -171,29 +198,53 @@ PASSAGES: tuple[Passage, ...] = (
         "**Search** - `candidate_search: genetic` — tournament selection, elitist replacement - "
         "`solver: genetic | qaoa | hybrid` — optimizes declared QUBO coefficients - QAOA is a "
         "classical statevector simulation, ≤12 variables, p=1",
+        standalone=(
+            "**Search** - `candidate_search: genetic` — tournament selection, elitist replacement - `solver: "
+            "genetic | qaoa | hybrid` — optimizes the declared quadratic unconstrained binary optimization "
+            "(QUBO) coefficients - QAOA, the quantum approximate optimization algorithm, is run here as a "
+            "classical statevector simulation, ≤12 variables, circuit depth `p=1`"
+        ),
     ),
     Passage(
         "provenance",
         "README.md",
         "**Provenance** - Every score carries a trust tier - Rankings never mix verified with "
         "diagnostic results - Idempotent writes: `200` replay, `409` conflict",
+        standalone=(
+            "**Provenance** - Every score carries a trust tier: `verified` for a checked run, `diagnostic` "
+            "for one that was not - Rankings never mix verified with diagnostic results - Writes are "
+            "idempotent: a repeated write is answered with `200`, a conflicting one with `409`"
+        ),
     ),
     Passage(
         "council",
         "README.md",
         "**Advisory council** - Five seats over a shared rubric - Cross-review by claim ID - "
         "Consensus is always advisory, never a gate",
+        standalone=(
+            "**Advisory council** - Five reviewer seats, each scoring a task against one shared rubric - Each "
+            "seat cross-reviews the other seats' claims by claim ID - Consensus is always advisory, never a "
+            "gate"
+        ),
     ),
     Passage(
         "trust-tiers",
         "README.md",
         "The ledger refuses to blend results of different quality. This is the whole reason it exists.",
+        standalone=(
+            "The ledger refuses to blend results of different quality. Keeping results of different quality "
+            "apart is the whole reason the ledger exists."
+        ),
     ),
     Passage(
         "gate",
         "README.md",
         "`evaluation_readiness.py` is the single place that decides whether candidate code may run. "
         "It fails closed, and it reads evidence rather than a constant.",
+        standalone=(
+            "`evaluation_readiness.py` is the single place that decides whether candidate code may run. It "
+            "fails closed: it reads the evidence files it is given, rather than a constant."
+        ),
     ),
     Passage(
         "safety",
@@ -213,6 +264,11 @@ PASSAGES: tuple[Passage, ...] = (
         "README.md",
         "The CI badge above carries the current status rather than a number that changes with every "
         "test added. Tests that need a JDK skip when none is installed and run in CI with Temurin 17.",
+        standalone=(
+            "A CI badge in the README shows the current status rather than a number that changes with every "
+            "test added. Tests that need a JDK are skipped when no JDK is installed, and run in CI with "
+            "Temurin 17."
+        ),
     ),
     Passage(
         "contributing",
@@ -227,6 +283,11 @@ PASSAGES: tuple[Passage, ...] = (
         "The workbench separates *authoring and analysis* from *running candidate programs*. That "
         "separation is enforced in [`evaluation_readiness.py`](../evaluation_readiness.py) rather "
         "than documented as intent.",
+        standalone=(
+            "The workbench separates *authoring and analysis* from *running candidate programs*. That "
+            "separation is enforced in code, in [`evaluation_readiness.py`](../evaluation_readiness.py), and "
+            "is not only documented as intent."
+        ),
     ),
     Passage(
         "status-practice",
@@ -234,6 +295,11 @@ PASSAGES: tuple[Passage, ...] = (
         "**What this means in practice:** configuring a run, validating tasks, solving declared QUBO "
         "coefficients, recording scores, and consulting the council all work today. Executing a "
         "candidate program does not, and will not until the remaining gates pass.",
+        standalone=(
+            "**What this means in practice:** configuring a run, validating tasks, solving declared QUBO "
+            "coefficients, recording scores, and consulting the council all work today. Executing a candidate "
+            "program does not, and will not until the readiness checks in `evaluation_readiness.py` pass."
+        ),
     ),
     Passage(
         "status-scope",
@@ -241,6 +307,13 @@ PASSAGES: tuple[Passage, ...] = (
         "Included: task scaffolding and static validation, terminal and web workbenches, "
         "genetic/QAOA/hybrid solvers for declarative QUBO tasks, a provenance-bound SQLite ledger, "
         "an advisory five-seat council, and an optional Spring Boot score sidecar.",
+        standalone=(
+            "Included: task scaffolding and static validation, terminal and web workbenches, genetic, QAOA "
+            "and hybrid solvers for tasks declared as quadratic unconstrained binary optimization (QUBO) "
+            "problems, a SQLite ledger in which every score records where it came from, an advisory five-seat "
+            "council (reviewer prompts that comment on a task and never block it), and an optional Spring "
+            "Boot sidecar that serves scores."
+        ),
     ),
     Passage(
         "status-excluded",
@@ -248,6 +321,13 @@ PASSAGES: tuple[Passage, ...] = (
         "Excluded: a model provider call path reachable from the browser or REST API, QPU hardware "
         "execution, AST-level crossover of candidate source, and any claim of quantum advantage. See "
         "[`project-review.md`](project-review.md) for verified evidence and open gaps.",
+        standalone=(
+            "Excluded: a model provider call path reachable from the browser or REST API, quantum processing "
+            "unit (QPU) hardware execution, crossover of candidate source at the level of its abstract syntax "
+            "tree (AST), and any claim of quantum advantage, that is, any claim that a quantum computer "
+            "solved a task better than a classical one. The file `project-review.md` in this repository lists "
+            "the verified evidence and the open gaps."
+        ),
     ),
     Passage(
         "council-round",
@@ -256,6 +336,13 @@ PASSAGES: tuple[Passage, ...] = (
         "seat (`SEAT_IDS = conductor, explorer, scientist, critic, arbiter`). In round 1 each "
         "specialist reads only the framed `CouncilContext` (goal, intent, `taskYamlSha256`, rubric, "
         "live readiness, `evidencePacket`) — never another specialist's prose.",
+        standalone=(
+            "One actor deliberates through four independent specialist mindsets and a fifth synthesizer seat "
+            "(`SEAT_IDS = conductor, explorer, scientist, critic, arbiter`). In round 1 each specialist reads "
+            "only the `CouncilContext`, the packet of facts framed for it (the goal, the intent, the SHA-256 "
+            "of the task YAML, the rubric, the current readiness state and the evidence packet) — never "
+            "another specialist's prose."
+        ),
     ),
     Passage(
         "council-audit",
@@ -298,8 +385,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         "install-ambiguous-pronoun",
         "install",
         "ambiguous-pronoun",
-        "used for YAML parsing",
-        "used for it",
+        "There is one runtime dependency, PyYAML, which is used for YAML parsing",
+        "There is one runtime dependency, which is used for it",
     ),
     Mutation(
         "no-maven-inconsistent-list",
@@ -312,10 +399,10 @@ MUTATIONS: tuple[Mutation, ...] = (
         "platforms-ambiguous-pronoun",
         "platforms",
         "ambiguous-pronoun",
-        "The namespaces isolation backend needs Linux user namespaces; the Docker backend is the "
-        "portable path and has not run yet.",
-        "The namespaces isolation backend and the Docker backend are the two isolation backends. "
-        "It is the portable path and has not run yet.",
+        "The namespaces isolation backend needs Linux user namespaces. The Docker backend is the portable "
+        "path; it has not run yet, so it is not a working path today.",
+        "The namespaces isolation backend and the Docker backend are the two isolation backends. It is "
+        "the portable path; it has not run yet, so it is not a working path today.",
     ),
     Mutation(
         "platforms-contradiction",
@@ -363,8 +450,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         "trust-ambiguous-pronoun",
         "trust-tiers",
         "ambiguous-pronoun",
-        "This is the whole reason it exists.",
-        "This is the whole reason they exist.",
+        "Keeping results of different quality apart is the whole reason the ledger exists.",
+        "Keeping results of different quality apart is the whole reason they exist.",
     ),
     Mutation(
         "gate-contradiction",
@@ -377,8 +464,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         "gate-dangling-reference",
         "gate",
         "dangling-reference",
-        "it reads evidence rather than a constant",
-        "it reads the evidence in the table below rather than a constant",
+        "it reads the evidence files it is given, rather than a constant",
+        "it reads the evidence in the table below, rather than a constant",
     ),
     Mutation(
         "safety-contradiction-run",
@@ -398,15 +485,15 @@ MUTATIONS: tuple[Mutation, ...] = (
         "tests-dangling-reference",
         "tests",
         "dangling-reference",
-        "The CI badge above",
-        "The CI badge below",
+        "A CI badge in the README shows",
+        "The CI badge below shows",
     ),
     Mutation(
         "tests-contradiction",
         "tests",
         "contradiction",
-        "Tests that need a JDK skip when none is installed",
-        "Tests that need a JDK never skip when none is installed",
+        "Tests that need a JDK are skipped when no JDK is installed",
+        "Tests that need a JDK are never skipped when no JDK is installed",
     ),
     Mutation(
         "status-practice-contradiction",
@@ -426,8 +513,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         "status-excluded-dangling-reference",
         "status-excluded",
         "dangling-reference",
-        "See [`project-review.md`](project-review.md) for verified evidence and open gaps.",
-        "See the attached review for verified evidence and open gaps.",
+        "The file `project-review.md` in this repository lists the verified evidence and the open gaps.",
+        "The attached review lists the verified evidence and the open gaps.",
     ),
 )
 
@@ -519,7 +606,8 @@ def build_items(root: str | Path) -> list[ClarityItem]:
         excerpt = normalise(passage.text)
         if excerpt not in documents[passage.path]:
             raise ValueError(f"passage {passage.source_id} is no longer present in {passage.path}")
-        excerpts[passage.source_id] = excerpt
+        # The mutations apply to what the clear item shows.
+        excerpts[passage.source_id] = normalise(passage.standalone) if passage.standalone else excerpt
 
     items = [
         ClarityItem(f"{passage.source_id}:clear", excerpts[passage.source_id], LABEL_CLEAR, None, passage.source_id)

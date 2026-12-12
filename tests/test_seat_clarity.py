@@ -57,6 +57,19 @@ class ClarityBenchmarkTests(unittest.TestCase):
         for passage in clarity.PASSAGES:
             self.assertIn(clarity.normalise(passage.text), documents[passage.path], passage.source_id)
 
+    def test_a_passage_that_is_not_clear_alone_is_shown_self_contained(self) -> None:
+        passages = {passage.source_id: passage for passage in clarity.PASSAGES}
+        clear = {item.source_id: item for item in self.items if item.label == clarity.LABEL_CLEAR}
+        tests = passages["tests"]
+        self.assertIsNotNone(tests.standalone)
+        self.assertEqual(clear["tests"].text, clarity.normalise(str(tests.standalone)))
+        self.assertNotIn("above", clear["tests"].text)
+        # The excerpt stays pinned to the document it was taken from.
+        self.assertIn(clarity.normalise(tests.text), clarity.normalise((ROOT / tests.path).read_text("utf-8")))
+        # A passage that is clear alone is shown as written.
+        self.assertIsNone(passages["solve"].standalone)
+        self.assertEqual(clear["solve"].text, clarity.normalise(passages["solve"].text))
+
     def test_a_drifted_document_is_refused(self) -> None:
         passages = (clarity.Passage("only", "README.md", "a sentence that the README does not contain"),)
         saved = clarity.PASSAGES
