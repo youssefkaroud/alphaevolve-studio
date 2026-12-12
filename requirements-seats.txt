@@ -12,6 +12,9 @@
 #       --extra-index-url https://download.pytorch.org/whl/cpu
 #
 # The versions are the ones the clarity benchmark was first measured with.
+#
+# The benchmark's llama backend needs none of these: it asks a llama.cpp server
+# over HTTP (studio_models/llama.py) and uses only the standard library.
 
 torch==2.15.0
 transformers==5.27.0

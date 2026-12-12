@@ -142,10 +142,13 @@ jobs:
       # Each step that can fail leaves its output and a marker file; the
       # report step turns the first marker it finds into the comment.
       - name: Prepare the output directory
+        id: prepare
         run: |
           mkdir -p "$RUNNER_TEMP/clarity"
           # Its absence in a report means the job failed before this step.
           touch "$RUNNER_TEMP/clarity/started"
+          # An artifact name cannot contain a slash; a model id does.
+          echo "slug=${MODEL//\//-}" >> "$GITHUB_OUTPUT"
 
       - name: Install the CPU build of torch and transformers
         if: env.BACKEND != 'llama'
@@ -268,6 +271,18 @@ jobs:
         run: |
           # The bracket keeps the pattern from matching this step's own command.
           pkill -f "[l]lama-server" || true
+
+      # A report is kept even when there is no open pull request to comment on.
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seat-clarity-${{ steps.prepare.outputs.slug }}-${{ matrix.protocol }}-${{ needs.plan.outputs.dtype }}
+          path: |
+            ${{ runner.temp }}/clarity/report.json
+            ${{ runner.temp }}/clarity/section.md
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Report on the pull request
         if: always()
