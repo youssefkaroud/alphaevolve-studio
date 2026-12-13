@@ -9,6 +9,7 @@ that the page cannot be used a second time or by someone without the code.
 from __future__ import annotations
 
 import importlib.util
+import re
 import stat
 import subprocess
 import sys
@@ -76,13 +77,70 @@ class PageTests(unittest.TestCase):
         self.assertIn('name="key"', body)
         self.assertIn('name="code"', body)
         self.assertIn('value="token-abc"', body)
+        self.assertEqual(body.count('type="radio" name="provider"'), len(page.PROVIDERS))
         for provider, name in page.PROVIDERS.items():
             self.assertIn(f'value="{provider}"', body)
-            self.assertIn(name, body)
+            self.assertIn(page.PROVIDER_NAMES[provider], body)
+            self.assertIn(f"stored as {name}", body)
+        # Every field is named, in order, and says what belongs in it.
+        for label in ("1. Provider", "2. Entry code", "3. API key", "Store the key"):
+            self.assertIn(label, body)
+        self.assertIn("The six digits given in the chat message", body)
+        self.assertIn("Hidden while you type", body)
         with self._request("/") as response:
             self.assertEqual(response.headers["Cache-Control"], "no-store")
             self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
             self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+
+    def test_every_label_and_hint_points_at_a_field(self) -> None:
+        _, body = self._get()
+        ids = set(re.findall(r'id="([^"]+)"', body))
+        targets = re.findall(r'<label for="([^"]+)"', body) + re.findall(r'aria-describedby="([^"]+)"', body)
+        self.assertEqual(sorted(targets), ["code", "code-hint", "key", "key-hint"])
+        for target in targets:
+            self.assertIn(target, ids)
+
+    def test_the_page_sets_its_own_colours_and_scopes_every_rule(self) -> None:
+        """A preview pane supplies its own text colour and background.
+
+        The first version of the page inherited both, and its labels were
+        white on white. Every rule is therefore scoped to the card, and every
+        element that carries text sets a colour of its own.
+        """
+        _, body = self._get()
+        css = body.split("<style>", 1)[1].split("</style>", 1)[0]
+        self.assertNotIn("light dark", css)
+        self.assertNotIn("prefers-color-scheme", css)
+        rules: dict[str, str] = {}
+        blocks = [block for block in css.split("}") if block.strip()]
+        self.assertGreater(len(blocks), 10)
+        for block in blocks:
+            selectors, _, declarations = block.partition("{")
+            self.assertTrue(declarations.strip(), block)
+            for selector in selectors.split(","):
+                selector = selector.strip()
+                self.assertTrue(selector.startswith("#key-entry"), selector)
+                rules[selector] = declarations
+        card = rules["#key-entry"]
+        for declaration in ("background-color: #ffffff", "color: #16191d", "color-scheme: light"):
+            self.assertIn(declaration, card)
+        for selector in (
+            "#key-entry h1",
+            "#key-entry p",
+            "#key-entry code",
+            "#key-entry legend",
+            "#key-entry .hint",
+            "#key-entry label",
+            "#key-entry .choice",
+            "#key-entry .choice span",
+            "#key-entry .choice .where",
+            '#key-entry input[type="text"]',
+            '#key-entry input[type="password"]',
+            "#key-entry button",
+            "#key-entry .error",
+            "#key-entry small",
+        ):
+            self.assertIn("color:", rules[selector], selector)
 
     def test_nothing_but_the_page_is_served(self) -> None:
         self.assertEqual(self._get("/favicon.ico")[0], 204)
@@ -96,13 +154,32 @@ class PageTests(unittest.TestCase):
                 self.assertEqual(response.read(), b"")
         self.assertFalse(self.state.done.is_set())
 
-    def test_a_wrong_token_or_code_is_refused_and_counted(self) -> None:
-        for fields in ({"code": "000000"}, {"token": "wrong"}, {"code": "1234567"}, {"code": ""}):
+    def test_a_wrong_code_is_refused_and_counted(self) -> None:
+        for code in ("000000", "999999", "123457"):
+            with self.subTest(code=code):
+                status, body = self._post(**self._valid(code=code))
+                self.assertEqual(status, 400)
+                self.assertIn("Not stored: The entry code was not right.", body)
+                self.assertNotIn(KEY, body)
+        self.assertEqual(self.state.attempts_left, page.MAX_ATTEMPTS - 3)
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.state.done.is_set())
+
+    def test_a_stale_form_or_a_malformed_code_costs_no_attempt(self) -> None:
+        for fields, message in (
+            ({"token": "wrong"}, "This form is out of date."),
+            ({"token": ""}, "This form is out of date."),
+            ({"code": "12345"}, "The entry code is 6 digits."),
+            ({"code": "abcdef"}, "The entry code is 6 digits."),
+            ({"code": ""}, "The entry code is 6 digits."),
+            ({"code": "1234567"}, "The entry code is 6 digits."),
+        ):
             with self.subTest(fields=fields):
                 status, body = self._post(**self._valid(**fields))
                 self.assertEqual(status, 400)
-                self.assertIn("entry code was not right", body)
-        self.assertEqual(self.state.attempts_left, page.MAX_ATTEMPTS - 4)
+                self.assertIn(message, body)
+                self.assertNotIn(KEY, body)
+        self.assertEqual(self.state.attempts_left, page.MAX_ATTEMPTS)
         self.assertFalse(self.output.exists())
         self.assertFalse(self.state.done.is_set())
 

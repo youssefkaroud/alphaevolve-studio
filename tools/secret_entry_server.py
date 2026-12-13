@@ -40,6 +40,14 @@ PROVIDERS = {
     "generic-openai": "STUDIO_MODEL_API_KEY",
     "custom": "STUDIO_MODEL_API_KEY",
 }
+#: What each provider choice is called on the page.
+PROVIDER_NAMES = {
+    "gemini": "Gemini",
+    "openai": "OpenAI",
+    "anthropic": "Anthropic",
+    "generic-openai": "OpenAI-compatible endpoint",
+    "custom": "Custom model",
+}
 DEFAULT_OUTPUT = Path("~/.config/alphaevolve-studio/secrets.env")
 MIN_KEY_LENGTH = 8
 MAX_KEY_LENGTH = 512
@@ -101,6 +109,158 @@ def store_key(path: Path, name: str, value: str) -> None:
     path.chmod(0o600)
 
 
+#: Every rule is scoped to the card, and every element sets its own colours.
+#: The page is shown inside a preview pane whose text colour and background
+#: are not the browser's defaults, so nothing here may depend on an inherited
+#: colour, on ``color-scheme`` or on a rule for ``body``: the first version
+#: did, and its labels were white on a white pane.
+STYLE = """
+#key-entry {
+  color-scheme: light;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 34rem;
+  margin: 1.5rem auto;
+  padding: 1.25rem 1.5rem 1.5rem;
+  border: 1px solid #c4c9d1;
+  border-radius: 12px;
+  background-color: #ffffff;
+  color: #16191d;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  text-align: left;
+}
+#key-entry *,
+#key-entry *::before,
+#key-entry *::after {
+  box-sizing: border-box;
+}
+#key-entry h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.35rem;
+  line-height: 1.25;
+  font-weight: 700;
+  color: #16191d;
+}
+#key-entry p {
+  margin: 0.5rem 0;
+  color: #16191d;
+}
+#key-entry code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.9em;
+  color: #16191d;
+  background-color: #f1f3f5;
+  padding: 0.05rem 0.3rem;
+  border-radius: 4px;
+  word-break: break-all;
+}
+#key-entry fieldset {
+  min-width: 0;
+  margin: 1.25rem 0 0;
+  padding: 0.25rem 1rem 1rem;
+  border: 1px solid #c4c9d1;
+  border-radius: 8px;
+}
+#key-entry legend {
+  padding: 0 0.4rem;
+  font-weight: 700;
+  color: #16191d;
+}
+#key-entry .hint {
+  display: block;
+  margin: 0.15rem 0 0.4rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: #4a515b;
+}
+#key-entry label {
+  display: block;
+  margin: 1.25rem 0 0;
+  font-weight: 700;
+  color: #16191d;
+}
+#key-entry .choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin: 0.5rem 0 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid #c4c9d1;
+  border-radius: 8px;
+  font-weight: 400;
+  color: #16191d;
+  cursor: pointer;
+}
+#key-entry .choice span {
+  color: inherit;
+}
+#key-entry .choice:hover {
+  background-color: #f1f3f5;
+}
+#key-entry .choice input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0.2rem 0 0;
+  padding: 0;
+  accent-color: #1d4ed8;
+}
+#key-entry .choice .where {
+  display: block;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: #4a515b;
+}
+#key-entry input[type="text"],
+#key-entry input[type="password"],
+#key-entry button {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0.6rem 0.7rem;
+  font: inherit;
+  line-height: 1.5;
+  color: #16191d;
+  background-color: #ffffff;
+  border: 1px solid #7d8590;
+  border-radius: 8px;
+}
+#key-entry input:focus,
+#key-entry button:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 1px;
+  border-color: #2563eb;
+}
+#key-entry button {
+  margin-top: 1.5rem;
+  font-weight: 700;
+  color: #ffffff;
+  background-color: #1d4ed8;
+  border-color: #1d4ed8;
+  cursor: pointer;
+}
+#key-entry button:hover {
+  background-color: #1e40af;
+  border-color: #1e40af;
+}
+#key-entry .error {
+  margin: 1rem 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #b42318;
+  border-radius: 8px;
+  background-color: #fef3f2;
+  color: #7a271a;
+}
+#key-entry small {
+  display: block;
+  margin-top: 1rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: #4a515b;
+}
+"""
+
+
 def _page(body: str) -> bytes:
     return f"""<!doctype html>
 <html lang="en">
@@ -109,22 +269,10 @@ def _page(body: str) -> bytes:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>API key entry</title>
-<style>
-  :root {{ color-scheme: light dark; }}
-  body {{ font: 16px/1.5 system-ui, sans-serif; margin: 0; display: grid; place-items: center; min-height: 100vh; }}
-  main {{ width: min(34rem, 92vw); padding: 1.5rem; border: 1px solid #8884; border-radius: 12px; }}
-  h1 {{ font-size: 1.3rem; margin-top: 0; }}
-  label {{ display: block; margin-top: 1rem; font-weight: 600; }}
-  input, select, button {{ width: 100%; box-sizing: border-box; margin-top: .35rem; padding: .6rem;
-    font: inherit; border-radius: 8px; border: 1px solid #8886; background: transparent; color: inherit; }}
-  button {{ margin-top: 1.5rem; font-weight: 600; cursor: pointer; }}
-  .error {{ padding: .6rem .8rem; border: 1px solid #c0392b; border-radius: 8px; }}
-  small {{ display: block; margin-top: 1rem; opacity: .8; }}
-  code {{ word-break: break-all; }}
-</style>
+<style>{STYLE}</style>
 </head>
 <body>
-<main>
+<main id="key-entry">
 {body}
 </main>
 </body>
@@ -133,27 +281,35 @@ def _page(body: str) -> bytes:
 
 
 def form_page(state: State, error: str = "") -> bytes:
-    options = "".join(
-        f'<option value="{html.escape(provider)}">{html.escape(provider)} ({html.escape(name)})</option>'
+    choices = "".join(
+        f'<label class="choice"><input type="radio" name="provider" value="{html.escape(provider)}" required>'
+        f"<span>{html.escape(PROVIDER_NAMES[provider])}"
+        f'<span class="where">stored as {html.escape(name)}</span></span></label>'
         for provider, name in PROVIDERS.items()
     )
-    notice = f'<p class="error" role="alert">{html.escape(error)}</p>' if error else ""
+    notice = f'<p class="error" role="alert">Not stored: {html.escape(error)}</p>' if error else ""
     return _page(
         "<h1>Enter an API key</h1>\n"
         "<p>The key is typed into a hidden field and stored in "
-        f"<code>{html.escape(str(state.output))}</code>, readable only by you and outside the "
+        f"<code>{html.escape(str(state.output))}</code>, a file only you can read, outside the "
         "repository. It is never shown again, never logged, and this page closes after the first "
         "key it accepts.</p>\n"
         f"{notice}\n"
         '<form method="post" action="/" autocomplete="off">\n'
         f'<input type="hidden" name="token" value="{html.escape(state.token)}">\n'
-        '<label for="provider">Provider</label>\n'
-        f'<select id="provider" name="provider">{options}</select>\n'
-        '<label for="code">Entry code</label>\n'
-        '<input id="code" name="code" inputmode="numeric" autocomplete="off" required>\n'
-        '<label for="key">API key</label>\n'
+        "<fieldset>\n"
+        "<legend>1. Provider</legend>\n"
+        '<span class="hint">The service this key belongs to. It is stored under the variable shown.</span>\n'
+        f"{choices}\n"
+        "</fieldset>\n"
+        '<label for="code">2. Entry code</label>\n'
+        '<span class="hint" id="code-hint">The six digits given in the chat message beside this preview.</span>\n'
+        '<input id="code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" '
+        'autocomplete="off" aria-describedby="code-hint" required>\n'
+        '<label for="key">3. API key</label>\n'
+        '<span class="hint" id="key-hint">Hidden while you type. It is stored once and never shown again.</span>\n'
         '<input id="key" name="key" type="password" autocomplete="off" spellcheck="false" '
-        f'minlength="{MIN_KEY_LENGTH}" maxlength="{MAX_KEY_LENGTH}" required autofocus>\n'
+        f'minlength="{MIN_KEY_LENGTH}" maxlength="{MAX_KEY_LENGTH}" aria-describedby="key-hint" required>\n'
         '<button type="submit">Store the key</button>\n'
         "</form>\n"
         "<small>Load it in a shell with "
@@ -174,11 +330,16 @@ def closed_page(message: str) -> bytes:
     return _page(f"<h1>Page closed</h1>\n<p>{html.escape(message)}</p>")
 
 
+def _print(line: str) -> None:
+    """Log a line now: stdout is a pipe here, and a buffered log hides the requests."""
+    print(line, flush=True)
+
+
 class EntryServer(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address: tuple[str, int], state: State, log: Any = print) -> None:
+    def __init__(self, address: tuple[str, int], state: State, log: Any = _print) -> None:
         super().__init__(address, EntryHandler)
         self.state = state
         self.log = log
@@ -252,7 +413,21 @@ class EntryHandler(http.server.BaseHTTPRequestHandler):
             if state.closed:
                 self._send(409, closed_page("This page was closed after too many wrong entry codes."))
                 return
-            if not self._matches(form, "token", state.token) or not self._matches(form, "code", state.code):
+            if not self._matches(form, "token", state.token):
+                # The form did not come from this page: a page that was replaced
+                # when the server restarted, or a post from another site. It
+                # stores nothing and costs no attempt, and the key is not echoed
+                # back, so it has to be entered again on the reloaded page.
+                self._send(
+                    400, form_page(state, "This form is out of date. Reload the page, then enter the key again.")
+                )
+                return
+            code = (form.get("code") or [""])[0].strip()
+            if not (len(code) == len(state.code) and code.isdigit()):
+                # A code of the wrong shape cannot be right, so it is not a guess.
+                self._send(400, form_page(state, f"The entry code is {len(state.code)} digits."))
+                return
+            if not hmac.compare_digest(code.encode("utf-8"), state.code.encode("utf-8")):
                 state.attempts_left -= 1
                 if state.attempts_left <= 0:
                     state.closed = True
@@ -272,7 +447,7 @@ class EntryHandler(http.server.BaseHTTPRequestHandler):
         state.done.set()
 
 
-def build_server(state: State, host: str, port: int, log: Any = print) -> EntryServer:
+def build_server(state: State, host: str, port: int, log: Any = _print) -> EntryServer:
     return EntryServer((host, port), state, log)
 
 
