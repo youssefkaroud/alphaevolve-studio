@@ -1,26 +1,29 @@
 # Project review: evidence, decisions, and open gaps
 
-**Review date:** 2026-12-08  
+**Review date:** 2026-12-08 (evidence [refreshed](#refresh--2026-12-12) on 2026-12-12)  
 **Scope:** standalone AlphaEvolve Studio workbench at base `9b9594d` plus the provenance ledger, five-mindset advisory council, live OpenAPI/Swagger contract, rerunnable Postman suite, and optional Spring Boot score sidecar.  
 **Boundary:** AlphaEvolve Studio is independent and is **not affiliated with, endorsed by, or maintained by Google DeepMind**. This review is an engineering self-assessment against runnable local checks — not evaluator-security certification, upstream review, or a benchmark study.
 
-**Snapshot:** the figures below are those of 2026-12-08 and are not revised as the suite grows; the live count is whatever CI reports on `main`.
+**Snapshot:** the figures below are those of 2026-12-08 and are not revised as the suite grows; the live count is whatever CI reports on `main`. The figures measured again on 2026-12-12 are under [Refresh](#refresh--2026-12-12).
 
 ## Verdict
 
 **`approve_local` for offline use** (task authoring/scaffolding, static validation, request-size preview, bounded declarative QUBO solving, advisory council deliberation/prompt packs, and trust-tiered observation recording).
 
-**`blocked` for candidate-program evolution.** [`evaluation_readiness.py`](../evaluation_readiness.py)
-still returns `executionAllowed: false` because three gates remain unmet:
-`isolation-integration` (the Docker-backed, cgroup-capped boundary has not run
-here), `docker-runtime` (no Docker on this host), and `official-runner` (no
-separate `ALPHAEVOLVE_REPO` checkout).
+**`blocked` for candidate-program evolution on this host.** [`evaluation_readiness.py`](../evaluation_readiness.py)
+still returns `executionAllowed: false` because two gates remain unmet:
+`docker-runtime` (no Docker on this host) and `official-runner` (no separate
+`ALPHAEVOLVE_REPO` checkout).
 
 Gate 1 (`trusted-scoring`) is **open** as of 2026-12-08, on the strength of a
 documented evidence chain rather than a threshold edit: all 3 tasks score on the
 host, each reproduces its in-container evaluator to the last digit, and the
-14-case adversarial matrix passes. `DOCKER_ADVERSARIAL_INTEGRATION_PASSED`
-remains `False`.
+14-case adversarial matrix passes.
+
+Gate 2 (`isolation-integration`) is **open** as of 2026-12-13, on the Docker
+report committed at [`docs/adversarial-evidence.json`](adversarial-evidence.json):
+all nine escape attempts blocked and 14 of 14 cases safe on the `docker` backend
+under cgroup limits. `DOCKER_ADVERSARIAL_INTEGRATION_PASSED` is `True`.
 
 Opening gate 1 does **not** permit candidate execution. Local QUBO `solve` runs
 only coefficients declared in `task.yaml` on classical CPU; it neither imports nor
@@ -61,6 +64,37 @@ All results below are from commands actually executed on 2026-12-08 (Python suit
 | CI failure readability (blocked log host) | [`.github/scripts/ci_diagnose.sh`](../.github/scripts/ci_diagnose.sh), [`publish_failure_output.py`](../.github/scripts/publish_failure_output.py), probe run [`48184235206`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/48184235206) | **PASS** — a run with a deliberately failing test surfaced `FAILED ... AssertionError: PROBE-MARKER-31337` as an annotation served by `api.github.com`, while a *forged* `::error::` printed by the same test was absent | Raw job logs are served from `*.blob.core.windows.net`, which some networks block (`api.github.com` 200 vs blob TLS `rc=35` / DNS `rc=6`); annotations and step summaries remain reachable, so failing steps publish there. Streaming steps defuse `::` prefixes so log text cannot issue workflow commands | Not a substitute for full logs: the annotation carries the punchline and a bounded tail, not the complete log |
 | `mvn -B -f services/score-service/pom.xml verify` (CI job `score-service`, Temurin 17, Actions run [`48117987427`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/48117987427)) | **PASS** — 22 JUnit tests, 0 failures/skips (`ScoreServiceApiTest` 11, `TrustedBoundaryGateTest` 1, `ApprovedTrustedBoundaryTest` 2, `PayloadGuardTest` 5, `RequestBoundaryFilterTest` 3); Flyway `V1` + Hibernate `ddl-auto: validate` on H2 PostgreSQL mode + `/v3/api-docs` checks green | Real Spring/Jackson/Hibernate/Flyway/springdoc classpath compiles and boots; entity↔migration lengths/types validate; idempotency/conflict, trust-tier quarantine, gate refusal, strict coercions, body/parser limits, and safe error shapes hold | Live PostgreSQL/Supabase connectivity, pooler behavior, and failover/performance |
 
+## Refresh — 2026-12-12
+
+The table above is the snapshot of 2026-12-08 and is left as it was. What follows was run again on 2026-12-12, on the day `main` reached `07cb60a` (the merge of #19), in a Python 3.11 `.venv` with `requirements-studio.txt`, pytest 9.2.0, ruff 0.17.7 and mypy 2.4.1. This sandbox has no JDK, so every row that needs the compiled Java server was not re-measured here and says so; the workflow that runs them is green on `main`.
+
+| Check | Observed on 2026-12-12 | Against 2026-12-08 |
+| --- | --- | --- |
+| `pytest tests -q` | **489 passed, 23 skipped** (17 need a JDK, 5 need `torch`, 1 needs `ALPHAEVOLVE_REPO`), 811 subtests, 40.6 s. `pytest -m "not slow"`: 445 passed, 22 skipped, 45 deselected, 17.4 s | 324 → 489 tests |
+| `python -m unittest discover -s tests` | **473 tests, OK** (22 skipped), 23.3 s | 327 → 473 |
+| `tests/test_council_wire_formats.py` | 14 passed, 1 skipped (the Java `text/toon` ingest needs a JDK) | 15/15 with a JDK |
+| `tests/test_toon_codec.py` | 22 passed, 17 subtests | 22/22 |
+| `tests/test_score_service_parity.py` | 8 passed, 1 skipped (the `JavacTask.parse()` check needs a JDK) | 9/9 with a JDK |
+| `test_openapi_contract` + `test_local_studio_api` | 5 passed, 15 skipped: the live compiled server did not run here | 18/18 with a JDK |
+| Redocly `@redocly/cli@2.87.0 lint --extends minimal --skip-rule operation-2xx-response local_studio/web/openapi.yaml` | **Valid, 0 warnings, 0 errors** | unchanged |
+| Newman `6.2.1` | **Not run**: it drives the compiled Java server | still the 2026-12-08 run; the collection holds 21 requests, 52 test blocks and 108 assertions |
+| `studio.py validate` | **7/7** tasks/templates pass | unchanged |
+| `studio.py solve tasks/interval_scheduling_qaoa --json` | `01010101` (`B,D,F,H`), best objective `23.0`; analytic expectation `13.96989682411619`; sampled mean `14.396484375`; 576 grid evaluations | identical |
+| `evaluation_readiness.py --json` | `executionAllowed: false`; `trusted-scoring` ready, `isolation-integration` blocked, `docker-runtime` missing, `official-runner` not configured | unchanged |
+| `ruff check .` and `mypy` | clean (46 source files) | — |
+| `mvn -B -f services/score-service/pom.xml verify` | not run here; the `score-service` job passed on `main` in run [`49006600666`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/49006600666) | 22 JUnit tests in run `48117987427` |
+
+After the search change later the same day (branch `arena/2392328a-alphaevolve-studio`, not merged when this was written): `pytest tests -q` is **508 passed and 23 skipped** with 830 subtests, `python -m unittest discover -s tests` is **492 tests, OK** (22 skipped), and `ruff check .` and `mypy` are clean. `studio.py solve tasks/interval_scheduling_qaoa --json` gives the same bitstring, objective, angles and sampled mean as the row above.
+
+After the isolation gate opened on 2026-12-13: `evaluation_readiness.py --json` reports `trusted-scoring` ready, `isolation-integration` ready (the Docker report), `docker-runtime` missing, `official-runner` not configured and `executionAllowed: false`.
+
+Two smaller questions were settled by running them:
+
+- **`cache_dir` in `pytest.ini` is registered.** pytest's cache provider registers the option in every version the project supports (`pytest>=8,<10`); `pytest tests` raises no warning, and the option is in the parser's table under pytest 9.2.0. `Unknown config option: cache_dir` appears only when that plugin is switched off with `-p no:cacheprovider`, which nothing in the repository does. No change was made.
+- **`ruff format` is not enforced, and a blanket reformat is not free.** `ruff format --check .` would reformat 75 of 142 files (+707/−915 lines). It touches no Markdown, so the seat benchmark's excerpts stay pinned to their documents, and the suite passes on a formatted copy (484 passed, 23 skipped) except five tests in `tests/test_task_scorers.py`. Those five rig a candidate by exact text, and the formatter puts two blank lines before `# EVOLVE-BLOCK-END`. Enforcing the formatter would mean reformatting the task programs and rewriting those five strings; it was not done, and `ruff check` remains the gate.
+
+The seat clarity benchmark (`studio_models/`) was added after this review and is not in the table above. It runs in GitHub Actions, and its results are in [`CHANGELOG.md`](../CHANGELOG.md).
+
 ## Principles applied → concrete decision changed
 
 Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT, © 2026 Lauren Tan) plus three Studio invariants; full definitions live in [`studio_council/principles.py`](../studio_council/principles.py). Each citation below names resolvable evidence and the decision it changed.
@@ -75,7 +109,7 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 | `fail-closed-execution` | `evaluation_readiness.py`, `ScoreBoundaryProperties.java`, `studio_council/engine.py:validate_transcript` | Missing evidence never counts as a pass: even `SCORE_BOUNDARY=trusted` requires both readiness flags; transcript ingest overwrites `safety` from live readiness and forces closed-gate `candidate_execution` to `blocked` |
 | `trusted-score-provenance` | `studio_ledger/store.py:rank_scores`, `V1` view `model_score_rankings`, `LedgerService.rankScores` | Partition rankings by `(task, metric, trust_tier)` and quarantine `advisory_council` / `untrusted_candidate_claim`; require `candidateSha256` for candidates and `scorerSha256` for `trusted_rescore` |
 | `explain-the-number` | `studio.py:_compute_solve_bundle`, `store.py:_health_for`, `ServiceRunRepository.RunAggregate` | Store QAOA best objective (`23.0`) separately from analytic expectation (`≈13.97`); attach `sampleCount`/`runCount`, spread, limiter, and `workVerified`; label health latency as observed min/mean/max, not percentiles |
-| `classical-simulation-honesty` | `studio_search/qubo.py`, `V1` `CHECK (quantum_hardware_used = FALSE)` | Persist `backend` as local classical CPU and reject `quantumHardwareUsed=true` at both service and DB layers; keep `p=1`, ≤12-variable limits explicit |
+| `classical-simulation-honesty` | `studio_search/qubo.py`, `V1` `CHECK (quantum_hardware_used = FALSE)` | Persist `backend` as local classical CPU and reject `quantumHardwareUsed=true` at both service and DB layers; keep `p=1`, ≤20-variable limits explicit |
 | `make-operations-idempotent` | `store.py:_check_replay`, `IdempotentWriter.java`, Newman replay + 409 steps | Normalize then digest content; identical retry returns original ID (`idempotentReplay: true`), conflicting reuse returns `409`, and concurrent first inserts settle against `UNIQUE(idempotency_key)` |
 | `separate-before-serializing-shared-state` | `StudioServerHarness`, `.github/workflows/offline-checks.yml`, `store.py` WAL + `0600`/`0700` | Isolate test/smoke databases via `STUDIO_LEDGER_DB` (leaving `.studio/` untouched) and serialize writes in short WAL transactions with FK checks rather than shared mutable process state |
 | `prove-it-works` | `tests/test_openapi_contract.py` live server tests, Newman ×2, `test_studio_council.py`, `test_studio_ledger.py`, CI `mvn verify` runs `48115752261`→`48117987427` | Fixed issues only real execution exposed: `additionalProperties: false` on `CouncilClaim` breaking `allOf` seated claims; order-dependent zero-count test assumptions; `SolutionMethod` (`qaoa-statevector-p1`) vs config `SolverMethod` (`qaoa`); `StreamReadException` package (`com.fasterxml.jackson.core.exc`); record `@AssertTrue` surfacing as `FieldError` (mapped to 422); springdoc final-spec component registration; unknown-length mock wrapping; and a mismatch-test fixture that had dropped the body key |
@@ -118,16 +152,16 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 
 ### Optional next (only with new evidence)
 
-- Live PostgreSQL/Supabase smoke against a disposable project (`postgres` profile, direct/session Flyway URL + transaction pooler `prepareThreshold=0`), once credentials and a test project exist outside source control.
+- Boot the `postgres` profile against a live database (direct/session Flyway URL + transaction pooler `prepareThreshold=0`) on a host with a JDK. The migration and its constraints were run on a disposable Supabase project on 2026-12-12; the application itself has not been booted against PostgreSQL.
 - Workbench registration of `spring_score_service` health metadata when a user runs both processes locally.
 - Multi-seed (`>=5` paired seeds) genetic selection comparisons on tasks demonstrating stagnation, keeping evaluation budgets equal.
 
 ### Open gaps / risks (not passes)
 
 1. **Trusted task scorer — open.** Generic upstream `evaluate() -> scores` over shared container stdout remains forgeable by adversarial candidate code; fixing it requires task-level data-return contracts and controller-side rescoring, plus the acceptance attacks in [`score-integrity-root-cause.md`](score-integrity-root-cause.md).
-2. **Adversarial isolation integration — open.** No Docker-backed adversarial test has run in this workspace; `DOCKER_ADVERSARIAL_INTEGRATION_PASSED` stays `False`.
-3. **Sidecar external-database verification — H2 verified in CI, live PostgreSQL/Supabase untested.** `mvn verify` passed in GitHub Actions run [`48117987427`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/48117987427) (22 JUnit tests; Flyway `V1` + Hibernate `validate` on H2 PostgreSQL mode), after earlier CI runs caught real compile/validation/spec-registration issues that local parity + javac parsing could not. Live PostgreSQL/Supabase direct/session Flyway migration and transaction-pooler behavior remain untested.
-4. **QAOA / genetic generalization — unmeasured.** The 8-variable scheduling fixture checks correctness against exact enumeration on one deterministic run; it establishes no scaling, speedup, multi-seed robustness, or quantum advantage.
+2. **Adversarial isolation integration — closed 2026-12-13.** `DOCKER_ADVERSARIAL_INTEGRATION_PASSED` is `True`, on the maintainer's decision. Two Docker-backed runs passed in GitHub Actions on 2026-12-12: [`49016332634`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/49016332634) on commit `07a75e0` and [`49027959295`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/49027959295) on `d829c14`, each with all nine escape attempts blocked and 14 of 14 cases safe on the `docker` backend under cgroup limits (jail image `python@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34`, Docker server 29.4.2; the jail's own `/tmp` stayed writable, as intended). The report of the second run is the committed `docs/adversarial-evidence.json`; the namespaces report of this host is kept as `docs/adversarial-evidence-namespaces.json` and is not read by the gate. The run could not happen in this workspace, which has no Docker; `.github/workflows/adversarial-docker.yml` repeats it on every change to the isolation code. It does not establish that a different Docker or kernel version, or a differently configured daemon, contains the same attacks.
+3. **Sidecar external-database verification — H2 verified in CI; the migration verified on live PostgreSQL, the application not booted against it.** `mvn verify` passed in GitHub Actions run [`48117987427`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/48117987427) (22 JUnit tests; Flyway `V1` + Hibernate `validate` on H2 PostgreSQL mode), after earlier CI runs caught real compile/validation/spec-registration issues that local parity + javac parsing could not. On 2026-12-12 `V1__studio_score_ledger.sql` was applied to a disposable Supabase project (PostgreSQL 17.12, free tier, deleted the same day) and the schema and its constraints were checked with SQL: the column types and lengths, 16 indexes, 25 check constraints, 3 foreign keys, the error codes for bad enum values, duplicates, unknown keys and over-long strings, and the ranking view's order. The `postgres` profile has not been booted against PostgreSQL (no JDK in this sandbox, and the Supabase connector returns no connection string), so Flyway's own migration run, Hibernate `validate` and transaction-pooler behavior remain untested.
+4. **QAOA / genetic generalization — measured on generated problems only.** The 8-variable scheduling fixture checks correctness against exact enumeration on one deterministic run. On 2026-12-12 the default search was measured with three seeds on generated problems of 1000 and 5000 variables (chains, 3-regular MaxCut, random sparse QUBOs) and the p=1 simulator at 12 to 20 variables; the numbers are in [`CHANGELOG.md`](../CHANGELOG.md). That is a comparison of two classical programs on generated instances: it establishes no speedup, scaling law or quantum advantage, and no task in this repository has a problem of that size.
 5. **Request-compaction aspirations — unbenchmarked.** Bytes/4 remains a rough size estimate; 90% token reduction / 60% fewer steps / 2× speed remain unproven aspirations, and original context stays the default.
 6. **Alternate wire formats are Python-side only — open.** `text/toon`/`application/xml` decode through the single Python codec bridge, so the Java facade is a transport, not a second implementation; JSON is the only format it parses itself. Round-trip and digest equality are tested (15 wire-format tests), but no third-party TOON implementation is used as an oracle.
 7. **Provider adapters are unexercised against live endpoints.** The Gemini/OpenAI/Anthropic/loopback clients are covered by offline contract tests and a no-model dry run; no paid or live provider call occurred, so latency, retry, and error-shape behavior are unmeasured.
