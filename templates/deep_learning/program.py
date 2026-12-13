@@ -24,6 +24,8 @@ def build_model(input_dim, output_dim):
         nn.Dropout(DROPOUT),
         nn.Linear(HIDDEN_SIZE, output_dim),
     )
+
+
 # EVOLVE-BLOCK-END
 
 

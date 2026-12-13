@@ -103,9 +103,7 @@ class _FakeOpenAIHandler(BaseHTTPRequestHandler):
                 "body": body,
             }
         )
-        response = json.dumps(
-            {"choices": [{"message": {"content": "candidate answer"}}]}
-        ).encode("utf-8")
+        response = json.dumps({"choices": [{"message": {"content": "candidate answer"}}]}).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(response)))
@@ -217,7 +215,7 @@ class RunTaskProviderIntegrationTests(unittest.TestCase):
                 "class DockerEvaluator(BaseEvaluator):\n"
                 "  _RESULT_SEPARATOR = '---'\n"
                 "  def _parse_result(self, output: str) -> Any:\n"
-                "    \"\"\"Parses the result from container stdout.\"\"\"\n"
+                '    """Parses the result from container stdout."""\n'
                 "    if self._RESULT_SEPARATOR not in output:\n"
                 "      raise RuntimeError(f'Result separator not found in output: {output}')\n"
                 "\n"

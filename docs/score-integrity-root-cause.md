@@ -89,10 +89,11 @@ cases; either alone leaves the gate closed, and deleting the evidence re-closes
 it. Tested in `tests/test_readiness_evidence.py`.
 
 Gate status: `trusted-scoring` opened on 2026-12-08; `isolation-integration`
-opened on 2026-12-13 on the Docker report committed at
-`docs/adversarial-evidence.json` (GitHub Actions run `49027959295`: all nine
-escape attempts blocked and 14 of 14 cases safe on the `docker` backend under
-cgroup limits).
+opened on 2026-12-13 on the Docker reports committed at
+`docs/adversarial-evidence.json` and `docs/adversarial-evidence-ubuntu-24.04.json`
+(GitHub Actions run `49085860097`: all nine escape attempts blocked and 14 of 14
+cases safe on the `docker` backend under cgroup limits, on Docker Engine 29.4.2
+and on Docker Engine 28.0.4).
 
 ### What this does and does not establish
 

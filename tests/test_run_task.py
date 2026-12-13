@@ -35,8 +35,7 @@ class StaticPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             program = Path(temp_dir) / "program.py"
             program.write_text(
-                "# EVOLVE-BLOCK-START\nVALUE = 1\n# EVOLVE-BLOCK-END\n"
-                "def helper():\n    return 1\n",
+                "# EVOLVE-BLOCK-START\nVALUE = 1\n# EVOLVE-BLOCK-END\ndef helper():\n    return 1\n",
                 encoding="utf-8",
             )
             with self.assertRaises(SystemExit):
@@ -46,13 +45,11 @@ class StaticPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             program = Path(temp_dir) / "program.py"
             program.write_text(
-                "# EVOLVE-BLOCK-START\nVALUE = 1\n# EVOLVE-BLOCK-END\n"
-                "def evaluate(\n",
+                "# EVOLVE-BLOCK-START\nVALUE = 1\n# EVOLVE-BLOCK-END\ndef evaluate(\n",
                 encoding="utf-8",
             )
             with self.assertRaises(SystemExit):
                 run_task.validate_program(program)
-
 
     def test_validation_requires_exactly_one_well_formed_evolve_block(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -114,12 +111,7 @@ class RequestContextPatchTests(unittest.TestCase):
 class BudgetOverrideTests(unittest.TestCase):
     def test_budget_override_changes_only_num_llm_calls(self) -> None:
         original = (
-            "name: demo\n\n"
-            "budget:\n"
-            "  num_llm_calls: 40\n"
-            "  num_coroutines: 3\n\n"
-            "modules:\n"
-            "  llm: GenAILLMClient\n"
+            "name: demo\n\nbudget:\n  num_llm_calls: 40\n  num_coroutines: 3\n\nmodules:\n  llm: GenAILLMClient\n"
         )
         with tempfile.TemporaryDirectory() as temp_dir:
             config = Path(temp_dir) / "task.yaml"
@@ -164,10 +156,7 @@ class BudgetOverrideTests(unittest.TestCase):
         malformed = "budget:\n  num_llm_calls: not-an-integer\n"
         nested_only = "budget:\n  limits:\n    num_llm_calls: 40\n"
         duplicate = "budget:\n  num_llm_calls: 40\n  num_llm_calls: 41\n"
-        outside_budget = (
-            "budget:\n  num_coroutines: 1\n"
-            "metadata: {}\n  num_llm_calls: 887\n"
-        )
+        outside_budget = "budget:\n  num_coroutines: 1\nmetadata: {}\n  num_llm_calls: 887\n"
         for text in (malformed, nested_only, duplicate, outside_budget):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 run_task.update_budget_text(text, 9)
@@ -242,18 +231,14 @@ class DivergenceGuardPatchTests(unittest.TestCase):
             "from components import exceptions\n",
             "from components import exceptions\n\n\nclass OtherEvaluator:\n    pass\n",
         ):
-            with self.subTest(text=text), self.assertRaisesRegex(
-                SystemExit, "Unsupported upstream evaluator layout"
-            ):
+            with self.subTest(text=text), self.assertRaisesRegex(SystemExit, "Unsupported upstream evaluator layout"):
                 self._patch(text)
 
     def test_divergence_report_summary_counts_rejections(self) -> None:
         report = Path(self._temp.name) / "divergence.jsonl"
         self.assertIsNone(run_task.summarise_divergence_report(report))
 
-        report.write_text(
-            '{"rejected": false}\n{"rejected": true}\n\n{"rejected": false}\n', encoding="utf-8"
-        )
+        report.write_text('{"rejected": false}\n{"rejected": true}\n\n{"rejected": false}\n', encoding="utf-8")
         self.assertEqual(run_task.summarise_divergence_report(report), (3, 1))
 
         report.write_text('{"rejected": false}\nnot json\n', encoding="utf-8")

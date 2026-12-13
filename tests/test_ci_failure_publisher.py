@@ -81,9 +81,7 @@ class PunchlineTests(unittest.TestCase):
             "=========================== short test summary info ============================\n"
             "FAILED tests/test_a.py::test_b - AssertionError: 5 != 7\n"
         )
-        self.assertEqual(
-            publisher.pick_punchline(text), "FAILED tests/test_a.py::test_b - AssertionError: 5 != 7"
-        )
+        self.assertEqual(publisher.pick_punchline(text), "FAILED tests/test_a.py::test_b - AssertionError: 5 != 7")
 
     def test_falls_back_to_last_line(self) -> None:
         self.assertEqual(publisher.pick_punchline("a\nb\nc"), "c")
@@ -132,9 +130,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertNotIn("% ", annotation)
 
     def test_no_forged_command_survives_any_channel(self) -> None:
-        _, summary, env, _ = self._run(
-            "harmless\n::error::FORGED\n::set-output name=x::y\nFailure: real\n"
-        )
+        _, summary, env, _ = self._run("harmless\n::error::FORGED\n::set-output name=x::y\nFailure: real\n")
         for name, body in (("summary", summary), ("env", env)):
             with self.subTest(channel=name):
                 for line in body.splitlines():

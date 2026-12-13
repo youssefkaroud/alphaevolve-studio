@@ -16,6 +16,8 @@ def construct_candidate():
         "y": 0.75,
         "scale": 1.0,
     }
+
+
 # EVOLVE-BLOCK-END
 
 

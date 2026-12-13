@@ -18,10 +18,10 @@ def update_budget_text(text: str, budget: int) -> str:
     if header is None:
         raise ValueError("missing top-level budget section")
 
-    remainder = text[header.end():]
+    remainder = text[header.end() :]
     next_section = re.search(r"(?m)^[A-Za-z_][A-Za-z0-9_-]*:", remainder)
     block_end = header.end() + next_section.start() if next_section else len(text)
-    block = text[header.end():block_end]
+    block = text[header.end() : block_end]
     lines = block.splitlines(keepends=True)
 
     parsed_lines = []
@@ -46,11 +46,7 @@ def update_budget_text(text: str, budget: int) -> str:
         raise ValueError("missing top-level budget fields")
 
     target_key = re.compile(rf"^{re.escape(base_indent)}num_llm_calls[ \t]*:")
-    target_indices = [
-        index
-        for index, (body, _ending) in enumerate(parsed_lines)
-        if target_key.match(body)
-    ]
+    target_indices = [index for index, (body, _ending) in enumerate(parsed_lines) if target_key.match(body)]
     if len(target_indices) != 1:
         raise ValueError("expected exactly one direct budget.num_llm_calls field")
 
@@ -65,7 +61,9 @@ def update_budget_text(text: str, budget: int) -> str:
         raise ValueError("malformed budget.num_llm_calls value")
     parsed_lines[target_index] = (f"{value.group(1)}{budget}{value.group(3)}", ending)
     updated = "".join(updated_body + updated_ending for updated_body, updated_ending in parsed_lines)
-    return text[:header.end()] + updated + text[block_end:]
+    return text[: header.end()] + updated + text[block_end:]
+
+
 # EVOLVE-BLOCK-END
 
 
@@ -101,7 +99,7 @@ def _reference_patch(text: str, budget: int) -> str:
                 raise ValueError("malformed budget mapping")
             base_indent = key.group(1)
         if body.startswith(base_indent):
-            child = body[len(base_indent):]
+            child = body[len(base_indent) :]
             if child.startswith((" ", "\t")):
                 continue
             if re.match(r"^num_llm_calls[ \t]*:", child):
@@ -194,7 +192,7 @@ def evaluate() -> dict:
         ("name: wrong_type\nbudget:\n  num_llm_calls: 40\n", 2.5),
         ("name: bool_type\nbudget:\n  num_llm_calls: 40\n", True),
         ("name: malformed_value\nbudget:\n  num_llm_calls: not-a-number\n", 5),
-        ("name: quoted_value\nbudget:\n  num_llm_calls: \\\"40\\\"\n", 5),
+        ('name: quoted_value\nbudget:\n  num_llm_calls: \\"40\\"\n', 5),
         ("name: nested_only\nbudget:\n  limits:\n    num_llm_calls: 40\n", 5),
         ("name: duplicate_field\nbudget:\n  num_llm_calls: 40\n  num_llm_calls: 41\n", 5),
         ("name: outside_section\nbudget:\n  num_coroutines: 1\nmetadata: {}\n  num_llm_calls: 887\n", 5),

@@ -135,9 +135,7 @@ def build_jail(root: Path, policy: IsolationPolicy) -> dict:
 
     # Copy the interpreter's shared-library closure. ldd is the only portable
     # way to discover it without parsing ELF program headers.
-    ldd = subprocess.run(
-        ["ldd", str(interpreter)], capture_output=True, text=True, timeout=30, check=False
-    )
+    ldd = subprocess.run(["ldd", str(interpreter)], capture_output=True, text=True, timeout=30, check=False)
     if ldd.returncode != 0:
         raise IsolationUnavailable(f"could not resolve libraries for {interpreter}")
 
@@ -353,8 +351,7 @@ def run_namespace(
         stdout=stdout,
         stderr=stderr,
         duration_ms=elapsed_ms,
-        truncated=len(completed.stdout) > policy.output_bytes
-        or len(completed.stderr) > policy.output_bytes,
+        truncated=len(completed.stdout) > policy.output_bytes or len(completed.stderr) > policy.output_bytes,
         jail=meta,
         network_disabled=True,
         host_fs_hidden=True,

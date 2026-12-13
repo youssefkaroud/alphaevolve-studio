@@ -96,9 +96,7 @@ def evaluate_candidate(
     hashed so a score can be tied to the exact scoring code that produced it.
     """
     if not isinstance(scorer, ScorerProtocol):
-        raise TrustedEvaluationError(
-            "scorer must provide name, primary_metric, and score(solution)"
-        )
+        raise TrustedEvaluationError("scorer must provide name, primary_metric, and score(solution)")
     if not scorer_source or not scorer_source.strip():
         raise TrustedEvaluationError("scorer_source is required for provenance")
 

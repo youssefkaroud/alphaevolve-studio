@@ -54,11 +54,7 @@ class TaskSearchConfigTests(unittest.TestCase):
         cases = [
             {"studio_search": {"candidate_search": {"method": "quantum"}}},
             {"studio_search": {"solver": {"method": "qaoa", "problem": {"variables": []}}}},
-            {
-                "studio_search": {
-                    "candidate_search": {"method": "genetic", "population_size": 4, "tournament_size": 5}
-                }
-            },
+            {"studio_search": {"candidate_search": {"method": "genetic", "population_size": 4, "tournament_size": 5}}},
             {
                 "studio_search": {
                     "solver": {
@@ -139,7 +135,8 @@ class TaskSearchConfigTests(unittest.TestCase):
         task = ROOT / "tasks" / "interval_scheduling_qaoa"
         tree = ast.parse((task / "program.py").read_text(encoding="utf-8"))
         jobs_assignment = next(
-            node for node in tree.body
+            node
+            for node in tree.body
             if isinstance(node, ast.Assign)
             and any(isinstance(target, ast.Name) and target.id == "_JOBS" for target in node.targets)
         )
@@ -277,27 +274,29 @@ class GeneticCandidatePopulationTests(unittest.TestCase):
         )
 
     def test_genetic_database_patch_targets_only_temporary_upstream_source(self) -> None:
-        source_text = "\n".join([
-            "from components import configuration",
-            "from components import evolution_database",
-            "from components import prompting",
-            "",
-            "_DATABASES = {",
-            "    configuration.DatabaseType.GREEDY: evolution_database.GreedyDatabase,",
-            "    configuration.DatabaseType.GREEDY_AND_ISLANDS: (",
-            "        evolution_database.GreedyAndIslandsDatabase",
-            "    ),",
-            "}",
-            "",
-            "def step_loop(prompt_sampler, problem_description, root_individual, previous_individuals):",
-            "    prompt = prompt_sampler.sample_prompt(",
-            "        problem_description,",
-            "        root_individual,",
-            "        previous_individuals,",
-            "    )",
-            "    return prompt",
-            "",
-        ])
+        source_text = "\n".join(
+            [
+                "from components import configuration",
+                "from components import evolution_database",
+                "from components import prompting",
+                "",
+                "_DATABASES = {",
+                "    configuration.DatabaseType.GREEDY: evolution_database.GreedyDatabase,",
+                "    configuration.DatabaseType.GREEDY_AND_ISLANDS: (",
+                "        evolution_database.GreedyAndIslandsDatabase",
+                "    ),",
+                "}",
+                "",
+                "def step_loop(prompt_sampler, problem_description, root_individual, previous_individuals):",
+                "    prompt = prompt_sampler.sample_prompt(",
+                "        problem_description,",
+                "        root_individual,",
+                "        previous_individuals,",
+                "    )",
+                "    return prompt",
+                "",
+            ]
+        )
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             components = root / "components"
@@ -361,29 +360,34 @@ class GeneticRunnerDryRunTests(unittest.TestCase):
                 "    return genai.Client(api_key=api_key)\n",
                 encoding="utf-8",
             )
-            (src / "alpha_evolve.py").write_text("\n".join([
-                "from components import configuration",
-                "from components import evolution_database",
-                "from components import evaluator_client",
-                "from components import prompting",
-                "_DATABASES = {",
-                "    configuration.DatabaseType.GREEDY: evolution_database.GreedyDatabase,",
-                "    configuration.DatabaseType.GREEDY_AND_ISLANDS: (",
-                "        evolution_database.GreedyAndIslandsDatabase",
-                "    ),",
-                "}",
-                "_EVALUATORS = {}",
-                "def run(config):",
-                "    return _EVALUATORS[config.modules.evaluator]()",
-                "def step_loop(prompt_sampler, problem_description, root_individual, previous_individuals):",
-                "    prompt = prompt_sampler.sample_prompt(",
-                "        problem_description,",
-                "        root_individual,",
-                "        previous_individuals,",
-                "    )",
-                "    return prompt",
-                "",
-            ]), encoding="utf-8")
+            (src / "alpha_evolve.py").write_text(
+                "\n".join(
+                    [
+                        "from components import configuration",
+                        "from components import evolution_database",
+                        "from components import evaluator_client",
+                        "from components import prompting",
+                        "_DATABASES = {",
+                        "    configuration.DatabaseType.GREEDY: evolution_database.GreedyDatabase,",
+                        "    configuration.DatabaseType.GREEDY_AND_ISLANDS: (",
+                        "        evolution_database.GreedyAndIslandsDatabase",
+                        "    ),",
+                        "}",
+                        "_EVALUATORS = {}",
+                        "def run(config):",
+                        "    return _EVALUATORS[config.modules.evaluator]()",
+                        "def step_loop(prompt_sampler, problem_description, root_individual, previous_individuals):",
+                        "    prompt = prompt_sampler.sample_prompt(",
+                        "        problem_description,",
+                        "        root_individual,",
+                        "        previous_individuals,",
+                        "    )",
+                        "    return prompt",
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
             (components / "evaluator_client.py").write_text(
                 "import json\n"
                 "from components import exceptions\n"
@@ -392,7 +396,7 @@ class GeneticRunnerDryRunTests(unittest.TestCase):
                 "class DockerEvaluator(BaseEvaluator):\n"
                 "  _RESULT_SEPARATOR = '---'\n"
                 "  def _parse_result(self, output: str) -> Any:\n"
-                "    \"\"\"Parses the result from container stdout.\"\"\"\n"
+                '    """Parses the result from container stdout."""\n'
                 "    if self._RESULT_SEPARATOR not in output:\n"
                 "      raise RuntimeError(f'Result separator not found in output: {output}')\n"
                 "\n"

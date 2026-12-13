@@ -270,8 +270,7 @@ class LedgerStore:
         return body
 
     RUN_SELECT = (
-        "SELECT r.*, s.server_key AS server_key FROM service_runs r "
-        "LEFT JOIN server_instances s ON s.id = r.server_id"
+        "SELECT r.*, s.server_key AS server_key FROM service_runs r LEFT JOIN server_instances s ON s.id = r.server_id"
     )
 
     # -- Idempotency helper ------------------------------------------------
@@ -285,19 +284,13 @@ class LedgerStore:
     ) -> sqlite3.Row | None:
         if table not in {"service_runs", "model_scores", "council_sessions"}:
             raise RuntimeError("unsupported idempotent table")
-        row = connection.execute(
-            f"SELECT record_digest FROM {table} WHERE idempotency_key = ?", (key,)
-        ).fetchone()
+        row = connection.execute(f"SELECT record_digest FROM {table} WHERE idempotency_key = ?", (key,)).fetchone()
         if row is None:
             return None
         if row["record_digest"] != digest:
-            raise IdempotencyConflictError(
-                "idempotencyKey was already used with different content; choose a new key."
-            )
+            raise IdempotencyConflictError("idempotencyKey was already used with different content; choose a new key.")
         if table == "service_runs":
-            return connection.execute(
-                LedgerStore.RUN_SELECT + " WHERE r.idempotency_key = ?", (key,)
-            ).fetchone()
+            return connection.execute(LedgerStore.RUN_SELECT + " WHERE r.idempotency_key = ?", (key,)).fetchone()
         return connection.execute(f"SELECT * FROM {table} WHERE idempotency_key = ?", (key,)).fetchone()
 
     # -- Server instances --------------------------------------------------
@@ -346,9 +339,7 @@ class LedgerStore:
                     now,
                 ),
             )
-            row = connection.execute(
-                "SELECT * FROM server_instances WHERE id = ?", (server_id,)
-            ).fetchone()
+            row = connection.execute("SELECT * FROM server_instances WHERE id = ?", (server_id,)).fetchone()
             body = self._server_json(row)
             body["created"] = created
             return body
@@ -363,9 +354,7 @@ class LedgerStore:
     def get_server(self, server_key: str | None) -> dict[str, Any]:
         key = slug(server_key, "serverKey")
         with self._connection() as connection:
-            row = connection.execute(
-                "SELECT * FROM server_instances WHERE server_key = ?", (key,)
-            ).fetchone()
+            row = connection.execute("SELECT * FROM server_instances WHERE server_key = ?", (key,)).fetchone()
             if row is None:
                 raise LedgerNotFoundError("Server instance was not found.")
             body = self._server_json(row)
@@ -383,9 +372,7 @@ class LedgerStore:
     def _server_id(connection: sqlite3.Connection, server_key: str | None) -> str | None:
         if server_key is None:
             return None
-        row = connection.execute(
-            "SELECT id FROM server_instances WHERE server_key = ?", (server_key,)
-        ).fetchone()
+        row = connection.execute("SELECT id FROM server_instances WHERE server_key = ?", (server_key,)).fetchone()
         if row is None:
             raise ReferenceNotFoundError("Referenced serverKey is not registered.")
         return row["id"]
@@ -447,9 +434,7 @@ class LedgerStore:
             ),
         )
         if server_id is not None and touch_server:
-            connection.execute(
-                "UPDATE server_instances SET last_seen_at = ? WHERE id = ?", (now, server_id)
-            )
+            connection.execute("UPDATE server_instances SET last_seen_at = ? WHERE id = ?", (now, server_id))
         row = connection.execute(self.RUN_SELECT + " WHERE r.id = ?", (run_id,)).fetchone()
         return self._run_json(row)
 
@@ -801,7 +786,9 @@ class LedgerStore:
                 data["consensusScore"],
                 json.dumps(data["vetoedBy"], separators=(",", ":")),
                 data["summary"],
-                json.dumps(data["transcript"], sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False),
+                json.dumps(
+                    data["transcript"], sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+                ),
                 data["recordDigest"],
                 now,
             ),
@@ -835,9 +822,7 @@ class LedgerStore:
 
     def get_council_session(self, session_id: str | None) -> dict[str, Any]:
         with self._connection() as connection:
-            row = connection.execute(
-                "SELECT * FROM council_sessions WHERE id = ?", (session_id,)
-            ).fetchone()
+            row = connection.execute("SELECT * FROM council_sessions WHERE id = ?", (session_id,)).fetchone()
             if row is None:
                 raise LedgerNotFoundError("Council session was not found.")
             return self._council_json(row)

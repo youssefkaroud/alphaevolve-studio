@@ -39,12 +39,30 @@ class PromptPackViewsTests(unittest.TestCase):
 
     def test_toon_view_decodes_to_the_same_pack(self) -> None:
         decoded = toon.decode(self.pack["toon"])
-        for key in ("format", "orchestration", "brief", "seats", "protocol", "guardrails", "principles", "outputContract"):
+        for key in (
+            "format",
+            "orchestration",
+            "brief",
+            "seats",
+            "protocol",
+            "guardrails",
+            "principles",
+            "outputContract",
+        ):
             self.assertEqual(decoded[key], self.pack[key], key)
 
     def test_xml_view_decodes_to_the_same_pack(self) -> None:
         decoded = xml_backbone.decode_council_prompt(self.pack["xml"])
-        for key in ("format", "orchestration", "brief", "seats", "protocol", "guardrails", "principles", "outputContract"):
+        for key in (
+            "format",
+            "orchestration",
+            "brief",
+            "seats",
+            "protocol",
+            "guardrails",
+            "principles",
+            "outputContract",
+        ):
             self.assertEqual(decoded[key], self.pack[key], key)
 
     def test_toon_is_compact_for_the_uniform_seat_table(self) -> None:
@@ -118,9 +136,7 @@ class CliWireFormatTests(unittest.TestCase):
             # Each row gets a fresh observation token, but the transcript content
             # key (embedded in the idempotency prefix) must be identical, proving
             # all three wire forms validated into the same canonical object.
-            content_keys = {
-                session["idempotencyKey"].split(":")[1] for session in sessions
-            }
+            content_keys = {session["idempotencyKey"].split(":")[1] for session in sessions}
             self.assertEqual(len(content_keys), 1, "all wire formats must share one canonical digest")
 
 
@@ -167,9 +183,7 @@ class BridgeWireFormatTests(unittest.TestCase):
 
     def test_alternate_payload_rejects_extra_fields(self) -> None:
         with self.assertRaises(Exception):
-            studio_api.op_council_ingest(
-                {"body": {"format": "toon", "text": "a: 1", "apiKey": "nope"}}, self.store
-            )
+            studio_api.op_council_ingest({"body": {"format": "toon", "text": "a: 1", "apiKey": "nope"}}, self.store)
 
 
 class DecodeCliTests(unittest.TestCase):

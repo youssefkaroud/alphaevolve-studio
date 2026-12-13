@@ -49,10 +49,7 @@ class FiveMindsetCouncilTests(unittest.TestCase):
         self.assertFalse(transcript["safety"]["quantumHardwareUsed"])
         self.assertGreater(len(transcript["synthesis"]["necessary"]), 0)
         self.assertGreater(len(transcript["synthesis"]["notNecessary"]), 0)
-        statements = " ".join(
-            item["statement"]
-            for item in transcript["synthesis"]["necessary"]
-        )
+        statements = " ".join(item["statement"] for item in transcript["synthesis"]["necessary"])
         self.assertIn("Best sampled objective", statements)
         self.assertIn("exact classical reference", statements)
         scientist = next(position for position in transcript["positions"] if position["seat"] == "scientist")
@@ -68,17 +65,10 @@ class FiveMindsetCouncilTests(unittest.TestCase):
         self.assertEqual(transcript, second)
 
     def test_candidate_execution_intent_is_vetoed_by_closed_readiness(self) -> None:
-        transcript = run_offline_council(
-            build_task_context(TASK, intent="candidate_execution", repo=ROOT)
-        )
+        transcript = run_offline_council(build_task_context(TASK, intent="candidate_execution", repo=ROOT))
         self.assertEqual(transcript["synthesis"]["verdict"], "blocked")
         self.assertIn("critic", transcript["synthesis"]["vetoedBy"])
-        self.assertTrue(
-            any(
-                review["status"] == "upheld"
-                for review in transcript["crossReviews"]
-            )
-        )
+        self.assertTrue(any(review["status"] == "upheld" for review in transcript["crossReviews"]))
 
     def test_high_elitism_is_flagged_for_revision_not_silent_acceptance(self) -> None:
         context = build_task_context(TASK, repo=ROOT)

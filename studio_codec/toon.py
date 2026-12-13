@@ -35,9 +35,7 @@ DEFAULT_INDENT = 2
 _ESCAPE_MAP = {"\\": "\\", '"': '"', "n": "\n", "r": "\r", "t": "\t"}
 _KEY_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*", re.ASCII)
 _NUMBER_RE = re.compile(r"-?(?:0|[1-9][0-9]*|(?:0|[1-9][0-9]*)\.[0-9]+)(?:[eE][+-]?[0-9]+)?", re.ASCII)
-_NUMERIC_LIKE_RE = re.compile(
-    r"[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", re.ASCII | re.IGNORECASE
-)
+_NUMERIC_LIKE_RE = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", re.ASCII | re.IGNORECASE)
 _QUOTE_REQUIRED_RE = re.compile(r'[:\\"\[\]{}]')
 _RESERVED = frozenset({"true", "false", "null"})
 
@@ -344,11 +342,7 @@ class _Encoder:
             if not first_value:
                 self.emit(depth, f"- {name}:")
             else:
-                shape = (
-                    _tabular_shape(list(first_value.values()))
-                    if _keyed_tabular_shape(first_value)
-                    else None
-                )
+                shape = _tabular_shape(list(first_value.values())) if _keyed_tabular_shape(first_value) else None
                 if shape is not None:
                     self.first_keyed_rows(first_value, depth, key=first_key, shape=shape)
                 else:
@@ -751,14 +745,10 @@ class _Decoder:
             if "\t" in leading:
                 raise ToonError(f"Line {number}: tabs are not allowed for indentation.")
             if len(leading) % self.indent:
-                raise ToonError(
-                    f"Line {number}: indentation must be a multiple of {self.indent} spaces."
-                )
+                raise ToonError(f"Line {number}: indentation must be a multiple of {self.indent} spaces.")
             depth = len(leading) // self.indent
             if depth > self.max_depth:
-                raise ToonError(
-                    f"Line {number}: depth {depth} exceeds the maximum of {self.max_depth}."
-                )
+                raise ToonError(f"Line {number}: depth {depth} exceeds the maximum of {self.max_depth}.")
             self.lines.append(_Line(number, depth, content))
         self.blanks.sort()
 
@@ -777,9 +767,7 @@ class _Decoder:
             high = self.lines[index + 1].number
             position = bisect.bisect_right(self.blanks, low)
             if position < len(self.blanks) and self.blanks[position] < high:
-                raise ToonError(
-                    f"Line {self.blanks[position]}: blank lines are not allowed inside a header span."
-                )
+                raise ToonError(f"Line {self.blanks[position]}: blank lines are not allowed inside a header span.")
 
     # -- entry point --------------------------------------------------------
     def decode(self, text: str) -> Any:
@@ -998,9 +986,7 @@ class _Decoder:
                 raise ToonError(f"Line {line_number}: malformed array header in list item.")
         if header is not None and header.key is None:
             if header.fields is not None:
-                raise ToonError(
-                    f"Line {line_number}: a keyless fields-bearing header is valid only at the root."
-                )
+                raise ToonError(f"Line {line_number}: a keyless fields-bearing header is valid only at the root.")
             items, cursor = self.decode_array(header, item_depth, cursor)
             return items, self.merge_item_fields(item_depth, cursor, {}, line_number)
         if header is not None and header.key is not None:
@@ -1037,9 +1023,7 @@ class _Decoder:
         cursor += 1
         return value, self.merge_item_fields(item_depth, cursor, value, line_number)
 
-    def merge_item_fields(
-        self, item_depth: int, cursor: int, item: dict[str, Any], line_number: int
-    ) -> int:
+    def merge_item_fields(self, item_depth: int, cursor: int, item: dict[str, Any], line_number: int) -> int:
         if self.depth_of(cursor) == item_depth + 1:
             extra, cursor = self.decode_object(item_depth + 1, cursor)
             for key in extra:

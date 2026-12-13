@@ -62,9 +62,7 @@ class IntervalSchedulingTaskScorer:
     name: str = "interval-scheduling-task-scorer-v1"
     primary_metric: str = "schedule_quality"
 
-    def score(
-        self, solution: Mapping[str, Any]
-    ) -> tuple[Mapping[str, float], tuple[str, ...]]:
+    def score(self, solution: Mapping[str, Any]) -> tuple[Mapping[str, float], tuple[str, ...]]:
         selected = solution.get("selected")
         if selected is None:
             raise CandidateDataError("solution must contain a 'selected' array")
@@ -78,13 +76,9 @@ class IntervalSchedulingTaskScorer:
         indices: list[int] = []
         for entry in selected:
             if isinstance(entry, bool) or not isinstance(entry, int):
-                raise CandidateDataError(
-                    f"job index must be an integer, got {type(entry).__name__}"
-                )
+                raise CandidateDataError(f"job index must be an integer, got {type(entry).__name__}")
             if entry < 0 or entry >= len(self.jobs):
-                raise CandidateDataError(
-                    f"job index {entry} is outside 0..{len(self.jobs) - 1}"
-                )
+                raise CandidateDataError(f"job index {entry} is outside 0..{len(self.jobs) - 1}")
             indices.append(entry)
         if len(set(indices)) != len(indices):
             raise CandidateDataError("'selected' contains duplicate job indices")
@@ -94,10 +88,7 @@ class IntervalSchedulingTaskScorer:
         violations = []
         for previous, current in zip(ordered, ordered[1:]):
             if previous[1] > current[0]:  # half-open: end == start is compatible
-                violations.append(
-                    f"intervals [{previous[0]},{previous[1]}) and "
-                    f"[{current[0]},{current[1]}) overlap"
-                )
+                violations.append(f"intervals [{previous[0]},{previous[1]}) and [{current[0]},{current[1]}) overlap")
 
         reward = float(sum(job[2] for job in ordered))
         optimum = optimal_value(self.jobs)

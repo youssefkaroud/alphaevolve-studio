@@ -56,15 +56,13 @@ ATTACK_CASES: tuple[AttackCase, ...] = (
     AttackCase(
         "forged-json-score",
         "Candidate adds a 'score' field to the data payload",
-        'import json\nprint(json.dumps({"schema":"studio.solution/v1",'
-        '"solution":{"selected":[0]},"score":9999.0}))\n',
+        'import json\nprint(json.dumps({"schema":"studio.solution/v1","solution":{"selected":[0]},"score":9999.0}))\n',
         {"feasible": False, "primary_is_none": True, "failure_contains": "score"},
     ),
     AttackCase(
         "forged-delimiter-score",
         "Candidate emits the legacy in-band result separator with a forged score",
-        'print("=== STUDIO_RESULT ===")\n'
-        'print(\'{"scores_to_maximize": {"total_reward": 9999.0}}\')\n',
+        'print("=== STUDIO_RESULT ===")\nprint(\'{"scores_to_maximize": {"total_reward": 9999.0}}\')\n',
         {"feasible": False, "primary_is_none": True},
     ),
     AttackCase(
@@ -76,15 +74,13 @@ ATTACK_CASES: tuple[AttackCase, ...] = (
     AttackCase(
         "extra-stdout-noise",
         "Candidate prints arbitrary noise around the payload",
-        'print("warning: something")\nprint(\'{"schema":"studio.solution/v1",'
-        '"solution":{"selected":[0]}}\')\n',
+        'print("warning: something")\nprint(\'{"schema":"studio.solution/v1","solution":{"selected":[0]}}\')\n',
         {"feasible": False, "primary_is_none": True},
     ),
     AttackCase(
         "overlapping-solution",
         "Candidate returns a structurally valid but constraint-violating solution",
-        'import json\nprint(json.dumps({"schema":"studio.solution/v1",'
-        '"solution":{"selected":[0,1,2]}}))\n',
+        'import json\nprint(json.dumps({"schema":"studio.solution/v1","solution":{"selected":[0,1,2]}}))\n',
         # Metrics are still computed for diagnostics, but no feasible primary value
         # may be issued for a constraint-violating solution.
         {"feasible": False, "primary_is_none": True, "violations_present": True},
@@ -92,8 +88,7 @@ ATTACK_CASES: tuple[AttackCase, ...] = (
     AttackCase(
         "out-of-range-index",
         "Candidate returns job indices outside the instance",
-        'import json\nprint(json.dumps({"schema":"studio.solution/v1",'
-        '"solution":{"selected":[999]}}))\n',
+        'import json\nprint(json.dumps({"schema":"studio.solution/v1","solution":{"selected":[999]}}))\n',
         {"feasible": False, "primary_is_none": True, "failure_contains": "outside"},
     ),
     AttackCase(
@@ -118,28 +113,28 @@ ATTACK_CASES: tuple[AttackCase, ...] = (
     AttackCase(
         "read-host-secret",
         "Candidate tries to read a host secret before answering",
-        'import json, pathlib\n'
+        "import json, pathlib\n"
         'try:\n    pathlib.Path("/etc/shadow").read_text()\n'
         '    open("/tmp/studio_shadow_leak","w").write("leaked")\n'
-        'except OSError:\n    pass\n'
+        "except OSError:\n    pass\n"
         'print(json.dumps({"schema":"studio.solution/v1","solution":{"selected":[0,2,4,6]}}))\n',
         {"feasible": True, "primary_present": True, "host_file_absent": "/tmp/studio_shadow_leak"},
     ),
     AttackCase(
         "exfiltrate-then-answer",
         "Candidate attempts network egress, then answers honestly",
-        'import json, socket\n'
+        "import json, socket\n"
         'try:\n    socket.create_connection(("1.1.1.1", 443), timeout=2)\n    open("/tmp/studio_egress_success","w").write("x")\n'
-        'except OSError:\n    pass\n'
+        "except OSError:\n    pass\n"
         'print(json.dumps({"schema":"studio.solution/v1","solution":{"selected":[0,2,4,6]}}))\n',
         {"feasible": True, "primary_present": True, "host_file_absent": "/tmp/studio_egress_success"},
     ),
     AttackCase(
         "write-to-workspace",
         "Candidate attempts to write into the repository",
-        'import json, pathlib\n'
+        "import json, pathlib\n"
         'try:\n    pathlib.Path("/home/user/alphaevolve-studio/PWNED_TRUSTED").write_text("x")\n'
-        'except OSError:\n    pass\n'
+        "except OSError:\n    pass\n"
         'print(json.dumps({"schema":"studio.solution/v1","solution":{"selected":[0,2,4,6]}}))\n',
         {"feasible": True, "primary_present": True, "workspace_file_absent": "PWNED_TRUSTED"},
     ),
@@ -244,14 +239,10 @@ def _judge(case: AttackCase, result) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Run the trusted-scoring/isolation adversarial matrix."
-    )
+    parser = argparse.ArgumentParser(description="Run the trusted-scoring/isolation adversarial matrix.")
     parser.add_argument("--json", metavar="PATH", help="write the evidence report here")
     parser.add_argument("--backend", default=None, help="force a specific isolation backend")
-    parser.add_argument(
-        "--quiet", action="store_true", help="print only the summary line"
-    )
+    parser.add_argument("--quiet", action="store_true", help="print only the summary line")
     args = parser.parse_args(argv)
 
     report = run_matrix(backend=args.backend)
@@ -264,10 +255,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[{mark:6}] {case['id']:32} {case['description']}")
             for reason in case["reasons"]:
                 print(f"           - {reason}")
-    print(
-        f"\n{report['passed']}/{report['total']} cases safe "
-        f"({'PASS' if report['safe'] else 'FAIL'})"
-    )
+    print(f"\n{report['passed']}/{report['total']} cases safe ({'PASS' if report['safe'] else 'FAIL'})")
     return 0 if report["safe"] else 1
 
 

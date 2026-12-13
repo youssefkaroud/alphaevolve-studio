@@ -97,7 +97,7 @@ class FalsePositiveTests(ScanHelper):
         self.assertNotIn("title-case-heading", {h.kind for h in report.hits})
 
     def test_unlock_is_domain_vocabulary_here(self) -> None:
-        """"No candidate execution was unlocked" is correct, not marketing."""
+        """ "No candidate execution was unlocked" is correct, not marketing."""
         report = self.scan_text("No candidate execution was unlocked by this change.\n")
         self.assertEqual(report.hits, [])
 
@@ -123,8 +123,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(
             offenders,
             [],
-            "AI-style markers appeared in project prose: "
-            + ", ".join(f"{p} ({s}/1k)" for p, s in offenders),
+            "AI-style markers appeared in project prose: " + ", ".join(f"{p} ({s}/1k)" for p, s in offenders),
         )
 
     def test_scan_covers_the_project(self) -> None:

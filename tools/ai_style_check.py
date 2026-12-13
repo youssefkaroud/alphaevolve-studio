@@ -141,10 +141,36 @@ SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+")
 #: one is not Title Case in the stylistic sense, so it is not a tell.
 PROPER_NOUNS = frozenset(
     {
-        "PostgreSQL", "Supabase", "SQLite", "Java", "Spring", "Maven", "Flyway",
-        "Hibernate", "Swagger", "OpenAPI", "GitHub", "Docker", "Python", "Unix",
-        "Linux", "H2", "OS", "API", "REST", "CLI", "JSON", "XML", "TOON",
-        "AlphaEvolve", "Studio", "Gemini", "Google", "DeepMind", "Windows", "macOS",
+        "PostgreSQL",
+        "Supabase",
+        "SQLite",
+        "Java",
+        "Spring",
+        "Maven",
+        "Flyway",
+        "Hibernate",
+        "Swagger",
+        "OpenAPI",
+        "GitHub",
+        "Docker",
+        "Python",
+        "Unix",
+        "Linux",
+        "H2",
+        "OS",
+        "API",
+        "REST",
+        "CLI",
+        "JSON",
+        "XML",
+        "TOON",
+        "AlphaEvolve",
+        "Studio",
+        "Gemini",
+        "Google",
+        "DeepMind",
+        "Windows",
+        "macOS",
     }
 )
 
@@ -289,9 +315,7 @@ def scan(path: Path) -> FileReport | None:
                 report.sentences.append(len(words))
 
     for heading in title_case_headings(heading_texts):
-        report.hits.append(
-            Hit(rel, 0, "title-case-heading", heading, 1)
-        )
+        report.hits.append(Hit(rel, 0, "title-case-heading", heading, 1))
     report.headings = heading_texts
     return report
 
@@ -326,26 +350,28 @@ def main(argv: list[str] | None = None) -> int:
     total_words = sum(r.words for r in reports)
 
     if args.json:
-        print(json.dumps(
-            {
-                "files": [
-                    {
-                        "path": r.path,
-                        "words": r.words,
-                        "score": r.score,
-                        "per_1k": r.per_1k,
-                        "burstiness": r.burstiness(),
-                        "em_dashes": r.em_dashes,
-                        "hits": [h.as_dict() for h in r.hits],
-                    }
-                    for r in sorted(reports, key=lambda x: -x.per_1k)
-                ],
-                "total_score": total_score,
-                "total_words": total_words,
-                "per_1k": round(total_score / total_words * 1000, 2) if total_words else 0.0,
-            },
-            indent=2,
-        ))
+        print(
+            json.dumps(
+                {
+                    "files": [
+                        {
+                            "path": r.path,
+                            "words": r.words,
+                            "score": r.score,
+                            "per_1k": r.per_1k,
+                            "burstiness": r.burstiness(),
+                            "em_dashes": r.em_dashes,
+                            "hits": [h.as_dict() for h in r.hits],
+                        }
+                        for r in sorted(reports, key=lambda x: -x.per_1k)
+                    ],
+                    "total_score": total_score,
+                    "total_words": total_words,
+                    "per_1k": round(total_score / total_words * 1000, 2) if total_words else 0.0,
+                },
+                indent=2,
+            )
+        )
         return 0
 
     print(f"scanned {len(reports)} markdown files, {total_words:,} words of prose\n")
@@ -355,10 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     for r in sorted(reports, key=lambda x: -x.per_1k):
         if r.score == 0 and r.words < 200:
             continue
-        print(
-            f"{r.path[:44]:44s} {r.words:6d} {r.score:6d} {r.per_1k:6.2f} "
-            f"{r.burstiness():6.2f} {r.em_dashes:4d}"
-        )
+        print(f"{r.path[:44]:44s} {r.words:6d} {r.score:6d} {r.per_1k:6.2f} {r.burstiness():6.2f} {r.em_dashes:4d}")
 
     by_kind: dict[str, int] = {}
     for r in reports:

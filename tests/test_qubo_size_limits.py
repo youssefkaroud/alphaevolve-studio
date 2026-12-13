@@ -37,9 +37,7 @@ def _mapping(count: int, *, pairs: bool = False) -> dict:
     data: dict = {"variables": variables, "linear": dict.fromkeys(variables, 1.0)}
     if pairs:
         data["quadratic"] = [
-            [variables[left], variables[right], -3.0]
-            for left in range(count)
-            for right in range(left + 1, count)
+            [variables[left], variables[right], -3.0] for left in range(count) for right in range(left + 1, count)
         ]
     return data
 

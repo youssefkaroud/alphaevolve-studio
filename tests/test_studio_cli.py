@@ -57,7 +57,9 @@ class TaskScaffolderTests(unittest.TestCase):
             destination = new_task.create_task("my_scheduling_demo", "scheduling", Path(temp_dir))
             self.assertTrue((destination / "program.py").is_file())
             self.assertIn('name: "my_scheduling_demo"', (destination / "task.yaml").read_text(encoding="utf-8"))
-            self.assertEqual((destination / "README.md").read_text(encoding="utf-8").splitlines()[0], "# My Scheduling Demo")
+            self.assertEqual(
+                (destination / "README.md").read_text(encoding="utf-8").splitlines()[0], "# My Scheduling Demo"
+            )
 
     def test_dry_run_does_not_create_destination_or_parent(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -115,8 +117,8 @@ class ValidationTests(unittest.TestCase):
                 'name: "safe_task"\n'
                 'problem_spec:\n  program_path: "program.py"\n'
                 '  problem_description: "test task"\n  main_metric_name: "score"\n'
-                'budget:\n  num_llm_calls: 5\n  num_coroutines: 1\n'
-                'modules:\n  database: D\n  prompt_sampler: P\n  llm: L\n  evaluator: E\n  logger: G\n',
+                "budget:\n  num_llm_calls: 5\n  num_coroutines: 1\n"
+                "modules:\n  database: D\n  prompt_sampler: P\n  llm: L\n  evaluator: E\n  logger: G\n",
                 encoding="utf-8",
             )
             result = studio.validate_task_directory(task)
