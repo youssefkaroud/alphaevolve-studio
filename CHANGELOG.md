@@ -2,6 +2,12 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The jail image is pinned, and the matrix runs on a second Docker Engine — 2026-12-13
+
+- **The jail image is pinned by digest.** `studio_isolation/backends.py` ran the jail from the tag `python:3.11-slim`, which moves whenever the image is rebuilt, while the evidence named one digest. The code now runs `python@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34`, the multi-architecture manifest that tag resolved to on 2026-12-13, and the workflow pulls the image the code names instead of a tag of its own.
+- **A probe report says what it ran on.** `BackendReport` records `jail_image` and `engine`, the Docker Engine version the daemon answered with, so every evidence report carries the image and the engine its verdict belongs to. A backend that has neither, such as namespaces, records empty strings.
+- **The workflow runs two cells.** `ubuntu-latest` and `ubuntu-24.04` ship different Docker Engine versions (29.4.2 and 28.0.4 in the runner images of 2026-11-29). Each cell records its runner image, kernel and the daemon's storage driver, cgroup and security options in its report, and publishes a check run of its own, `Docker adversarial evidence (<runner>)`. One cell failing does not cancel the other.
+
 ## The formatter is enforced, and the tree is formatted — 2026-12-13
 
 - **`ruff format` is now a check, and every Python file is formatted.** `ruff format` reformatted 76 of 144 files (+755/−930 lines); the lint workflow runs `ruff format --check .` after `ruff check`, and `CONTRIBUTING.md` lists it among the local checks. No Markdown, YAML, Java or JavaScript file is touched, so the seat benchmark's excerpts stay pinned to their documents.

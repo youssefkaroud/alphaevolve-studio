@@ -34,6 +34,7 @@ from .namespaces import (
 from .policy import IsolationPolicy, validate_policy
 
 __all__ = [
+    "DOCKER_JAIL_IMAGE",
     "BackendReport",
     "IsolationUnavailable",
     "SandboxResult",
@@ -192,15 +193,29 @@ class BackendReport:
     #: The probe's per-attempt verdict: ``"blocked"``/``"ESCAPED"`` for every
     #: entry of :data:`PROBE_ATTEMPTS`, plus informational ``jail_tmp_writable``.
     findings: dict[str, str] = dataclasses.field(default_factory=dict)
+    #: What the backend ran on, so that a report cannot outlive the cell it
+    #: came from: the jail image and the container engine's version. Both are
+    #: empty for a backend that has neither, such as namespaces.
+    jail_image: str = ""
+    engine: str = ""
 
     def to_dict(self) -> dict:
         return dataclasses.asdict(self)
 
 
-def _docker_support() -> tuple[bool, str]:
-    docker = shutil.which("docker")
-    if docker is None:
-        return False, "docker CLI not found on PATH"
+#: The image the Docker jail runs, pinned by digest. A tag such as
+#: ``python:3.11-slim`` moves whenever the image is rebuilt, so evidence
+#: produced against one build of the jail could be read as covering another.
+#: This is the multi-architecture manifest that tag resolved to on 2026-12-13.
+#: To move the pin: pull the tag, read its digest with ``docker image inspect
+#: <tag> --format '{{index .RepoDigests 0}}'``, change this constant and re-run
+#: the adversarial matrix. The readiness gate compares the two and stays closed
+#: while they differ.
+DOCKER_JAIL_IMAGE = "python@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34"
+
+
+def _docker_engine(docker: str) -> tuple[str, str]:
+    """The Docker Engine version the daemon answers with, or why it did not."""
     version = subprocess.run(
         [docker, "version", "--format", "{{.Server.Version}}"],
         capture_output=True,
@@ -210,8 +225,27 @@ def _docker_support() -> tuple[bool, str]:
     )
     if version.returncode != 0:
         detail = (version.stderr or version.stdout).strip().splitlines()
-        return False, "docker daemon unreachable: " + (detail[-1] if detail else "unknown error")
-    return True, f"docker daemon {version.stdout.strip()} reachable"
+        return "", detail[-1] if detail else "unknown error"
+    return version.stdout.strip(), ""
+
+
+def _docker_support() -> tuple[bool, str]:
+    docker = shutil.which("docker")
+    if docker is None:
+        return False, "docker CLI not found on PATH"
+    engine, error = _docker_engine(docker)
+    if not engine:
+        return False, "docker daemon unreachable: " + (error or "no version reported")
+    return True, f"docker daemon {engine} reachable"
+
+
+def _backend_details(name: str) -> dict[str, Any]:
+    """What ``name`` runs on, recorded in every report its probe returns."""
+    if name != "docker":
+        return {}
+    docker = shutil.which("docker")
+    engine = _docker_engine(docker)[0] if docker else ""
+    return {"jail_image": DOCKER_JAIL_IMAGE, "engine": engine}
 
 
 def _docker_run_isolated(source: str, policy: IsolationPolicy, extra_env: dict | None) -> SandboxOutcome:
@@ -243,7 +277,7 @@ def _docker_run_isolated(source: str, policy: IsolationPolicy, extra_env: dict |
             "/tmp:rw,noexec,nosuid,size=64m",
             "-v",
             f"{Path(workspace) / 'candidate.py'}:/work/candidate.py:ro",
-            "python:3.11-slim",
+            DOCKER_JAIL_IMAGE,
             "python3",
             "-S",
             "-B",
@@ -261,7 +295,7 @@ def _docker_run_isolated(source: str, policy: IsolationPolicy, extra_env: dict |
         stderr=completed.stderr[: policy.output_bytes].decode("utf-8", "replace"),
         duration_ms=elapsed_ms,
         truncated=len(completed.stdout) > policy.output_bytes,
-        jail={"interpreter": "python:3.11-slim"},
+        jail={"interpreter": DOCKER_JAIL_IMAGE},
         network_disabled=True,
         host_fs_hidden=True,
         limits="cgroups",
@@ -326,39 +360,44 @@ def probe(name: str, policy: IsolationPolicy = IsolationPolicy()) -> BackendRepo
     if name not in _BACKENDS:
         return BackendReport(name=name, available=False, reason=f"unknown backend: {name}")
     entry = _BACKENDS[name]
+    # Every report from here on says what the backend ran on, so that a reader
+    # can tell which image and which engine the verdict belongs to.
+    details = _backend_details(name)
+
+    def report(**fields: Any) -> BackendReport:
+        return BackendReport(name=name, **details, **fields)
+
     installed, reason = entry["support"]()
     if not installed:
-        return BackendReport(name=name, available=False, reason=reason)
+        return report(available=False, reason=reason)
 
     with contextlib.ExitStack() as stack:
         try:
             trap = stack.enter_context(_host_trap())
         except OSError as error:
-            return BackendReport(name=name, available=False, reason=f"host trap unavailable: {error}")
+            return report(available=False, reason=f"host trap unavailable: {error}")
         try:
             outcome = entry["run"](probe_program(trap), policy, None)
         except IsolationUnavailable as error:
-            return BackendReport(name=name, available=False, reason=str(error))
+            return report(available=False, reason=str(error))
         except subprocess.TimeoutExpired:
-            return BackendReport(name=name, available=False, reason="probe timed out")
+            return report(available=False, reason="probe timed out")
         # The host side of the write attempt: did the marker appear out here?
         write_persisted = Path(trap["marker"]).exists()
 
     if outcome.returncode != 0:
         detail = (outcome.stderr or outcome.stdout).strip().splitlines()
-        return BackendReport(
-            name=name,
+        return report(
             available=False,
             reason="probe failed to run: " + (detail[-1][:120] if detail else "no output"),
         )
 
     findings = _parse_probe(outcome.stdout)
     if findings is None:
-        return BackendReport(name=name, available=False, reason="probe produced no verdict marker")
+        return report(available=False, reason="probe produced no verdict marker")
     missing = [key for key in PROBE_ATTEMPTS if key not in findings]
     if missing:
-        return BackendReport(
-            name=name,
+        return report(
             available=False,
             reason="probe produced an incomplete verdict: missing " + ", ".join(missing),
             limits=outcome.limits,
@@ -370,8 +409,7 @@ def probe(name: str, policy: IsolationPolicy = IsolationPolicy()) -> BackendRepo
     encloses_host_fs = not any(findings.get(key) == "ESCAPED" for key in _FILESYSTEM_ATTEMPTS)
     blocks_network = not any(findings.get(key) == "ESCAPED" for key in _NETWORK_ATTEMPTS)
     if escaped:
-        return BackendReport(
-            name=name,
+        return report(
             available=False,
             reason="probe escaped: " + ", ".join(escaped),
             encloses_host_fs=encloses_host_fs,
@@ -379,8 +417,7 @@ def probe(name: str, policy: IsolationPolicy = IsolationPolicy()) -> BackendRepo
             limits=outcome.limits,
             findings=findings,
         )
-    return BackendReport(
-        name=name,
+    return report(
         available=True,
         reason="probe contained every escape attempt",
         encloses_host_fs=True,

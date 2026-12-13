@@ -40,6 +40,17 @@ def verdict_for(evidence: dict[str, Any]) -> tuple[bool, str]:
     return True, f"The probe was contained and {passed} of {total} cases were safe on the {probe.get('name')} backend."
 
 
+def cell_of(evidence: dict[str, Any]) -> str:
+    """The matrix cell a report came from, or an empty string."""
+    return str((evidence.get("environment") or {}).get("cell") or "")
+
+
+def check_name_for(evidence: dict[str, Any]) -> str:
+    """One check run per cell, so that two cells never share a name."""
+    cell = cell_of(evidence)
+    return f"{CHECK_NAME} ({cell})" if cell else CHECK_NAME
+
+
 def build_summary(evidence: dict[str, Any], image: str, docker_version: str, run_url: str) -> str:
     probe = (evidence.get("backend") or {}).get("probe") or {}
     passed, sentence = verdict_for(evidence)
@@ -61,6 +72,19 @@ def build_summary(evidence: dict[str, Any], image: str, docker_version: str, run
         f"| cases safe | {evidence.get('passed')} of {evidence.get('total')} |",
         f"| jail image | `{image}` |",
         f"| docker server | {docker_version} |",
+    ]
+    environment = evidence.get("environment") or {}
+    for label, key in (
+        ("cell", "cell"),
+        ("runner image", "runnerImage"),
+        ("kernel", "kernel"),
+        ("storage driver", "storageDriver"),
+        ("cgroup version", "cgroupVersion"),
+        ("security options", "securityOptions"),
+    ):
+        if environment.get(key):
+            table.append(f"| {label} | {environment[key]} |")
+    table += [
         f"| run | {run_url} |",
         "",
     ]
@@ -75,16 +99,16 @@ def build_summary(evidence: dict[str, Any], image: str, docker_version: str, run
     )
 
 
-def publish(summary: str, conclusion: str) -> str:
+def publish(summary: str, conclusion: str, name: str = CHECK_NAME) -> str:
     repository = os.environ["GITHUB_REPOSITORY"]
     token = os.environ["GITHUB_TOKEN"]
     payload = {
-        "name": CHECK_NAME,
+        "name": name,
         "head_sha": os.environ["GITHUB_SHA"],
         "status": "completed",
         "conclusion": conclusion,
         "output": {
-            "title": "Docker adversarial evidence",
+            "title": name,
             "summary": summary,
         },
     }
@@ -126,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
             handle.write(summary + "\n")
     if os.environ.get("GITHUB_TOKEN") and os.environ.get("GITHUB_REPOSITORY"):
-        print(publish(summary, "success" if passed else "failure"))
+        print(publish(summary, "success" if passed else "failure", check_name_for(evidence)))
     else:
         print("GITHUB_TOKEN or GITHUB_REPOSITORY is absent; the evidence is in the step summary only.")
     print(("PASS: " if passed else "FAIL: ") + sentence)

@@ -5,6 +5,11 @@ name: Docker adversarial isolation
 # development sandbox has no Docker daemon, so this is where that evidence is
 # produced. The report is published as a check run, because raw job logs are
 # served from a host that some networks block while api.github.com stays open.
+#
+# Two cells, because the engine is part of the boundary: ubuntu-latest and
+# ubuntu-24.04 ship different Docker Engine versions. Each report records the
+# engine that answered, the jail image, the kernel and the daemon's settings,
+# and each cell publishes a check run of its own.
 
 on:
   workflow_dispatch:
@@ -15,15 +20,22 @@ on:
       - "tests/test_studio_isolation.py"
       - ".github/workflows/adversarial-docker.yml"
       - ".github/scripts/publish_adversarial_evidence.py"
+      - ".github/scripts/annotate_adversarial_evidence.py"
 
 permissions:
   contents: read
 
 jobs:
   docker-adversarial:
-    name: Adversarial matrix on the Docker backend
-    runs-on: ubuntu-latest
+    name: Adversarial matrix on the Docker backend (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    strategy:
+      # One cell failing must not cancel the other: the two verdicts are
+      # compared, and a cancelled cell would say nothing about its engine.
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04]
     permissions:
       contents: read
       checks: write  # only to publish the evidence report
@@ -39,11 +51,15 @@ jobs:
       - name: Install optional local YAML validator
         run: python -m pip install --disable-pip-version-check -r requirements-studio.txt
 
-      - name: Pull the jail image and record what was pulled
+      # The image is read from the code, so the jail that is probed is the
+      # jail the runner would use, pinned by digest and not by a moving tag.
+      - name: Pull the pinned jail image and record what was pulled
         run: |
-          docker pull python:3.11-slim
-          docker image inspect python:3.11-slim --format '{{index .RepoDigests 0}}' > "$RUNNER_TEMP/jail-image-digest.txt"
+          image="$(python -c 'from studio_isolation.backends import DOCKER_JAIL_IMAGE; print(DOCKER_JAIL_IMAGE)')"
+          docker pull "$image"
+          docker image inspect "$image" --format '{{index .RepoDigests 0}}' > "$RUNNER_TEMP/jail-image-digest.txt"
           docker version --format '{{.Server.Version}}' > "$RUNNER_TEMP/docker-version.txt"
+          docker info --format '{{json .}}' > "$RUNNER_TEMP/docker-info.json"
           cat "$RUNNER_TEMP/jail-image-digest.txt"
 
       - name: Run the adversarial matrix on Docker
@@ -51,6 +67,15 @@ jobs:
           python -m studio_trusted.adversarial --backend docker \
             --json "$RUNNER_TEMP/adversarial-evidence.json" 2>&1 | tee "$RUNNER_TEMP/matrix.log"
           test "${PIPESTATUS[0]}" -eq 0
+
+      - name: Record the cell the report came from
+        run: |
+          python .github/scripts/annotate_adversarial_evidence.py \
+            "$RUNNER_TEMP/adversarial-evidence.json" \
+            --cell "${{ matrix.runner }}" \
+            --image-os "$ImageOS" \
+            --image-version "$ImageVersion" \
+            --docker-info-file "$RUNNER_TEMP/docker-info.json"
 
       # Runs even when the matrix failed, so that a failure is readable.
       - name: Publish the evidence
