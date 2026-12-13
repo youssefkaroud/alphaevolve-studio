@@ -13,6 +13,12 @@ From the Studio root:
 ./run_local_studio.sh
 ```
 
+The launcher opens the workbench in a browser once the server is listening: the
+Windows browser on WSL, the desktop browser elsewhere, and nothing over SSH or
+without a display, where the server's `LISTENING http://…` line is the address
+to open. `--no-open` starts the server without opening anything, and `--open`
+opens a browser even over SSH.
+
 Open <http://127.0.0.1:8765> for the workbench and <http://127.0.0.1:8765/docs> for interactive Swagger UI (served from vendored `swagger-ui-dist@5.36.0` assets under strict same-origin CSP; no CDN). The server binds to loopback by default. Use Ctrl-C to stop it. `run_local_studio.sh` compiles the Java 11-compatible sources (`LocalStudioServer.java` and `JsonCodec.java`) with the JDK and launches the built-in `jdk.httpserver` service; Python helpers power the catalogue, static validation, scaffold, request preview, declarative QUBO solves, the five-mindset council, and the SQLite provenance ledger.
 
 Ledger-backed routes write to `$STUDIO_LEDGER_DB` when set, otherwise `.studio/ledger.sqlite3` (created `0600` inside a `0700` directory, WAL mode, git-ignored). Set `STUDIO_LEDGER_DB` before launching if you want an isolated or disposable database.

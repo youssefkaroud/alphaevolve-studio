@@ -102,6 +102,15 @@ Optional: `python3 -m pip install -e .` puts an `alphaevolve-studio` command on
 your `PATH`. It is the same CLI, run from the checkout. `python3 -m pip install
 -e ".[dev]"` adds the test, lint and type-check tools.
 
+An installed copy carries the code only. Run the command inside a checkout and
+it reads that checkout's tasks, templates and evidence files; set
+`ALPHAEVOLVE_STUDIO_ROOT` to a checkout when it is run from somewhere else.
+With `uv` the command runs in a temporary environment, with no install step:
+
+```bash
+uvx --from git+https://github.com/youssefkaroud/alphaevolve-studio alphaevolve-studio doctor
+```
+
 No Maven, no `npm install`, no CDN, no API key, no external database. The optional
 Spring sidecar needs JDK 17+ and Maven 3.9+.
 
@@ -129,7 +138,7 @@ untested.
 | `python3 studio.py council tasks/interval_scheduling_qaoa --intent local_solve` | Convene the advisory council |
 | `python3 studio.py ledger rankings --task interval_scheduling_qaoa` | Query recorded scores by trust tier |
 | `alphaevolve-studio --version` | The same CLI through the installed console script (after `pip install -e .`) |
-| `./run_local_studio.sh` | Web workbench on `127.0.0.1:8765` |
+| `./run_local_studio.sh` | Web workbench on `127.0.0.1:8765`, opened in a browser when this machine has one |
 
 A solve prints what it measured and what it compared it with:
 

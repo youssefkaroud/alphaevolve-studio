@@ -19,6 +19,7 @@ from typing import Any
 
 import evaluation_readiness
 import studio_platform
+import studio_workspace
 from studio_codec import (
     KIND_PROMPT,
     KIND_TRANSCRIPT,
@@ -39,7 +40,7 @@ from studio_ledger import LedgerError, LedgerStore, resolve_ledger_path
 from studio_providers import PROVIDER_KINDS
 from studio_search.config import parse_studio_search
 
-HERE = Path(__file__).resolve().parent
+HERE = studio_workspace.root()
 VERSION = "0.2.0"
 #: Oldest interpreter the project supports. The previous floor reached
 #: end-of-life on 2026-10-01.
@@ -140,6 +141,21 @@ def _metadata(path: Path) -> dict[str, Any]:
             raw = stripped.partition(":")[2].strip()
             result["budget"] = int(raw) if raw.isdigit() else None
     return result
+
+
+def _outside_a_checkout() -> str | None:
+    """Say where the command looked, when that place is not a Studio checkout."""
+    if studio_workspace.is_checkout(HERE):
+        return None
+    if os.environ.get(studio_workspace.ROOT_ENV, "").strip():
+        return (
+            f"{studio_workspace.ROOT_ENV} is set to {HERE}, which is not a Studio checkout, so no task, template "
+            "or evidence file was found there; point it at a checkout, or unset it and run the command inside one."
+        )
+    return (
+        f"{HERE} is not a Studio checkout, so no task, template or evidence file was found there; "
+        f"run the command inside a checkout, or set {studio_workspace.ROOT_ENV} to its path."
+    )
 
 
 def discover_assets(kind: str = "all") -> list[dict[str, Any]]:
@@ -266,6 +282,9 @@ def _print_catalog(kind: str, as_json: bool) -> int:
         return 0
     if not assets:
         print("No task/template directories found.")
+        hint = _outside_a_checkout()
+        if hint:
+            print(hint, file=sys.stderr)
         return 0
 
     title = "Studio Catalog"
@@ -322,6 +341,11 @@ def _doctor(repo_arg: str | None, probe_docker: bool) -> int:
     print("AlphaEvolve Studio diagnostics (read-only; no provider/API request is made)")
     print("=" * 75)
     issues = 0
+
+    hint = _outside_a_checkout()
+    if hint:
+        print(f"WARN  {hint}")
+        issues += 1
 
     python_ok = sys.version_info >= MIN_PYTHON
     print(
@@ -420,6 +444,9 @@ def _validate(paths: list[str], as_json: bool) -> int:
     else:
         if not results:
             print("No tasks or templates found to validate.")
+            hint = _outside_a_checkout()
+            if hint:
+                print(hint, file=sys.stderr)
             return 1
         for result in results:
             label = "PASS" if result.ok else "FAIL"

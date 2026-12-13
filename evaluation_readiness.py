@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import studio_platform
+import studio_workspace
 from studio_isolation.backends import DOCKER_JAIL_IMAGE
 
 # Gate owners must update these only with documented evidence and passing tests.
@@ -70,7 +71,7 @@ def _load_evidence(path: Path | None = None) -> tuple[dict[str, Any] | None, str
         configured = os.environ.get(EVIDENCE_ENV)
         path = Path(configured) if configured and configured.strip() else DEFAULT_EVIDENCE_PATH
     if not path.is_absolute():
-        path = Path(__file__).resolve().parent / path
+        path = studio_workspace.root() / path
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -115,7 +116,7 @@ def trusted_scoring_coverage(root: Path | None = None) -> dict[str, Any]:
     in-container evaluator for another would be misleading, so coverage is
     reported and required in full before ``trusted-scoring`` may pass.
     """
-    tasks_dir = (root or Path(__file__).resolve().parent) / "tasks"
+    tasks_dir = (root or studio_workspace.root()) / "tasks"
     migrated: list[str] = []
     legacy: list[str] = []
     if tasks_dir.is_dir():

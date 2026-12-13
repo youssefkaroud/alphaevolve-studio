@@ -44,8 +44,11 @@ working even when the repository was first cloned with Windows Git.
 
 - **Opening a page.** A distribution has no browser. WSL forwards localhost,
   so the workbench at `http://127.0.0.1:8765` and the key page's address open
-  in the Windows browser. `python3 tools/secret_entry_server.py --open` starts
-  it, through `wslview`, `cmd.exe` or `powershell.exe`, whichever is installed.
+  in the Windows browser. `./run_local_studio.sh` and
+  `python3 tools/secret_entry_server.py` open it by themselves, through
+  `wslview`, `cmd.exe` or `powershell.exe`, whichever is installed. `--no-open`
+  starts the server or the page without opening anything, and over SSH nothing
+  is opened and the address is printed.
 - **Docker.** With Docker Desktop's integration the `docker` command inside the
   distribution talks to the Windows daemon, and the containers are Linux
   containers on the WSL kernel. The namespace backend works on WSL 2 as well.

@@ -19,6 +19,7 @@ from typing import Any
 
 import evaluation_readiness
 import studio_aspects
+import studio_workspace
 from studio import _compute_solve_bundle
 from studio_codec import (
     KIND_PROMPT,
@@ -48,7 +49,7 @@ from studio_ledger.domain import (
 )
 from studio_ledger.domain import idempotency_key as validate_idempotency_key
 
-ROOT = Path(__file__).resolve().parent
+ROOT = studio_workspace.root()
 MAX_ENVELOPE_BYTES = 1_600_000
 
 

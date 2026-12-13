@@ -23,6 +23,33 @@ if [[ -z "${PYTHON_BIN:-}" ]]; then
   fi
 fi
 BUILD_DIR="$HERE/build/local-studio"
+HOST="${STUDIO_HOST:-127.0.0.1}"
+PORT="${STUDIO_PORT:-8765}"
+OPEN_MODE="auto"
+for argument in "$@"; do
+  case "$argument" in
+    --open) OPEN_MODE="always" ;;
+    --no-open) OPEN_MODE="never" ;;
+    -h|--help)
+      cat <<'USAGE'
+Usage: ./run_local_studio.sh [--open | --no-open]
+
+Starts the web workbench on STUDIO_HOST:STUDIO_PORT (127.0.0.1:8765 by
+default). A browser is opened when one would show up on this machine: the
+Windows browser on WSL, the desktop browser elsewhere, and none over SSH or
+without a display, where the server prints its address.
+
+  --open      open a browser even over SSH or without a display
+  --no-open   start the server without opening a browser
+USAGE
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $argument (try --help)" >&2
+      exit 2
+      ;;
+  esac
+done
 
 # The browser/API process must not inherit provider or database credentials.
 # Names come from studio_aspects.credentials (single source), then are unset here.
@@ -55,10 +82,35 @@ mkdir -p "$BUILD_DIR"
   "$HERE/local_studio/src/main/java/org/alphaevolve/studio/local/JsonCodec.java" \
   "$HERE/local_studio/src/main/java/org/alphaevolve/studio/local/LocalStudioServer.java"
 
+# The Python helpers read tasks, templates and evidence from this checkout,
+# whatever directory the server was started from.
+export ALPHAEVOLVE_STUDIO_ROOT="$HERE"
+
+# Open the workbench once the server listens. A bind-all host is reached on
+# loopback. The helper exits by itself when no browser would show up here, and
+# after its timeout when the server never came up.
+if [[ "$OPEN_MODE" != "never" ]]; then
+  BROWSER_HOST="$HOST"
+  case "$HOST" in
+    0.0.0.0) BROWSER_HOST="127.0.0.1" ;;
+    ::|"[::]") BROWSER_HOST="::1" ;;
+  esac
+  if [[ "$BROWSER_HOST" == *:* ]]; then
+    BROWSER_URL="http://[$BROWSER_HOST]:$PORT/"
+  else
+    BROWSER_URL="http://$BROWSER_HOST:$PORT/"
+  fi
+  OPENER=(--wait-for "$BROWSER_HOST:$PORT" --timeout 30 "$BROWSER_URL")
+  if [[ "$OPEN_MODE" == "always" ]]; then
+    OPENER=(--open "${OPENER[@]}")
+  fi
+  PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}" "$PYTHON_BIN" "$HERE/studio_platform.py" "${OPENER[@]}" &
+fi
+
 exec "$JAVA_BIN" --add-modules jdk.httpserver -cp "$BUILD_DIR" \
   org.alphaevolve.studio.local.LocalStudioServer \
   --root "$HERE" \
   --webroot "$HERE/local_studio/web" \
   --python "$PYTHON_BIN" \
-  --host "${STUDIO_HOST:-127.0.0.1}" \
-  --port "${STUDIO_PORT:-8765}"
+  --host "$HOST" \
+  --port "$PORT"
