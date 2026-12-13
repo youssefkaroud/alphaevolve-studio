@@ -7,4 +7,4 @@ This project is a local-first toolkit. It does not provide hosted accounts, a pu
 - **Security concerns:** follow [`SECURITY.md`](SECURITY.md); do not include exploit details in public issues.
 - **Environment:** Python 3.11+ and JDK 11+ for the local workbench. Node.js 22+ is needed for the documented Newman/OpenAPI checks.
 
-Do not attach API keys, private source, customer data, proprietary prompts, or full logs to public issues. Candidate execution remains disabled until trusted scoring and adversarial isolation checks pass.
+Do not attach API keys, private source, customer data, proprietary prompts, or full logs to public issues. Candidate execution remains disabled until every readiness gate passes. Trusted scoring and adversarial isolation have passed; a host still needs Docker and a separate AlphaEvolve checkout.

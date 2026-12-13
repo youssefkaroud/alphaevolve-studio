@@ -4,7 +4,7 @@
 
 This repository is the official public home of the **independent AlphaEvolve Studio project**, maintained by [`@youssefkaroud`](https://github.com/youssefkaroud). It is not affiliated with, endorsed by, or maintained by Google DeepMind. Upstream recognition, if ever granted, is a separate maintainer decision.
 
-The project is a local-first, single-user workbench for task scaffolding, static validation, request previews, and research prototypes. It is not a hosted evaluation service. Candidate execution remains blocked until trusted scoring and adversarial isolation have passed review and the host has Docker and a separate AlphaEvolve checkout.
+The project is a local-first, single-user workbench for task scaffolding, static validation, request previews, and research prototypes. It is not a hosted evaluation service. Candidate execution remains blocked until every readiness gate passes: trusted scoring and adversarial isolation have passed review, and the host still needs Docker and a separate AlphaEvolve checkout.
 
 ## Maintainers and decisions
 
