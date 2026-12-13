@@ -20,9 +20,9 @@ name: Seat clarity measurement
 # passed through the "models" input with "float32" weights.
 #
 # The "llama" backend serves a quantized GGUF model with llama.cpp instead.
-# Its arithmetic is integer, so its speed is the same on every runner, while
-# bfloat16 took three seconds per item on one runner and thirty on another. It
-# also fits an eight-billion-parameter model in 16 GB.
+# It fits a fourteen-billion-parameter model in 16 GB, which bfloat16 does
+# not, and its speed depends on the runner as bfloat16's does: the same model
+# and protocol took 4.1 s per item on one runner and 11.6 s on another.
 
 on:
   workflow_dispatch:
