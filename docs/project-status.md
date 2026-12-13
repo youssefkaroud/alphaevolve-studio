@@ -43,6 +43,12 @@ hardware execution, AST-level crossover of candidate source, and any claim of
 quantum advantage. See [`project-review.md`](project-review.md) for verified
 evidence and open gaps.
 
+## Platforms
+
+Linux, and Windows through WSL 2. The workbench is not supported on native
+Windows. [`windows-wsl.md`](windows-wsl.md) lists the prerequisites there, what
+differs from a Linux host, and what has not been tried.
+
 ## Known limitations
 
 - QAOA is a classical statevector simulation bounded to 20 variables, p=1 and

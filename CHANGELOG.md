@@ -2,6 +2,13 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## Windows through WSL, and the gate reads as a rule — 2026-12-13
+
+- **The workbench runs on Windows through WSL 2.** `studio_platform.py` detects a WSL distribution, its version, and a checkout on a Windows drive mount. `python3 studio.py doctor` reports all three; the `docker-runtime` gate names the Docker Desktop route when Docker is missing on WSL; `tools/secret_entry_server.py --open` opens the key page in the Windows browser. `docs/windows-wsl.md` lists the prerequisites and what differs there. The detection is unit-tested against recorded kernel releases, mount tables and program lookups; it has not been run on Windows hardware. The README's supported-platforms paragraph says so too, and the seat benchmark's excerpt pinned to that paragraph follows it.
+- **`.gitattributes` pins text files to LF.** A checkout made with Windows Git would otherwise give the shell launchers CRLF line endings, which Bash in WSL refuses to run.
+- **The front page states the execution gate as a rule.** The diagram's edges said "blocked", the badge read "candidate execution: blocked", and the first safety rule said execution "is blocked"; all three described the host the page was written on, which had no Docker CLI. They now state the rule: `executionAllowed` is true when all four checks pass. The seat benchmark's two excerpts that are pinned to those sentences follow the README; its 44 items are unchanged.
+- **Two commit references follow the rewritten history.** The co-author lines of the coding agent were taken out of `main`, which gave every later commit a new hash. `CHANGELOG.md` cited `f9f4cc1`, now `c879da2`; `docs/project-review.md` cited `07cb60a`, now `c1a545b`.
+
 ## The few-shot protocol is measured, and the other protocols are measured again — 2026-12-13
 
 - **The `fewshot` protocol has numbers on the revised benchmark.** Two bfloat16 runs of it had failed before the model was evaluated, with a cause that was never established; run `49123121173` at `0ca2d95` ran it to the end, and the quantized models followed in `49123123432` and `49123125504`.

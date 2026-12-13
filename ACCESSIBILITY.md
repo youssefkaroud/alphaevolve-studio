@@ -51,6 +51,13 @@ workflow starts the workbench, drives it through a context preview and an
 evaluation-gate check, and scans each state with axe-core against WCAG 2.1
 Level A and AA; a violation fails the build.
 
+### Windows (WSL 2)
+
+The terminal dashboard runs in the WSL terminal and writes the same plain
+text. The browser workbench is opened in the Windows browser through WSL's
+localhost forwarding, so the page, its keyboard order and its live regions are
+the ones described above. No screen-reader testing on WSL is on record.
+
 ## Known limitations
 
 These are gaps, not commitments:

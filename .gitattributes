@@ -1,0 +1,4 @@
+# Keep every text file in the repository's line-ending convention on every
+# platform. A checkout made with Windows Git (core.autocrlf=true) would give
+# the shell launchers CRLF line endings, which bash in WSL refuses to run.
+* text=auto eol=lf

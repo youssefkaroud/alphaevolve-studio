@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import studio_platform
 from studio_isolation.backends import DOCKER_JAIL_IMAGE
 
 # Gate owners must update these only with documented evidence and passing tests.
@@ -328,13 +329,19 @@ def current_readiness(repo: str | Path | None = None) -> dict[str, Any]:
         },
     ]
     if not docker_cli_found:
+        docker_detail = "Docker CLI was not found on this server's PATH; no Docker daemon probe was performed."
+        if studio_platform.is_wsl():
+            docker_detail += (
+                " On WSL, turn on Docker Desktop's WSL integration for this distribution, "
+                "or install Docker Engine inside it."
+            )
         gates.append(
             {
                 "id": "docker-runtime",
                 "label": "Docker runtime availability",
                 "passed": False,
                 "status": "missing",
-                "detail": "Docker CLI was not found on this server's PATH; no Docker daemon probe was performed.",
+                "detail": docker_detail,
             }
         )
     if not official_runner_found:

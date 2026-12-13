@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import evaluation_readiness
+import studio_platform
 from studio_codec import (
     KIND_PROMPT,
     KIND_TRANSCRIPT,
@@ -332,6 +333,17 @@ def _doctor(repo_arg: str | None, probe_docker: bool) -> int:
     print(
         f"{'OK' if yaml is not None else 'WARN'}  PyYAML {'available' if yaml is not None else 'missing; schema validation will be skipped'}"
     )
+    if studio_platform.is_wsl():
+        version = studio_platform.wsl_version()
+        print(f"INFO  Platform: Windows Subsystem for Linux {version}" if version else "INFO  Platform: WSL")
+        for note in studio_platform.advice(HERE):
+            print(f"WARN  {note}")
+            issues += 1
+        opener = studio_platform.browser_command("http://127.0.0.1:8765/")
+        if opener is None:
+            print("WARN  No program was found to open a local page in the Windows browser; open its address by hand")
+        else:
+            print(f"INFO  Local pages open in the Windows browser through {opener[0]}")
     docker = shutil.which("docker")
     if docker is None:
         print("WARN  Docker CLI not found; eval-only and live evaluation cannot run here")

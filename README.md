@@ -111,7 +111,10 @@ CI runs the suite on Linux with Python 3.11 and 3.15 and Temurin 17. The CLI,
 ledger, and solvers are plain Python. The web workbench needs a JDK 11+ and is
 started by Bash scripts. The namespaces isolation backend needs Linux user
 namespaces; the Docker backend is the portable path and has run in GitHub
-Actions on two Docker Engine versions. Windows and macOS are untested.
+Actions on two Docker Engine versions. On Windows the workbench runs in WSL 2,
+from a checkout in the Linux filesystem; [docs/windows-wsl.md](docs/windows-wsl.md)
+lists what to install there and what differs. Native Windows and macOS are
+untested.
 
 ## Try it
 
@@ -290,6 +293,7 @@ prototypes/             standalone research demos
 | [docs/ai-council-and-scores.md](docs/ai-council-and-scores.md) | Council protocol, trust tiers, surface parity |
 | [docs/local-web-workbench.md](docs/local-web-workbench.md) | REST surface and error shapes |
 | [docs/terminal-workbench.md](docs/terminal-workbench.md) | Command reference |
+| [docs/windows-wsl.md](docs/windows-wsl.md) | Running on Windows through WSL 2 |
 | [docs/score-integrity-root-cause.md](docs/score-integrity-root-cause.md) | Why trusted scoring exists |
 | [docs/quantum-genetic-architecture-brief.md](docs/quantum-genetic-architecture-brief.md) | How the search integration fits |
 | [ACCESSIBILITY.md](ACCESSIBILITY.md) | Supported environments and known barriers |

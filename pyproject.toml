@@ -48,6 +48,7 @@ py-modules = [
     "run_task",
     "studio",
     "studio_api",
+    "studio_platform",
 ]
 packages = [
     "prototypes",
@@ -85,6 +86,7 @@ files = [
     "run_task.py",
     "studio.py",
     "studio_api.py",
+    "studio_platform.py",
     "studio_aspects",
     "studio_codec",
     "studio_council",
