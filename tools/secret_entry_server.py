@@ -219,7 +219,13 @@ class EntryHandler(http.server.BaseHTTPRequestHandler):
             self._send(404, b"Not found\n", "text/plain; charset=utf-8")
 
     def do_HEAD(self) -> None:
-        self._send(200, b"")
+        path = urlsplit(self.path).path
+        if path == "/":
+            self._send(200, b"")
+        elif path == "/favicon.ico":
+            self._send(204, b"", "image/x-icon")
+        else:
+            self._send(404, b"", "text/plain; charset=utf-8")
 
     def _matches(self, form: dict[str, list[str]], field: str, expected: str) -> bool:
         given = (form.get(field) or [""])[0]

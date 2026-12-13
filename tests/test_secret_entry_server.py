@@ -90,6 +90,10 @@ class PageTests(unittest.TestCase):
         # A POST to any other path is refused before the form is even read.
         with self._request("/shell", data=b"token=x", method="POST") as response:
             self.assertEqual(response.status, 404)
+        for path, status in (("/", 200), ("/favicon.ico", 204), ("/shell", 404)):
+            with self._request(path, method="HEAD") as response:
+                self.assertEqual(response.status, status, path)
+                self.assertEqual(response.read(), b"")
         self.assertFalse(self.state.done.is_set())
 
     def test_a_wrong_token_or_code_is_refused_and_counted(self) -> None:

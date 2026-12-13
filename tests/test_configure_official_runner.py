@@ -127,6 +127,15 @@ class ConfigureOfficialRunnerTests(unittest.TestCase):
         self.assertFalse(self.log.exists())
         self.assertFalse(self.env_file.exists())
 
+    def test_help_prints_the_header_and_nothing_else(self) -> None:
+        completed = self._run("--help")
+        self.assertEqual(completed.returncode, 0)
+        self.assertIn("tools/configure_official_runner.sh [CHECKOUT_DIR] [--bashrc]", completed.stdout)
+        self.assertIn("~/.config/alphaevolve-studio/env", completed.stdout)
+        self.assertNotIn("set -euo", completed.stdout)
+        self.assertNotIn("#!/usr/bin/env", completed.stdout)
+        self.assertFalse(self.log.exists())
+
     def test_unknown_arguments_are_refused(self) -> None:
         self.assertEqual(self._run("--no-such-option").returncode, 2)
         self.assertEqual(self._run(str(self.checkout), str(self.checkout)).returncode, 2)

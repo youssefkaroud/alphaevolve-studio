@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Central, fail-closed readiness gate for candidate execution.
 
-The two readiness booleans below are deliberately false until the root-cause
-trusted-scoring design and adversarial isolation tests have actually passed.
-A parser delimiter change is not sufficient evidence to change either flag.
+The two readiness booleans below are the authorship declarations. Each stays
+false until the root-cause trusted-scoring design, respectively the Docker
+adversarial isolation tests, have actually passed; a parser delimiter change is
+not sufficient evidence to change either flag. A true declaration is not
+sufficient on its own either: `current_readiness()` also requires the evidence
+reports, as the comments below explain.
 """
 
 from __future__ import annotations

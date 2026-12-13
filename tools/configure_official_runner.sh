@@ -20,7 +20,7 @@ for argument in "$@"; do
   case "$argument" in
     --bashrc) BASHRC=1 ;;
     -h|--help)
-      sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,20p' "${BASH_SOURCE[0]}" | sed -n '/^#/{s/^# \{0,1\}//;p;}'
       exit 0
       ;;
     -*)
