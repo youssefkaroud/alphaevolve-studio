@@ -5,7 +5,9 @@ import copy
 import io
 import json
 import os
+import sqlite3
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -21,7 +23,7 @@ from studio_council import (
     validate_transcript,
 )
 from studio_council.seats import SPECIALIST_SEATS
-from studio_ledger import LedgerError
+from studio_ledger import DomainInvariantError, LedgerError, LedgerStore
 from studio_providers import llm_client
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -323,6 +325,22 @@ class ModelSeatTests(unittest.TestCase):
         ingested = validate_transcript(copy.deepcopy(transcript), readiness=self.context.readiness)
         self.assertTrue(ingested["safety"]["providerCallsMade"])
 
+    def test_the_local_ledger_refuses_a_transcript_that_records_provider_calls(self) -> None:
+        transcript, _ = self._run(five_answers())
+        store = LedgerStore(":memory:")
+        self.addCleanup(store.close)
+        with self.assertRaises(DomainInvariantError) as caught:
+            store.record_council_bundle(transcript=transcript, duration_ms=1)
+        self.assertIn("records provider calls", str(caught.exception))
+        self.assertEqual(store.stats()["counts"]["councilSessions"], 0)
+        self.assertEqual(store.stats()["counts"]["runs"], 0)
+
+        # The same transcript without the flag is an ordinary offline record.
+        transcript["safety"]["providerCallsMade"] = False
+        receipt = store.record_council_bundle(transcript=transcript, duration_ms=1)
+        self.assertFalse(receipt["providerCallsMade"])
+        self.assertEqual(store.stats()["counts"]["councilSessions"], 1)
+
 
 class ModelSeatCommandTests(unittest.TestCase):
     def _run_cli(self, argv: list[str]) -> tuple[int, str, str]:
@@ -444,6 +462,22 @@ class ModelSeatCommandTests(unittest.TestCase):
             )
         self.assertEqual(code, 2)
         self.assertIn("GEMINI_API_KEY is absent from the environment", err)
+
+    def test_ingest_validates_a_model_seat_transcript_but_does_not_archive_it(self) -> None:
+        context = build_task_context(TASK, intent="local_solve", repo=ROOT)
+        transcript = run_model_council(context, client=FakeSeatModel(five_answers()), provider=PROVIDER)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "transcript.json"
+            path.write_text(json.dumps(transcript), encoding="utf-8")
+            database = Path(directory) / "ledger.sqlite3"
+            code, out, err = self._run_cli(["council-ingest", str(path), "--task", str(TASK), "--db", str(database)])
+            self.assertEqual(code, 2)
+            self.assertIn("Transcript rejected [domain_invariant_violation]", err)
+            self.assertIn("records provider calls", err)
+            self.assertEqual(out, "")
+            with contextlib.closing(sqlite3.connect(database)) as connection:
+                sessions = connection.execute("SELECT COUNT(*) FROM council_sessions").fetchone()[0]
+            self.assertEqual(sessions, 0)
 
 
 if __name__ == "__main__":

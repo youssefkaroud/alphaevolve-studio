@@ -1003,6 +1003,15 @@ class LedgerStore:
         task_sha = task.get("taskYamlSha256")
         if not isinstance(task_sha, str):
             raise LedgerError("transcript.task.taskYamlSha256 is required.")
+        # The run row states whether provider calls were made, so it cannot
+        # say "none" for a transcript that records some. The local boundary
+        # accepts offline records only, so such a transcript is not archived.
+        provider_calls = bool(safety.get("providerCallsMade"))
+        if provider_calls and self.local_boundary:
+            raise DomainInvariantError(
+                "A transcript that records provider calls cannot be archived in the local ledger: "
+                "the local boundary accepts offline records only."
+            )
         content_key = object_sha256(transcript)
         observation_token = object_sha256({"observation": self.id_factory()})[:12]
         prefix = idempotency_prefix or f"council:{content_key[:16]}:{observation_token}"
@@ -1025,7 +1034,7 @@ class LedgerStore:
                 "workVerified": True,
                 "executionAllowed": bool(safety.get("executionAllowed")),
                 "candidateCodeExecuted": False,
-                "providerCallsMade": 0,
+                "providerCallsMade": 1 if provider_calls else 0,
                 "quantumHardwareUsed": False,
                 "errorCount": 0,
                 "detail": f"mode={transcript.get('mode')}; verdict={synthesis.get('verdict')}; seats=5; advisoryOnly=true",
@@ -1067,7 +1076,7 @@ class LedgerStore:
                         "session": self._council_json(existing, replay=True),
                         "consensusIsAdvisory": True,
                         "candidateCodeExecuted": False,
-                        "providerCallsMade": False,
+                        "providerCallsMade": provider_calls,
                         "quantumHardwareUsed": False,
                     }
             run_json = self._insert_run(connection, run_data)
@@ -1080,7 +1089,7 @@ class LedgerStore:
             "session": session_json,
             "consensusIsAdvisory": True,
             "candidateCodeExecuted": False,
-            "providerCallsMade": False,
+            "providerCallsMade": provider_calls,
             "quantumHardwareUsed": False,
         }
 

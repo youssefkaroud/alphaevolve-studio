@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="logo-title logo-desc">
+  <title id="logo-title">AlphaEvolve Studio</title>
+  <desc id="logo-desc">A branching search tree whose selected path stops in front of a closed red gate.</desc>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e293b"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect x="1.5" y="1.5" width="125" height="125" rx="28" fill="url(#tile)" stroke="#334155" stroke-width="1.5"/>
+  <g fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round">
+    <path d="M28 64 54 36"/>
+    <path d="M28 64 54 92"/>
+  </g>
+  <path d="M28 64H80" fill="none" stroke="#34d399" stroke-width="5" stroke-linecap="round"/>
+  <g fill="#94a3b8">
+    <circle cx="54" cy="36" r="6"/>
+    <circle cx="54" cy="92" r="6"/>
+  </g>
+  <g fill="#34d399">
+    <circle cx="28" cy="64" r="7"/>
+    <circle cx="80" cy="64" r="7"/>
+  </g>
+  <rect x="98" y="24" width="10" height="80" rx="5" fill="#ef4444"/>
+</svg>

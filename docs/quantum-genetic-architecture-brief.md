@@ -12,7 +12,7 @@ A task may set `studio_search.candidate_search.method: genetic`. The terminal ru
 4. Adds an explicit offspring instruction to the existing prompt path. AlphaEvolve's LLM diff operation remains the variation/recombination operator; Studio does not splice or mutate Python source with an AST-level genetic operator.
 5. Registers offspring only after the existing evaluator returns scores.
 
-The adapter is version-sensitive by design: its initial hooks were inspected against the [upstream AlphaEvolve snapshot at `c426949`](https://github.com/google-deepmind/alphaevolve/tree/c42694909d50f92cb01c2d50916f022b1c7e74d1). If import, registry, or prompt hooks change, the patch fails closed. Only the temporary checkout is changed. Candidate code still passes through the existing trusted-scoring and isolation readiness gates. Those gates are currently closed, so the population logic has unit coverage and the patch has been exercised against a synthetic dry-run source fixture, but it has not been run against a live upstream checkout or used for candidate evaluation.
+The adapter is version-sensitive by design: its initial hooks were inspected against the [upstream AlphaEvolve snapshot at `c426949`](https://github.com/google-deepmind/alphaevolve/tree/c42694909d50f92cb01c2d50916f022b1c7e74d1). If import, registry, or prompt hooks change, the patch fails closed. Only the temporary checkout is changed. Candidate code still passes through the existing trusted-scoring and isolation readiness gates. The population logic has unit coverage, and the patch has been exercised in a dry run against a live upstream checkout at `c426949`. It has not been used for candidate evaluation: this host has no Docker, so candidate execution stays blocked.
 
 ## Discrete solver path
 
@@ -42,7 +42,7 @@ The task is an integration fixture, not a matched study of genetic search versus
 
 - Preserve task constraints and scoring outside candidate-controlled code; do not use a candidate's self-reported score as trusted evidence.
 - Keep model-driven runs on the terminal wrapper with hidden-key handling and explicit per-run paid-call consent.
-- Candidate execution stays blocked until independent trusted scoring and adversarial isolation are approved.
+- Candidate execution stays blocked until trusted scoring and adversarial isolation are approved and the host has Docker and a separate AlphaEvolve checkout.
 - Record task/config version, seed, method, and resource settings when comparing algorithms.
 - For future comparisons, use paired seeds, equal objective-evaluation budgets, strong classical baselines, feasibility checks, and report failures and variance.
 - Any future QPU support requires a distinct opt-in, provider review, data review, cost limit, cancellation path, and hardware-versus-simulator reporting.
