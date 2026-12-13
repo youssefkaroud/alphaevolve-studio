@@ -1,0 +1,64 @@
+name: Docker adversarial isolation
+
+# Runs the adversarial matrix on the Docker backend of studio_isolation, with
+# the cgroup-capped container the runner would use for candidate code. The
+# development sandbox has no Docker daemon, so this is where that evidence is
+# produced. The report is published as a check run, because raw job logs are
+# served from a host that some networks block while api.github.com stays open.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "studio_isolation/**"
+      - "studio_trusted/adversarial.py"
+      - "tests/test_studio_isolation.py"
+      - ".github/workflows/adversarial-docker.yml"
+      - ".github/scripts/publish_adversarial_evidence.py"
+
+permissions:
+  contents: read
+
+jobs:
+  docker-adversarial:
+    name: Adversarial matrix on the Docker backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      checks: write  # only to publish the evidence report
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Install optional local YAML validator
+        run: python -m pip install --disable-pip-version-check -r requirements-studio.txt
+
+      - name: Pull the jail image and record what was pulled
+        run: |
+          docker pull python:3.11-slim
+          docker image inspect python:3.11-slim --format '{{index .RepoDigests 0}}' > "$RUNNER_TEMP/jail-image-digest.txt"
+          docker version --format '{{.Server.Version}}' > "$RUNNER_TEMP/docker-version.txt"
+          cat "$RUNNER_TEMP/jail-image-digest.txt"
+
+      - name: Run the adversarial matrix on Docker
+        run: |
+          python -m studio_trusted.adversarial --backend docker \
+            --json "$RUNNER_TEMP/adversarial-evidence.json" 2>&1 | tee "$RUNNER_TEMP/matrix.log"
+          test "${PIPESTATUS[0]}" -eq 0
+
+      # Runs even when the matrix failed, so that a failure is readable.
+      - name: Publish the evidence
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python .github/scripts/publish_adversarial_evidence.py \
+            "$RUNNER_TEMP/adversarial-evidence.json" \
+            "$RUNNER_TEMP/jail-image-digest.txt" \
+            "$RUNNER_TEMP/docker-version.txt"

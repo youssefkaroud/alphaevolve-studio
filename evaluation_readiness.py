@@ -30,11 +30,16 @@ from typing import Any
 #   - the 14-case adversarial matrix passing (forged JSON/delimiter scores,
 #     fabricated scores, NaN, stdout noise, redirected streams all contained),
 #   - `--trusted-scoring enforce` made the runner default.
-# Isolation remains declared False: the namespace backend contains every attack
-# on this host, but Docker-backed adversarial integration has not run here and
-# rlimits are per-process rather than cgroup caps.
+# Isolation is declared True on 2026-12-13, after the Docker-backed adversarial
+# matrix passed in GitHub Actions (runs 49016332634 on 07a75e0 and 49027959295
+# on d829c14): all nine escape attempts blocked and 14 of 14 cases safe on the
+# docker backend under cgroup limits, with jail image
+# python@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+# and Docker server 29.4.2. The report the gate reads is the one committed at
+# docs/adversarial-evidence.json; .github/workflows/adversarial-docker.yml
+# reproduces it on every change to the isolation code.
 TRUSTED_TASK_SCORER_READY = True
-DOCKER_ADVERSARIAL_INTEGRATION_PASSED = False
+DOCKER_ADVERSARIAL_INTEGRATION_PASSED = True
 
 #: Where the adversarial harness writes its evidence report.
 EVIDENCE_ENV = "STUDIO_ADVERSARIAL_EVIDENCE"
@@ -185,12 +190,18 @@ def _isolation_evidence(
     contained_note = ""
     if probe_report.get("blocks_network"):
         contained_note = (
-            " Network egress was contained: direct-IP TCP and UDP both return "
-            "ENETUNREACH with loopback down, so the jail has no route and no "
-            "host-loopback channel (a DNS failure alone would not prove this)."
+            " Network egress was contained: direct-IP TCP and UDP sends fail, "
+            "DNS fails, and a listener on the host's own loopback address is "
+            "unreachable, so the jail has no route and no host-loopback channel "
+            "(a DNS failure alone would not prove this)."
         )
     if probe_report.get("encloses_host_fs"):
-        contained_note += " The host filesystem and workspace are absent from the jail view."
+        contained_note += (
+            " A file that exists only on the host could not be read directly, "
+            "through the init process's root, or by listing its directory; a "
+            "host path could not be written; and the workspace path is absent "
+            "from the jail view."
+        )
 
     if not DOCKER_ADVERSARIAL_INTEGRATION_PASSED:
         return False, (
@@ -259,9 +270,14 @@ def current_readiness(repo: str | Path | None = None) -> dict[str, Any]:
             "detail": "Set ALPHAEVOLVE_REPO in the local server/terminal environment; the upstream checkout is separate.",
         })
 
+    # The two declarations are already folded into the gates above: each gate
+    # returns False while its declaration is False. Reading the gates here, and
+    # not the constants, is what keeps the evidence load-bearing once both
+    # declarations are True: no evidence file, or an unsafe case in it, blocks
+    # execution on a host that has Docker and the upstream checkout.
     execution_allowed = (
-        TRUSTED_TASK_SCORER_READY
-        and DOCKER_ADVERSARIAL_INTEGRATION_PASSED
+        scoring_ready
+        and isolation_ready
         and docker_cli_found
         and official_runner_found
     )

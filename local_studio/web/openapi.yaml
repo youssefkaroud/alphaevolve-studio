@@ -11,9 +11,9 @@ info:
 
     Safety contract: the service accepts no API keys or credential headers,
     never launches candidate evolution over REST, never calls a model provider,
-    and never claims QPU execution. Candidate evaluation returns 423 while
-    trusted-scoring and adversarial-isolation gates are closed, and remains
-    terminal-only even after they pass. Scores are ranked only within the same
+    and never claims QPU execution. Candidate evaluation returns 423 while any
+    readiness gate is closed, and remains terminal-only even after they all
+    pass. Scores are ranked only within the same
     task, metric, and trust tier; `advisory_council` and
     `untrusted_candidate_claim` records are retained for audit and never
     promoted into rankings. Council transcripts are re-checked against live
@@ -221,7 +221,7 @@ paths:
               $ref: '#/components/schemas/GatedEvaluationInput'
       responses:
         '423':
-          description: Candidate execution is blocked by unresolved scoring/isolation gates.
+          description: Candidate execution is blocked by an unresolved readiness gate.
           content:
             application/json:
               schema:
@@ -607,10 +607,10 @@ paths:
       description: >-
         Only named tasks under `tasks/` with `studio_search.solver` are
         accepted. Task `program.py` / `evaluator.py` are never imported or
-        executed. QAOA is local classical CPU p=1 statevector simulation (<=12
-        variables); exact enumeration is used only for small instances. When
-        `record` is true (default), one `solve` run is stored atomically with
-        separate rows for best-of-shots `objective`, analytic
+        executed. QAOA is local classical CPU p=1 statevector simulation (<=20
+        variables, within a work budget); exact enumeration is used only for
+        small instances. When `record` is true (default), one `solve` run is
+        stored atomically with separate rows for best-of-shots `objective`, analytic
         `qaoa_expected_objective` (when present), and the `exact_classical`
         baseline `objective` (when present).
       parameters:

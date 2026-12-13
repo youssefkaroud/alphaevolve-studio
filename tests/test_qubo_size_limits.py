@@ -21,10 +21,12 @@ from studio_search.qubo import (  # noqa: E402
     MAX_EXACT_VARIABLES,
     MAX_GENETIC_WORK,
     MAX_QAOA_QUBITS,
+    MAX_QAOA_WORK,
     MAX_VARIABLES,
     QUBOProblem,
     exact_solve,
     genetic_work,
+    qaoa_work,
     solve_genetic,
     solve_qaoa,
 )
@@ -79,7 +81,11 @@ class SearchSizeLimitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, f"at most {MAX_EXACT_VARIABLES} variables"):
             exact_solve(problem)
 
-    def test_the_simulator_still_refuses_more_than_twelve_variables(self) -> None:
+    def test_the_simulator_takes_twenty_variables(self) -> None:
+        self.assertEqual(MAX_QAOA_QUBITS, 20)
+        self.assertGreater(MAX_QAOA_QUBITS, 12)
+
+    def test_the_simulator_still_refuses_more_than_its_limit(self) -> None:
         problem = QUBOProblem.from_mapping(_mapping(MAX_QAOA_QUBITS + 1))
         with self.assertRaisesRegex(ValueError, f"at most {MAX_QAOA_QUBITS} variables"):
             solve_qaoa(problem)
@@ -89,7 +95,8 @@ class SearchSizeLimitTests(unittest.TestCase):
         solution = solve_genetic(problem, seed=3, population_size=8, generations=4)
         self.assertEqual(len(solution.bitstring), MAX_VARIABLES)
         self.assertEqual(solution.objective, problem.score(solution.bitstring))
-        self.assertEqual(solution.evaluations, 8 * 4)
+        self.assertGreater(solution.evaluations, 0)
+        self.assertLessEqual(solution.evaluations, 8 * 4)
         self.assertIsNone(solution.exact_objective)
         self.assertEqual(solution.exact_bitstrings, ())
 
@@ -97,6 +104,17 @@ class SearchSizeLimitTests(unittest.TestCase):
         solution = solve_genetic(_path(24), seed=0)
         self.assertEqual(solution.objective, 12.0)
         self.assertIsNone(solution.exact_objective)
+
+    def test_a_large_pool_of_variables_is_solved_far_better_than_by_chance(self) -> None:
+        # 500 variables is 25 times the exhaustive limit. A search that only
+        # recombines random parents and scores each child once stays far below
+        # 240 here (about 85 on a chain of 501); the local improvement of every
+        # candidate is what carries the answer close to 250.
+        problem = _path(500)
+        solution = solve_genetic(problem, seed=0)
+        self.assertEqual(solution.objective, problem.score(solution.bitstring))
+        self.assertGreaterEqual(solution.objective, 240.0)
+        self.assertLessEqual(solution.objective, 250.0)
 
 
 class SearchStepLimitTests(unittest.TestCase):
@@ -113,7 +131,8 @@ class SearchStepLimitTests(unittest.TestCase):
     def test_the_same_problem_is_searched_with_a_smaller_search(self) -> None:
         problem = QUBOProblem.from_mapping(_mapping(200, pairs=True))
         solution = solve_genetic(problem, seed=1, population_size=8, generations=4)
-        self.assertEqual(solution.evaluations, 8 * 4)
+        self.assertGreater(solution.evaluations, 0)
+        self.assertLessEqual(solution.evaluations, 8 * 4)
         self.assertEqual(solution.objective, problem.score(solution.bitstring))
 
     def test_the_largest_search_over_twenty_variables_is_unaffected(self) -> None:
@@ -135,6 +154,32 @@ class SearchStepLimitTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, f"{MAX_GENETIC_WORK:,} steps"):
             parse_studio_search(config)
+
+    def test_simulator_steps_are_distributions_times_assignments_and_variables(self) -> None:
+        problem = QUBOProblem.from_mapping(_mapping(10))
+        self.assertEqual(qaoa_work(problem, 8 * 8), 64 * 1024 * 10)
+
+    def test_a_parameter_search_that_would_take_too_many_steps_is_refused(self) -> None:
+        problem = QUBOProblem.from_mapping(_mapping(15))
+        self.assertGreater(qaoa_work(problem, 32 * 32), MAX_QAOA_WORK)
+        with self.assertRaisesRegex(ValueError, f"{MAX_QAOA_WORK:,} steps"):
+            solve_qaoa(problem, grid_size=32)
+
+    def test_the_largest_problem_is_searched_with_a_small_angle_grid(self) -> None:
+        problem = QUBOProblem.from_mapping(_mapping(MAX_QAOA_QUBITS))
+        self.assertLessEqual(qaoa_work(problem, 2 * 2), MAX_QAOA_WORK)
+        self.assertGreater(qaoa_work(problem, 8 * 8), MAX_QAOA_WORK)
+
+    def test_the_configuration_parser_refuses_a_parameter_search_that_would_take_too_many_steps(self) -> None:
+        config = {"studio_search": {"solver": {"method": "qaoa", "grid_size": 32, "problem": _mapping(15)}}}
+        with self.assertRaisesRegex(ValueError, f"{MAX_QAOA_WORK:,} steps"):
+            parse_studio_search(config)
+
+    def test_the_configuration_parser_accepts_a_problem_at_the_simulator_limit(self) -> None:
+        config = {"studio_search": {"solver": {"method": "qaoa", "grid_size": 2, "problem": _mapping(MAX_QAOA_QUBITS)}}}
+        search = parse_studio_search(config)
+        assert search is not None and search.solver is not None
+        self.assertEqual(len(search.solver.problem.variables), MAX_QAOA_QUBITS)
 
     def test_the_configuration_parser_accepts_a_problem_above_the_exhaustive_limit(self) -> None:
         config = {"studio_search": {"solver": {"method": "genetic", "problem": _mapping(MAX_EXACT_VARIABLES + 1)}}}

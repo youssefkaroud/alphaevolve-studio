@@ -17,12 +17,13 @@ rather than documented as intent.
 | Gate | State | Meaning |
 | --- | --- | --- |
 | `trusted-scoring` | **ready** | All 3 tasks score on the host and reproduce their in-container evaluator exactly |
-| `isolation-integration` | blocked | Namespace backend contains every adversarial case; the Docker-backed cgroup boundary has not run |
+| `isolation-integration` | **ready** | Docker backend under cgroup caps contains every adversarial case; every escape attempt was blocked |
 | `docker-runtime` | missing | No Docker CLI on the host |
 | `official-runner` | not configured | No separate `ALPHAEVOLVE_REPO` checkout |
 
-`executionAllowed` is therefore **false**. Run `python3 evaluation_readiness.py`
-for the live state; it reads the gates rather than restating them.
+`executionAllowed` is therefore **false** on this host, which has neither. Run
+`python3 evaluation_readiness.py` for the live state; it reads the gates rather
+than restating them.
 
 **What this means in practice:** configuring a run, validating tasks, solving
 declared QUBO coefficients, recording scores, and consulting the council all work
@@ -42,8 +43,9 @@ evidence and open gaps.
 
 ## Known limitations
 
-- QAOA is a classical statevector simulation bounded to 12 variables and p=1. It
-  is a correctness fixture, not a performance benchmark.
+- QAOA is a classical statevector simulation bounded to 20 variables, p=1 and
+  a work budget per parameter search. It is a correctness fixture, not a
+  performance benchmark.
 - Genetic QUBO search is classical; no scaling claim is made.
 - Isolation is enforced by namespaces with per-process rlimits on this host, not
   cgroup caps. Kernel exploits are out of scope for every userspace backend.

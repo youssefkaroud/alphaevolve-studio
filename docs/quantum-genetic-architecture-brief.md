@@ -24,11 +24,11 @@ A task may configure `studio_search.solver` with a binary quadratic maximization
 
 `python3 studio.py solve TASK` reads that declaration and runs one of three local methods:
 
-- `genetic`: a seeded binary genetic algorithm with tournament parent selection, one-point crossover, bit mutation, and elitist retention.
+- `genetic`: a seeded memetic genetic algorithm with tournament parent selection, one-point crossover, bit mutation, elitist retention, a first-improvement descent on every candidate, and a final exact re-optimization of small blocks of variables.
 - `qaoa`: a p=1 QAOA parameter-grid search and finite-shot sampling using Studio's local statevector simulator.
 - `hybrid`: both methods, returning the best sampled/evolved assignment.
 
-The QAOA implementation is a **classical statevector simulation on CPU**, bounded to 12 variables. It is not a QPU adapter. The parameter sweep is finite and not a generally convergent optimizer. The QUBO encodes whatever constraints the task author supplies; penalty weights and solution feasibility must be checked against the task contract. Genetic QUBO search supports up to 20 variables. Studio reports an exhaustive classical reference automatically through 16 variables; that reference is for small-instance checking, not a scalable baseline.
+The QAOA implementation is a **classical statevector simulation on CPU**, bounded to 20 variables and to 500,000,000 steps per parameter search (state distributions x assignments x variables). It is not a QPU adapter. The parameter sweep is finite and not a generally convergent optimizer. The QUBO encodes whatever constraints the task author supplies; penalty weights and solution feasibility must be checked against the task contract. Genetic QUBO search supports up to 5000 variables. Studio reports an exhaustive classical reference automatically through 16 variables; that reference is for small-instance checking, not a scalable baseline.
 
 The local `solve` command reads YAML only. It does not import or execute `program.py`, make model/provider calls, or contact quantum hardware. It is separate from the upstream model-driven run path and does not bypass candidate-execution readiness checks.
 

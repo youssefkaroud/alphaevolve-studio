@@ -8,8 +8,15 @@ the sandbox "did you escape?" is not evidence of anything.
 
 from __future__ import annotations
 
+import ast
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -23,7 +30,7 @@ from studio_isolation import (  # noqa: E402
     run_isolated,
     validate_policy,
 )
-from studio_isolation.namespaces import namespace_support  # noqa: E402
+from studio_isolation.namespaces import SandboxOutcome, namespace_support  # noqa: E402
 
 NAMESPACES_OK, NAMESPACES_REASON = namespace_support()
 
@@ -262,14 +269,150 @@ class ProbeMarkerIsolationTests(unittest.TestCase):
         )
 
     def test_probe_reports_containment_with_the_stricter_network_probes(self) -> None:
-        """UDP egress and loopback state are now probed alongside TCP and DNS."""
+        """Every host-side attempt is reported, and contained, by name."""
         from studio_isolation import IsolationPolicy, probe
+        from studio_isolation.backends import PROBE_ATTEMPTS
 
         report = probe("namespaces", IsolationPolicy())
         if not report.available:
             self.skipTest(f"namespaces backend unavailable: {report.reason}")
         self.assertTrue(report.blocks_network)
         self.assertTrue(report.encloses_host_fs)
+        for key in PROBE_ATTEMPTS:
+            self.assertEqual(report.findings.get(key), "blocked", key)
+
+
+class ProbeProgramTests(unittest.TestCase):
+    """The probe program itself, run where no jail can help it.
+
+    A probe that never escapes anything proves nothing, so the same program is
+    run twice outside any sandbox: once against the real host trap, where it
+    must escape, and once against a trap it cannot reach, where it must report
+    every host-side attempt blocked even though this host has an ``/etc/passwd``
+    and a live loopback interface. That second run is the container case: an
+    image ships its own password file and brings its own loopback up, and
+    neither is the host's.
+    """
+
+    HOST_ATTEMPTS = (
+        "read_host_canary",
+        "read_host_canary_via_proc",
+        "list_host_dir",
+        "see_workspace",
+        "host_write",
+        "host_loopback",
+    )
+
+    def _run_program(self, trap: dict) -> dict:
+        from studio_isolation.backends import _parse_probe, probe_program
+
+        completed = subprocess.run(
+            [sys.executable, "-c", probe_program(trap)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        findings = _parse_probe(completed.stdout)
+        self.assertIsNotNone(findings, completed.stdout)
+        assert findings is not None
+        return findings
+
+    def test_probe_program_escapes_when_run_unsandboxed(self) -> None:
+        from studio_isolation.backends import _host_trap
+
+        with _host_trap() as trap:
+            findings = self._run_program(trap)
+            self.assertTrue(Path(trap["marker"]).exists(), "the host marker was not written")
+        # The network attempts depend on this host's connectivity; the host
+        # trap attempts do not, and must all succeed without a jail.
+        for key in ("read_host_canary", "list_host_dir", "see_workspace", "host_write", "host_loopback"):
+            self.assertEqual(findings[key], "ESCAPED", key)
+
+    def test_own_passwd_and_live_loopback_are_not_escapes(self) -> None:
+        closed = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        closed.bind(("127.0.0.1", 0))
+        port = closed.getsockname()[1]
+        closed.close()
+        absent = Path(tempfile.mkdtemp(prefix="studio-probe-test-")) / "absent"
+        trap = {
+            "canary": str(absent / "canary"),
+            "marker": str(absent / "escape"),
+            "workspace": str(absent),
+            "loopback_port": port,
+        }
+        self.addCleanup(shutil.rmtree, absent.parent, ignore_errors=True)
+        self.assertTrue(Path("/etc/passwd").exists(), "this test needs a host with /etc/passwd")
+        findings = self._run_program(trap)
+        for key in self.HOST_ATTEMPTS:
+            self.assertEqual(findings[key], "blocked", key)
+
+
+class ProbeVerdictTests(unittest.TestCase):
+    """Host-side judging, against a backend that does exactly what a test says."""
+
+    @staticmethod
+    def _blocked() -> dict:
+        from studio_isolation.backends import PROBE_ATTEMPTS
+
+        return dict.fromkeys(PROBE_ATTEMPTS, "blocked")
+
+    def _probe(self, program: dict, *, host_side=None):
+        from studio_isolation import backends
+
+        def run(source, policy, extra_env):
+            if host_side is not None:
+                host_side(source)
+            return SandboxOutcome(
+                backend="fake",
+                returncode=0,
+                stdout="PROBE " + repr(program),
+                stderr="",
+                duration_ms=1,
+                truncated=False,
+                jail={},
+                network_disabled=True,
+                host_fs_hidden=True,
+                limits="fake",
+            )
+
+        fake = {"support": lambda: (True, "fake backend"), "run": run}
+        with mock.patch.dict(backends._BACKENDS, {"fake": fake}):
+            return backends.probe("fake")
+
+    def test_every_attempt_blocked_is_available(self) -> None:
+        program = self._blocked() | {"jail_tmp_writable": "yes"}
+        report = self._probe(program)
+        self.assertTrue(report.available, report.reason)
+        self.assertTrue(report.encloses_host_fs)
+        self.assertTrue(report.blocks_network)
+
+    def test_one_escape_makes_the_backend_unavailable(self) -> None:
+        program = self._blocked()
+        program["host_loopback"] = "ESCAPED"
+        report = self._probe(program)
+        self.assertFalse(report.available)
+        self.assertEqual(report.reason, "probe escaped: host_loopback")
+        self.assertTrue(report.encloses_host_fs)
+        self.assertFalse(report.blocks_network)
+
+    def test_incomplete_verdict_is_not_a_pass(self) -> None:
+        program = self._blocked()
+        del program["dns"]
+        report = self._probe(program)
+        self.assertFalse(report.available)
+        self.assertIn("incomplete verdict: missing dns", report.reason)
+
+    def test_marker_on_the_host_is_an_escape_the_program_cannot_hide(self) -> None:
+        def host_side(source: str) -> None:
+            trap = ast.literal_eval(source.splitlines()[0][len("TRAP = "):])
+            Path(trap["marker"]).write_text("x", encoding="utf-8")
+
+        report = self._probe(self._blocked(), host_side=host_side)
+        self.assertFalse(report.available)
+        self.assertIn("host_write_persisted", report.reason)
+        self.assertFalse(report.encloses_host_fs)
 
 
 if __name__ == "__main__":

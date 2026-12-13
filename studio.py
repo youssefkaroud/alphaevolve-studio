@@ -288,7 +288,12 @@ def _print_dashboard() -> int:
     print(f"Workspace: {HERE}")
     print(f"Inventory: {len(tasks)} task(s) | {len(templates)} template(s) | {recent_logs} latest-run log(s)")
     print("Mode: offline-first. Dashboard, catalog, validation, previews, and tests make no model/API calls.")
-    print("Candidate execution: blocked until independent trusted scoring and adversarial isolation checks pass.")
+    readiness = evaluation_readiness.current_readiness()
+    open_gates = [gate["label"] for gate in readiness["gates"] if not gate["passed"]]
+    if readiness["executionAllowed"]:
+        print("Candidate execution: ready on this host (every gate passes).")
+    else:
+        print("Candidate execution: blocked; open gates: " + ", ".join(open_gates) + ".")
     print("Spend guard: future live model runs still require --allow-paid-model-calls; that is not a spending cap.")
     print("Score-integrity: parser hardening is defense-in-depth, not a trusted scoring boundary.")
     print("\nQuick actions:")
@@ -356,7 +361,12 @@ def _doctor(repo_arg: str | None, probe_docker: bool) -> int:
 
     print(f"INFO  GEMINI_API_KEY is {'set (value hidden)' if os.environ.get('GEMINI_API_KEY') else 'not set'}")
     print("INFO  Live calls remain blocked without an explicit per-run consent flag.")
-    print("WARN  Candidate execution is separately blocked until trusted scoring and adversarial isolation gates pass.")
+    readiness = evaluation_readiness.current_readiness(repo_value)
+    open_gates = [gate["label"] for gate in readiness["gates"] if not gate["passed"]]
+    if readiness["executionAllowed"]:
+        print("OK    Candidate execution gates pass (trusted scoring, adversarial isolation, Docker, upstream checkout)")
+    else:
+        print("WARN  Candidate execution is blocked; open gates: " + ", ".join(open_gates))
     print("INFO  Docker evaluation and model-driven runs were not started by this diagnostic.")
     return 1 if issues else 0
 
@@ -956,7 +966,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="studio.py",
         description="Offline-first terminal workbench for AlphaEvolve Studio.",
-        epilog="Candidate execution is currently blocked pending trusted-scoring and isolation gates. Use 'python3 studio.py run --help' for dry-run and future terminal-run options.",
+        epilog="Candidate execution is gated on trusted scoring, adversarial isolation, Docker and a separate AlphaEvolve checkout. Use 'python3 studio.py run --help' for dry-run and terminal-run options.",
     )
     parser.add_argument("--version", action="version", version=f"AlphaEvolve Studio {VERSION}")
     subparsers = parser.add_subparsers(dest="command")

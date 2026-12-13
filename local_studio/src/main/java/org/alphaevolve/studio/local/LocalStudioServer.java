@@ -254,7 +254,7 @@ public final class LocalStudioServer implements AutoCloseable {
           "modelApiCallsFromBrowser", false,
           "apiKeyAcceptedByRestApi", false,
           "evaluationRequestsStored", false,
-          "candidateExecution", "gated-until-scoring-and-isolation-pass"));
+          "candidateExecution", "gated-on-readiness"));
       return;
     }
     if ("GET".equals(method) && "/api/v1/readiness".equals(path)) {
@@ -552,7 +552,7 @@ public final class LocalStudioServer implements AutoCloseable {
     sendJson(exchange, 423, mapOf(
         "status", "blocked",
         "executionAllowed", false,
-        "reason", "Candidate execution is gated until trusted scoring and adversarial isolation checks pass.",
+        "reason", "Candidate execution is gated until every readiness gate passes; see readiness.gates.",
         "readiness", readiness,
         "requestStored", false,
         "candidateCodeExecuted", false,

@@ -108,7 +108,7 @@ class ClarityBenchmarkTests(unittest.TestCase):
         item = next(item for item in self.items if item.item_id == "search-vague-quantity")
         prompt = clarity.prompt_for(item)
         self.assertIn("a few variables", prompt)
-        self.assertNotIn("≤12 variables", prompt)
+        self.assertNotIn("≤20 variables", prompt)
         self.assertIn("CLEAR or UNCLEAR", prompt)
         self.assertIn("\n- `solver:", prompt)
 
@@ -326,11 +326,21 @@ class OperatingPointTests(unittest.TestCase):
         points = evaluate_clarity.operating_points(self._answers((1.0, 1.0, 1.0, 1.0), (0.0, 2.0)))
         self.assertEqual([(point["flaggedClear"], point["caughtUnclear"]) for point in points], [(0, 1)] * 4)
 
-    def test_an_answer_without_a_score_is_left_out(self) -> None:
+    def test_an_answer_without_a_score_is_never_flagged_or_caught(self) -> None:
         rows = self._answers(self.CLEAR_MARGINS, self.UNCLEAR_MARGINS)
         rows.append({"label": "unclear", "logits": None})
+        rows.append({"label": "clear", "logits": None})
         points = evaluate_clarity.operating_points(rows)
-        self.assertEqual(points[-1]["unclearTotal"], 6)
+        # The margins, and so the points, come from the scored items; the
+        # shares are over every item, because an unscored item is never flagged
+        # and never caught.
+        self.assertEqual([point["margin"] for point in points], [3.0, 3.0, 2.0, 1.0])
+        self.assertEqual(
+            [(point["flaggedClear"], point["caughtUnclear"]) for point in points],
+            [(0, 1), (0, 1), (1, 2), (2, 3)],
+        )
+        for point in points:
+            self.assertEqual((point["clearTotal"], point["unclearTotal"], point["unscored"]), (9, 7, 2))
         self.assertEqual(evaluate_clarity.operating_points([{"label": "clear", "logits": [0.0, 1.0]}]), [])
 
     def test_the_markdown_section_shows_the_operating_points(self) -> None:
@@ -356,6 +366,45 @@ class OperatingPointTests(unittest.TestCase):
         self.assertIn("| clear passages flagged | margin required | defects caught |", section)
         self.assertIn("| 0/8 (0.0%) | +3.00 | 1/6 (16.7%) |", section)
         self.assertIn("| 2/8 (25.0%) | +1.00 | 3/6 (50.0%) |", section)
+        self.assertNotIn("had no first-token score", section)
+        # The measures table is complete before the operating points begin.
+        self.assertLess(
+            section.index("| seconds per item |"),
+            section.index("When the model must prefer UNCLEAR by a wider margin"),
+        )
+
+    def test_the_markdown_section_counts_every_item_and_names_the_unscored_ones(self) -> None:
+        answers = self._answers(self.CLEAR_MARGINS, self.UNCLEAR_MARGINS)
+        for index, row in enumerate(answers):
+            row["scoredCorrect"] = index < 7
+            row["calibratedCorrect"] = index < 7
+        answers.append({"label": "unclear", "logits": None, "scoredCorrect": None, "calibratedCorrect": None})
+        report = {
+            "model": "example/model",
+            "dtype": "bfloat16",
+            "protocol": "direct",
+            "items": len(answers),
+            "accuracy": 0.5,
+            "scoredAccuracy": 0.5,
+            "calibratedAccuracy": 0.5,
+            "clearAccuracy": 0.5,
+            "unclearRecall": 0.5,
+            "alwaysUnclearBaseline": 0.5,
+            "unparsed": 0,
+            "byDefect": {},
+            "seconds": 1.0,
+            "answers": answers,
+            "operatingPoints": evaluate_clarity.operating_points(answers),
+        }
+        section = evaluate_clarity.render_markdown(report)
+        # The two scores are over the 14 scored items, not over the 15 items.
+        self.assertIn("| accuracy, first-token score | 50.0% (7/14) |", section)
+        self.assertIn("| accuracy, bias-calibrated score | 50.0% (7/14) |", section)
+        # The operating points are over all 8 clear and all 7 unclear items.
+        self.assertIn("| 0/8 (0.0%) | +3.00 | 1/7 (14.3%) |", section)
+        self.assertIn("| 2/8 (25.0%) | +1.00 | 3/7 (42.9%) |", section)
+        self.assertIn("1 of the 15 items had no first-token score for either word", section)
+        self.assertLess(section.index("had no first-token score"), section.index("| defect | caught |"))
 
 
 def _reply(
