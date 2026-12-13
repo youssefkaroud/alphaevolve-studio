@@ -15,7 +15,7 @@ from .seats import SPECIALIST_SEATS
 
 PROMPT_PACK_VERSION = "studio.council-prompt/v1"
 
-_SEAT_BRIEFS: dict[str, tuple[str, str]] = {
+SEAT_BRIEFS: dict[str, tuple[str, str]] = {
     "conductor": (
         "Conductor / Architect",
         "Restate the goal, apply the rubric, name one owner per state/decision, and separate necessary work from "
@@ -55,7 +55,7 @@ _PROTOCOL = [
     "missing checks stay in gaps.",
 ]
 
-_GUARDRAILS = [
+GUARDRAILS = [
     "Every claim cites at least one known principle ID, concrete evidence, and a non-empty decisionChanged.",
     "Candidate execution verdict must be 'blocked' whenever readiness.executionAllowed is false.",
     "safety.executionAllowed must mirror readiness.executionAllowed; candidateCodeExecuted and quantumHardwareUsed are false.",
@@ -72,16 +72,16 @@ def build_prompt_pack(context: CouncilContext) -> dict[str, Any]:
     seats = [
         {
             "seat": seat,
-            "mindset": _SEAT_BRIEFS[seat][0],
-            "brief": _SEAT_BRIEFS[seat][1],
+            "mindset": SEAT_BRIEFS[seat][0],
+            "brief": SEAT_BRIEFS[seat][1],
             "readsOtherPositionsInRound1": False,
         }
         for seat in SPECIALIST_SEATS
     ] + [
         {
             "seat": "arbiter",
-            "mindset": _SEAT_BRIEFS["arbiter"][0],
-            "brief": _SEAT_BRIEFS["arbiter"][1],
+            "mindset": SEAT_BRIEFS["arbiter"][0],
+            "brief": SEAT_BRIEFS["arbiter"][1],
             "readsOtherPositionsInRound1": False,
             "runsAfterCrossReview": True,
         }
@@ -133,7 +133,7 @@ def build_prompt_pack(context: CouncilContext) -> dict[str, Any]:
         "brief": brief,
         "seats": seats,
         "protocol": list(_PROTOCOL),
-        "guardrails": list(_GUARDRAILS),
+        "guardrails": list(GUARDRAILS),
         "principles": principles,
         "outputContract": output_contract,
         "markdown": render_prompt_markdown(brief, seats, principles, output_contract),
@@ -183,7 +183,7 @@ def render_prompt_markdown(
     lines.extend(["", "## Protocol"])
     lines.extend(f"- {step}" for step in _PROTOCOL)
     lines.extend(["", "## Non-negotiable guardrails"])
-    lines.extend(f"- {rule}" for rule in _GUARDRAILS)
+    lines.extend(f"- {rule}" for rule in GUARDRAILS)
     lines.extend(["", "## Seat briefs (four independent passes, then arbiter)"])
     for seat in seats:
         lines.append(f"- **`{seat['seat']}` — {seat['mindset']}:** {seat['brief']}")

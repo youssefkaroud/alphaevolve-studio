@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import os
 import shutil
@@ -24,9 +25,17 @@ from studio_codec import (
     decode_payload,
     encode_payload,
 )
-from studio_council import build_prompt_pack, build_task_context, run_offline_council, validate_transcript
+from studio_council import (
+    MAX_SEAT_CALLS,
+    build_prompt_pack,
+    build_task_context,
+    run_model_council,
+    run_offline_council,
+    validate_transcript,
+)
 from studio_council.context import INTENTS, build_architecture_context
 from studio_ledger import LedgerError, LedgerStore, resolve_ledger_path
+from studio_providers import PROVIDER_KINDS
 from studio_search.config import parse_studio_search
 
 HERE = Path(__file__).resolve().parent
@@ -782,9 +791,43 @@ def _frame_council_context(args: argparse.Namespace) -> Any:
     return build_architecture_context(goal=goal, question=args.question)
 
 
+def _model_seat_client(args: argparse.Namespace) -> tuple[Any, Any]:
+    """Build the provider client for model seats: consent first, then a hidden key prompt.
+
+    Only the *name* of the key variable travels in flags and configuration. The
+    value is read from the environment, or typed at a terminal with no echo.
+    """
+    from studio_providers import llm_client as adapter
+    from studio_providers import provider_from_namespace
+
+    if not args.allow_paid_model_calls:
+        raise LedgerError(
+            "Refusing a model-driven council without --allow-paid-model-calls; that is consent, not a spending cap."
+        )
+    config = provider_from_namespace(args)
+    key_env = config.api_key_env or ""
+    if not os.environ.get(key_env):
+        if not sys.stdin.isatty():
+            raise LedgerError(
+                f"{key_env} is absent from the environment (provider '{config.provider}'); set it, pass "
+                "--api-key-env NAME, or run this from a terminal to be prompted with hidden input."
+            )
+        entered = getpass.getpass(f"{config.label} key for {key_env} (input hidden): ")
+        if not entered.strip():
+            raise LedgerError(f"No key was entered for {key_env}.")
+        os.environ[key_env] = entered.strip()
+    os.environ.update(config.environment_overrides())
+    return adapter.build_client(), config
+
+
 def _print_council_human(transcript: dict[str, Any]) -> None:
     synthesis = transcript["synthesis"]
-    print("Five-Mindset Studio Council (advisory, offline)")
+    model_seats = transcript.get("modelSeats")
+    print(
+        "Five-Mindset Studio Council (advisory, model seats)"
+        if model_seats
+        else "Five-Mindset Studio Council (advisory, offline)"
+    )
     print("=" * 46)
     print(f"Intent: {transcript['intent']}")
     print(f"Verdict: {synthesis['verdict'].upper()}")
@@ -817,13 +860,36 @@ def _print_council_human(transcript: dict[str, Any]) -> None:
     safety = transcript["safety"]
     print(
         f"\nSafety: executionAllowed={str(safety['executionAllowed']).lower()}, "
-        "candidateCodeExecuted=false, providerCallsMade=false, quantumHardwareUsed=false."
+        f"candidateCodeExecuted={str(safety['candidateCodeExecuted']).lower()}, "
+        f"providerCallsMade={str(safety['providerCallsMade']).lower()}, "
+        f"quantumHardwareUsed={str(safety['quantumHardwareUsed']).lower()}."
     )
+    if isinstance(model_seats, dict):
+        provider = model_seats.get("provider") or {}
+        print(
+            f"\nModel seats: {provider.get('provider', 'unspecified')} / {provider.get('model', 'unspecified')}; "
+            f"{model_seats['callsMade']} provider call(s) of at most {model_seats['maxCalls']}."
+        )
+        for entry in model_seats["seats"]:
+            detail = f" ({entry['reason']})" if entry.get("reason") else ""
+            print(f"  - {entry['seat']:<10} {entry['status']}{detail}")
 
 
 def _council_command(args: argparse.Namespace) -> int:
     started = time.perf_counter()
     try:
+        if args.prompt_pack and args.model_seats:
+            raise LedgerError(
+                "--prompt-pack exports a brief and makes no model call; it cannot be combined with --model-seats."
+            )
+        if args.model_seats and not 1 <= args.max_model_calls <= MAX_SEAT_CALLS:
+            raise LedgerError(f"--max-model-calls must be an integer from 1 to {MAX_SEAT_CALLS}.")
+        if args.record and args.model_seats:
+            raise LedgerError(
+                "A model-seat deliberation makes provider calls, which the local ledger boundary refuses to "
+                "record; save the transcript instead (--json), or record the rule-based deliberation without "
+                "--model-seats."
+            )
         context = _frame_council_context(args)
         if args.prompt_pack:
             pack = build_prompt_pack(context)
@@ -832,7 +898,17 @@ def _council_command(args: argparse.Namespace) -> int:
             else:
                 _emit_formatted(pack, args.emit, kind=KIND_PROMPT)
             return 0
-        transcript = run_offline_council(context)
+        if args.model_seats:
+            client, config = _model_seat_client(args)
+            transcript = run_model_council(
+                context,
+                client=client,
+                max_calls=args.max_model_calls,
+                model_name=config.model,
+                provider=config.to_dict(),
+            )
+        else:
+            transcript = run_offline_council(context)
         duration_ms = max(0, round((time.perf_counter() - started) * 1000))
         receipt = None
         if args.record:
@@ -1036,6 +1112,43 @@ def build_parser() -> argparse.ArgumentParser:
     )
     council.add_argument("--record", action="store_true", help="Persist the offline deliberation to the ledger")
     council.add_argument("--db", help="Ledger path (default: STUDIO_LEDGER_DB or .studio/ledger.sqlite3)")
+    council.add_argument(
+        "--model-seats",
+        action="store_true",
+        help="Let a model sit in each of the five seats (one provider call per seat; requires --allow-paid-model-calls)",
+    )
+    council.add_argument(
+        "--allow-paid-model-calls",
+        action="store_true",
+        help="Consent to possible provider charges for this run; no spend cap is enforced",
+    )
+    council.add_argument(
+        "--provider",
+        choices=PROVIDER_KINDS,
+        default=None,
+        help="Model provider for --model-seats (default: gemini)",
+    )
+    council.add_argument(
+        "--model",
+        default=None,
+        help="Model slug for --model-seats (default: the provider's documented default)",
+    )
+    council.add_argument(
+        "--base-url",
+        default=None,
+        help="Base URL for an OpenAI-compatible or Anthropic endpoint; loopback only with --provider custom",
+    )
+    council.add_argument(
+        "--api-key-env",
+        default=None,
+        help="Name of the environment variable holding the provider key (never the key itself)",
+    )
+    council.add_argument(
+        "--max-model-calls",
+        type=int,
+        default=MAX_SEAT_CALLS,
+        help=f"Most provider calls one run may make (1-{MAX_SEAT_CALLS}; default {MAX_SEAT_CALLS})",
+    )
 
     ingest = subparsers.add_parser(
         "council-ingest",

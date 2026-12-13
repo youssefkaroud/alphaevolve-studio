@@ -35,6 +35,8 @@ gates pass.
 Included: task scaffolding and static validation, terminal and web workbenches,
 genetic/QAOA/hybrid solvers for declarative QUBO tasks, a provenance-bound SQLite
 ledger, an advisory five-seat council, and an optional Spring Boot score sidecar.
+The council's seats are rule-based by default; `--model-seats` puts a model in them
+from the terminal.
 
 Excluded: a model provider call path reachable from the browser or REST API, QPU
 hardware execution, AST-level crossover of candidate source, and any claim of
@@ -50,3 +52,6 @@ evidence and open gaps.
 - Isolation is enforced by namespaces with per-process rlimits on this host, not
   cgroup caps. Kernel exploits are out of scope for every userspace backend.
 - The local REST service is unauthenticated and must stay on loopback.
+- The council's model seats are exercised by tests with a fake provider client. No
+  live provider call was made from the development sandbox, so their latency and
+  error shapes are unmeasured.

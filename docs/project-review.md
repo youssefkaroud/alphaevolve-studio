@@ -1,10 +1,10 @@
 # Project review: evidence, decisions, and open gaps
 
-**Review date:** 2026-12-08 (evidence [refreshed](#refresh--2026-12-12) on 2026-12-12)  
+**Review date:** 2026-12-08 (evidence [refreshed](#refresh--2026-12-12) on 2026-12-12 and 2026-12-13)  
 **Scope:** standalone AlphaEvolve Studio workbench at base `9b9594d` plus the provenance ledger, five-mindset advisory council, live OpenAPI/Swagger contract, rerunnable Postman suite, and optional Spring Boot score sidecar.  
 **Boundary:** AlphaEvolve Studio is independent and is **not affiliated with, endorsed by, or maintained by Google DeepMind**. This review is an engineering self-assessment against runnable local checks — not evaluator-security certification, upstream review, or a benchmark study.
 
-**Snapshot:** the figures below are those of 2026-12-08 and are not revised as the suite grows; the live count is whatever CI reports on `main`. The figures measured again on 2026-12-12 are under [Refresh](#refresh--2026-12-12).
+**Snapshot:** the figures below are those of 2026-12-08 and are not revised as the suite grows; the live count is whatever CI reports on `main`. The figures measured again on 2026-12-12, and the changes since, are under [Refresh](#refresh--2026-12-12).
 
 ## Verdict
 
@@ -44,7 +44,7 @@ executes `program.py`.
 | Wire codecs | [`studio_codec/`](../studio_codec/) (`toon.py`, `xml_backbone.py`) | Additive `text/toon` / `application/xml` views over canonical JSON for prompt packs and transcript ingest; decoded once at the boundary |
 | Model provider selection | [`studio_providers/`](../studio_providers/) | `run_task.py` / `run_secure.sh` flags; temporary upstream `components/llm_client.py` adapter; key *names* only, scrubbed child env |
 | Score/run/server/council domain | [`studio_ledger/domain.py`](../studio_ledger/domain.py) + [`schema.sql`](../studio_ledger/schema.sql) | [`LedgerStore`](../studio_ledger/store.py), CLI `ledger` / `solve --record` / `council --record`, [`studio_api.py`](../studio_api.py) behind Java REST; parity-checked against [`services/score-service/`](../services/score-service/) |
-| Advisory deliberation | [`studio_council/`](../studio_council/) | CLI `council` / `council-ingest`, REST `/council/deliberations`, `/council/prompt-pack`, `/council/transcripts`, `/council/sessions` |
+| Advisory deliberation | [`studio_council/`](../studio_council/) | CLI `council` (model seats terminal-only) / `council-ingest`, REST `/council/deliberations`, `/council/prompt-pack`, `/council/transcripts`, `/council/sessions` |
 | HTTP contract & docs | [`local_studio/web/openapi.yaml`](../local_studio/web/openapi.yaml) | Vendored Swagger UI at `/docs`; live response-schema checks in [`tests/test_openapi_contract.py`](../tests/test_openapi_contract.py); [`postman/`](../postman/) Newman workflow |
 | Research demos | [`prototypes/genetic_quantum/`](../prototypes/genetic_quantum/) | Separate XOR neuroevolution and Max-Cut `p=1` statevector demos; not wired into task execution |
 
@@ -82,15 +82,18 @@ The table above is the snapshot of 2026-12-08 and is left as it was. What follow
 | Newman `6.2.1` | **Not run**: it drives the compiled Java server | still the 2026-12-08 run; the collection holds 21 requests, 52 test blocks and 108 assertions |
 | `studio.py validate` | **7/7** tasks/templates pass | unchanged |
 | `studio.py solve tasks/interval_scheduling_qaoa --json` | `01010101` (`B,D,F,H`), best objective `23.0`; analytic expectation `13.96989682411619`; sampled mean `14.396484375`; 576 grid evaluations | identical |
-| `evaluation_readiness.py --json` | `executionAllowed: false`; `trusted-scoring` ready, `isolation-integration` blocked, `docker-runtime` missing, `official-runner` not configured | unchanged |
+| `evaluation_readiness.py --json` | `executionAllowed: false`; `trusted-scoring` ready, `isolation-integration` blocked, `docker-runtime` missing, `official-runner` not configured | unchanged (the two gates named here opened the next day; see below) |
 | `ruff check .` and `mypy` | clean (46 source files) | — |
 | `mvn -B -f services/score-service/pom.xml verify` | not run here; the `score-service` job passed on `main` in run [`49006600666`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/49006600666) | 22 JUnit tests in run `48117987427` |
 
-After the search change later the same day (branch `arena/2392328a-alphaevolve-studio`, not merged when this was written): `pytest tests -q` is **508 passed and 23 skipped** with 830 subtests, `python -m unittest discover -s tests` is **492 tests, OK** (22 skipped), and `ruff check .` and `mypy` are clean. `studio.py solve tasks/interval_scheduling_qaoa --json` gives the same bitstring, objective, angles and sampled mean as the row above.
+After the search change later the same day (merged as #20, with the Docker and gate work as #21): `pytest tests -q` was **508 passed and 23 skipped** with 830 subtests, `python -m unittest discover -s tests` was **492 tests, OK** (22 skipped), and `ruff check .` and `mypy` were clean. `studio.py solve tasks/interval_scheduling_qaoa --json` gives the same bitstring, objective, angles and sampled mean as the row above.
 
 After the isolation gate opened on 2026-12-13: `evaluation_readiness.py --json` reports `trusted-scoring` ready, `isolation-integration` ready (the Docker report), `docker-runtime` missing, `official-runner` not configured and `executionAllowed: false`.
 
 After the second Docker Engine and the official-runner checkout (same day): `isolation-integration` is ready on both committed reports and names both engines and the jail image in its detail, `official-runner` is ready in a shell that sources `~/.config/alphaevolve-studio/env`, `docker-runtime` is still missing and `executionAllowed` is still false.
+
+After the model seats and the ledger fix (2026-12-13): `pytest tests -q` is **570 passed, 23 skipped** with 854 subtests (50 s); `python -m unittest discover -s tests` is **554 tests, OK** (22 skipped); `ruff check .`, `ruff format --check .` and `mypy` are clean (47 source files). The council's model seats are covered by `tests/test_council_model_seats.py` with a fake provider client; no live provider call was made from this sandbox. The local ledger now declines to archive a transcript that records provider calls, where it used to store a run that said none were made.
+
 
 Two smaller questions were settled by running them:
 
@@ -168,7 +171,7 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 4. **QAOA / genetic generalization — measured on generated problems only.** The 8-variable scheduling fixture checks correctness against exact enumeration on one deterministic run. On 2026-12-12 the default search was measured with three seeds on generated problems of 1000 and 5000 variables (chains, 3-regular MaxCut, random sparse QUBOs) and the p=1 simulator at 12 to 20 variables; the numbers are in [`CHANGELOG.md`](../CHANGELOG.md). That is a comparison of two classical programs on generated instances: it establishes no speedup, scaling law or quantum advantage, and no task in this repository has a problem of that size.
 5. **Request-compaction aspirations — unbenchmarked.** Bytes/4 remains a rough size estimate; 90% token reduction / 60% fewer steps / 2× speed remain unproven aspirations, and original context stays the default.
 6. **Alternate wire formats are Python-side only — open.** `text/toon`/`application/xml` decode through the single Python codec bridge, so the Java facade is a transport, not a second implementation; JSON is the only format it parses itself. Round-trip and digest equality are tested (15 wire-format tests), but no third-party TOON implementation is used as an oracle.
-7. **Provider adapters are unexercised against live endpoints.** The Gemini/OpenAI/Anthropic/loopback clients are covered by offline contract tests and a no-model dry run; no paid or live provider call occurred, so latency, retry, and error-shape behavior are unmeasured.
+7. **Provider adapters are unexercised against live endpoints.** The Gemini/OpenAI/Anthropic/loopback clients are covered by offline contract tests and a no-model dry run; no paid or live provider call occurred, so latency, retry, and error-shape behavior are unmeasured. The model seats added on 2026-12-13 are covered by tests with a fake client only.
 8. **Local REST security scope — loopback/trusted-preview only.** Both HTTP services are unauthenticated and reject credential headers; they are not hardened for public internet exposure.
 9. **In-container divergence is compared during a run — closed 2026-12-10, Docker path unexecuted here.** `run_task.py` installs a guard into the temporary evaluator (`patch_divergence_guard`, implemented in `studio_trusted/divergence.py`). For the seed and for every evolved candidate the guard recomputes the controller score from the candidate source and compares it with the `scores_to_maximize` the evaluator returns. In `enforce` mode a candidate whose claim exceeds the controller score, or whose score the controller cannot confirm, is rejected with the evaluator's own execution error, so upstream's step loop logs it and never registers the program; a divergent seed aborts the run. Every comparison is appended to `runs/latest_divergence.jsonl`, and a run that rejected a candidate exits with status 3. Limits: the recomputation is capped at the isolation ceiling of 300 s and runs with the standard library only. No Docker daemon exists in this workspace, so the guard was exercised with the upstream evaluator's container call replaced by the namespaces sandbox; the upstream-compat workflow runs the same test against a real checkout every week.
 

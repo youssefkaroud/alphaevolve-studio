@@ -109,8 +109,10 @@ evaluator's score channel: the database keeps the evaluator's number. Since
 during the run (`studio_trusted/divergence.py`): `enforce` rejects a
 candidate whose claim exceeds the controller score, and each comparison is
 recorded in `runs/latest_divergence.jsonl`. The recomputation is capped at
-300 s and uses the standard library only. `docker-runtime` is absent, and rlimits are
-per-process, not cgroup caps, so a forking candidate can multiply its allowance.
+300 s and uses the standard library only. On this host `docker-runtime` is
+absent, so the local backend is namespaces with per-process rlimits rather
+than cgroup caps, and a forking candidate can multiply its allowance; the
+committed Docker reports show cgroup caps on two Docker Engine versions.
 Kernel exploits are out of scope for every userspace backend — only a separate
 VM addresses that.
 

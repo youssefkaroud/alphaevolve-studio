@@ -23,7 +23,7 @@ The Java client can be compiled and run in another terminal:
 ./run_java_studio_client.sh http://127.0.0.1:8765
 ```
 
-Both launcher scripts remove provider credential variables before starting their Java processes; helper subprocesses also remove those variables. No Java method accepts a provider key. The local terminal workflow remains separate: if the runner is approved in the future, `run_secure.sh` continues to do hidden `GEMINI_API_KEY` input and require `--allow-paid-model-calls` for each live run.
+Both launcher scripts remove provider credential variables before starting their Java processes; helper subprocesses also remove those variables. No Java method accepts a provider key. The local terminal workflow remains separate: `run_secure.sh` does hidden `GEMINI_API_KEY` input and requires `--allow-paid-model-calls` for each live run, and the council's model seats exist only in the terminal.
 
 ## What works in this snapshot
 
@@ -90,7 +90,7 @@ The full OAS 3.0.3 contract is served from `/openapi.yaml` and browsable at `/do
 
 If the Python helper cannot start, ledger/council/solve routes fail closed with `503 helper_unavailable`. Unsupported methods return `405` with an `Allow` header. Errors use `{"error": "...", "code": "..."}` (for example `invalid_request`, `credential_rejected`, `not_found`, `method_not_allowed`, `idempotency_conflict`, `payload_too_large`, `domain_invariant_violation`, `unknown_reference`, `helper_unavailable`).
 
-The browser has no API key input or storage. The REST schema has no credential field. Unknown fields such as `apiKey` are rejected, and common Google/OpenAI key-like patterns in request text are rejected as a precaution (not a general secret detector). Java launcher/helper processes remove `GEMINI_API_KEY`, `GOOGLE_API_KEY`, and `GOOGLE_APPLICATION_CREDENTIALS` from their environments. The API has no endpoint for launching `run_secure.sh` or accepting shell commands.
+The browser has no API key input or storage. The REST schema has no credential field. Unknown fields such as `apiKey` are rejected, and common Google/OpenAI key-like patterns in request text are rejected as a precaution (not a general secret detector). Java launcher/helper processes remove `GEMINI_API_KEY`, `GOOGLE_API_KEY`, and `GOOGLE_APPLICATION_CREDENTIALS` from their environments. The API has no endpoint for launching `run_secure.sh`, for accepting shell commands, or for the council's model seats.
 
 ## Network boundary
 

@@ -15,6 +15,8 @@ document's internal consistency, which is where real breakage originates.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import re
 import unittest
@@ -220,6 +222,21 @@ class ClaimTests(unittest.TestCase):
         for token in tokens:
             with self.subTest(token=token):
                 self.assertIn(token, corpus, f"README names {token}, which no source file contains")
+
+    def test_the_console_sample_is_the_solver_output(self) -> None:
+        """The sample under "Try it" is checked against a live solve, line by line."""
+        import studio
+
+        block = re.search(r"```console\n(.*?)```", _readme(), re.S)
+        self.assertIsNotNone(block, "README has no console sample")
+        shown = [line for line in block.group(1).splitlines()[1:] if line != "…"]
+        self.assertTrue(shown, "the console sample shows no output")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = studio._solve_task(str(ROOT / "tasks" / "interval_scheduling_qaoa"), as_json=False)
+        self.assertEqual(code, 0)
+        printed = out.getvalue().splitlines()
+        self.assertEqual(printed[: len(shown)], shown)
 
     def test_supported_python_floor_is_consistent(self) -> None:
         """The advertised floor is the one the CLI enforces, and the retired one is gone."""

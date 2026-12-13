@@ -178,7 +178,8 @@ PASSAGES: tuple[Passage, ...] = (
         "CI runs the suite on Linux with Python 3.11 and 3.15 and Temurin 17. The CLI, ledger, and "
         "solvers are plain Python. The web workbench needs a JDK 11+ and is started by Bash scripts. "
         "The namespaces isolation backend needs Linux user namespaces; the Docker backend is the "
-        "portable path and has not run yet. Windows and macOS are untested.",
+        "portable path and has run in GitHub Actions on two Docker Engine versions. "
+        "Windows and macOS are untested.",
         standalone=(
             "CI runs the suite on Linux with Python 3.11 and 3.15 and Temurin 17. The CLI, ledger, and "
             "solvers are plain Python. The web workbench needs a JDK 11+ and is started by Bash scripts. The "

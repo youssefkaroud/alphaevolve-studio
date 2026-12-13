@@ -1,6 +1,6 @@
 # Five-mindset AI council and provenance-bound score ledger
 
-**Status:** implemented for offline deliberation, advisory prompt packs, and trust-tiered observation recording. Candidate-program execution remains blocked by [`evaluation_readiness.py`](../evaluation_readiness.py); council output is always advisory and never opens a gate or promotes a score.
+**Status:** implemented for offline deliberation, optional model seats from the terminal, advisory prompt packs, and trust-tiered observation recording. Candidate-program execution remains blocked by [`evaluation_readiness.py`](../evaluation_readiness.py); council output is always advisory and never opens a gate or promotes a score.
 
 ## Why these two pieces exist together
 
@@ -15,8 +15,8 @@ Studio's [score-integrity root-cause note](score-integrity-root-cause.md) docume
 | --- | --- | --- |
 | Canonical domain | [`studio_ledger/domain.py`](../studio_ledger/domain.py) | Enums, `TRUST_TIER_RULES`, regexes, credential/size guard, strict normalizers, canonical SHA-256 record digests |
 | SQLite store | [`studio_ledger/schema.sql`](../studio_ledger/schema.sql), [`studio_ledger/store.py`](../studio_ledger/store.py) | WAL transactions, FK/CHECK constraints, idempotent writes, `model_score_rankings` view, health & score summaries |
-| Council engine | [`studio_council/`](../studio_council/) | 15 principles, 5-criterion rubric, framed `CouncilContext`, 4 independent specialists + adversarial cross-review + arbiter synthesis, transcript validator, single-model prompt pack |
-| CLI | [`studio.py`](../studio.py) | `solve [--record]`, `council [--solve] [--prompt-pack] [--record]`, `council-ingest`, `ledger …` |
+| Council engine | [`studio_council/`](../studio_council/) | 15 principles, 5-criterion rubric, framed `CouncilContext`, 4 independent specialists + adversarial cross-review + arbiter synthesis, transcript validator, single-model prompt pack, model seats (`model_seats.py`) |
+| CLI | [`studio.py`](../studio.py) | `solve [--record]`, `council [--solve] [--prompt-pack] [--model-seats --allow-paid-model-calls] [--record]`, `council-ingest`, `ledger …` |
 | Local REST bridge | [`studio_api.py`](../studio_api.py), [`LocalStudioServer.java`](../local_studio/src/main/java/org/alphaevolve/studio/local/LocalStudioServer.java) | 18 stdin→stdout ledger/council/solve ops under `/api/v1/*` on the stdlib Java workbench |
 | Interactive contract | [`local_studio/web/openapi.yaml`](../local_studio/web/openapi.yaml), [`local_studio/web/swagger/`](../local_studio/web/swagger/) | OAS 3.0.3 spec + offline vendored Swagger UI at `/docs` |
 | Optional sidecar | [`services/score-service/`](../services/score-service/) | Spring Boot 3.3 / Java 17 + JPA + Flyway implementation of the same domain on H2 (PostgreSQL mode) or PostgreSQL/Supabase |
@@ -68,7 +68,34 @@ Every deliberation carries the same five criteria (`studio_council/principles.py
 
 See [`project-review.md`](project-review.md) for the principle → evidence → decision-changed table applied to this repository.
 
+## Model seats: one model in each seat, from the terminal
+
+`--model-seats` puts a model in each of the five seats: one provider call per seat and at most five calls per run. The rule-based seat stays the floor. A model seat can add to it and make it stricter, and it can do nothing else.
+
+```bash
+python3 studio.py council tasks/interval_scheduling_qaoa --intent local_solve --solve \
+  --model-seats --allow-paid-model-calls
+```
+
+| A model seat may | A model seat cannot |
+| --- | --- |
+| Add claims that pass the checks every rule-based claim passes: a known principle, evidence keys present in the packet, a non-empty `decisionChanged`, confidence in `[0, 1]` | Remove a finding, replace the rule-based claims, or bring more than six claims of its own |
+| Make its vote stricter (`abstain` < `support` < `revise` < `block`) | Make its vote looser, state the verdict, open a gate, or change the recomputed `safety` block |
+| As the arbiter, write the summary, add plain `python`/`pytest`/`ruff`/`mypy`/`docker` commands to the verification plan, drop a challenge with a reason, and add `gap` claims | Add a command with `..`, quotes, pipes or redirects, cite evidence that is not in the packet, or bring more than five items in any one of those lists |
+
+- **A model veto is a veto.** A `block` that the rule-based seat did not have forces the verdict to `blocked` and joins `vetoedBy`.
+- **A seat that fails falls back.** An answer that is not usable JSON, a vote outside the four values, a call that raises, or a seat left without one valid claim keeps the rule-based position. The transcript records `fallback_deterministic` and a redacted reason.
+- **Round 1 stays independent.** Each specialist reads only the framed context, as in the rule-based council; the arbiter reads the four merged positions and the cross-reviews.
+- **The transcript says which seats were models.** `mode` is `single_model_transcript`, and `modelSeats` records the provider, `maxCalls`, `callsMade` and, per seat, `status`, `ruleVote`, `modelVote`, `finalVote`, the accepted and rejected claims, and the reason for a fallback.
+- **The key never travels in a flag.** It is read from the environment variable named by `--api-key-env`, or the provider's default, or typed at a hidden prompt on a terminal. The transcript carries the variable's name only.
+- **`--allow-paid-model-calls` is consent for one run, not a spending cap.** `--max-model-calls N` (1–5) lowers the number of calls; the seats beyond the budget fall back.
+- **Terminal only.** There is no REST or browser route to a model seat, and `--prompt-pack`, which makes no call, cannot be combined with it.
+- **The local ledger does not archive it.** `--record` is refused, and `council-ingest` validates such a transcript and then declines to store it, because the local boundary accepts offline records only. Save the transcript with `--json`.
+
+`tests/test_council_model_seats.py` drives the whole path with a fake client. No live provider call was made from the development sandbox, so the latency and error shapes of the real providers are unmeasured here.
+
 ## Single-model prompt pack and transcript ingest
+
 
 Studio does not put credentials in the browser or REST API. To use a model you run yourself outside Studio's API:
 
@@ -142,7 +169,7 @@ with mirrored domain rules; Python and Java credential sets are parity-tested.
 - `schemaVersion == "studio.council/v1"`, valid `mode`/`intent`, `task.taskYamlSha256` matching the framed task, and recursive credential/command-field rejection (≤240,000 bytes);
 - each of `conductor`, `explorer`, `scientist`, `critic` present exactly once with 1–20 structured claims, unique claim IDs, known principles, resolvable evidence keys, non-empty `decisionChanged`, and bounded confidence;
 - `synthesis.seat == "arbiter"`, non-empty `necessary` and `notNecessary` lists, valid `principlesApplied` (`id` + `decisionChanged`), `consensusScore` in `[0, 1]`, and forced `consensusIsAdvisory: true`;
-- **live safety re-computation:** `safety` is overwritten from `evaluation_readiness.current_readiness()`. Transcripts claiming `safety.executionAllowed=true` while real readiness is blocked, `candidateCodeExecuted=true`, `quantumHardwareUsed=true`, or a non-`blocked` `candidate_execution` verdict under closed gates are rejected (`422 domain_invariant_violation`).
+- **live safety re-computation:** `safety` is overwritten from `evaluation_readiness.current_readiness()`. Transcripts claiming `safety.executionAllowed=true` while real readiness is blocked, `candidateCodeExecuted=true`, `quantumHardwareUsed=true`, or a non-`blocked` `candidate_execution` verdict under closed gates are rejected (`422 domain_invariant_violation`). A claimed `safety.providerCallsMade` is kept, because it is a fact about the run and not a gate; the ledger then declines to archive a transcript that records provider calls.
 
 An archived session in `council_sessions` is an audit record: it never changes `evaluation_readiness.py`, score trust tiers, or rankings.
 
@@ -162,7 +189,7 @@ An archived session in `council_sessions` is an audit record: it never changes `
 Additional domain rules (`studio_ledger/domain.py`):
 
 - `subjectKind="candidate"` requires `candidateSha256`; every score requires `configSha256` (64 lowercase hex), `backend`, non-empty `evidence` (≤1000 chars), finite `|metricValue| ≤ 1e+150`, and `direction` (`maximize` | `minimize`).
-- `quantumHardwareUsed=true` is always rejected. On the local boundary, `executionAllowed=true`, `candidateCodeExecuted=true`, `providerCallsMade` (`>0` on runs, `true` on scores), and `trusted_rescore` are rejected.
+- `quantumHardwareUsed=true` is always rejected. On the local boundary, `executionAllowed=true`, `candidateCodeExecuted=true`, `providerCallsMade` (`>0` on runs, `true` on scores), and `trusted_rescore` are rejected. A council transcript whose `safety.providerCallsMade` is true is validated and then not archived.
 - An `ok` run requires `workVerified=true` and `errorCount=0`; an `error` run requires `errorCode`. `durationMs` is `0..86,400,000`; `withinBudget` is derived from `latencyBudgetMs` when supplied.
 - Rankings partition strictly by `(task_name, metric_name, trust_tier)`, order by direction (`-metric_value` for `maximize`, `+metric_value` for `minimize`), break ties by `(created_at, id)`, and exclude `advisory_council` and `untrusted_candidate_claim` (reported separately with counts and reasons). `optimality_gap = exact_reference - value` for `maximize` and `value - exact_reference` for `minimize`.
 - Health summaries report observed run counts by status and kind, error events/rate, work-verified runs, budget pass/overrun counts, and `min`/`mean`/`max` wall-clock milliseconds — explicitly **not** load-test percentiles, and single runs are not benchmarks.
@@ -213,6 +240,7 @@ The accompanying `local_solve --solve` council returns `approve_local` (`consens
 | Observed run health | `ledger health` | `GET /api/v1/health/summary` | `GET /api/v1/health/summary` (+ live `GET /api/v1/health`) |
 | Declarative solve + record | `solve TASK --record` | `POST /api/v1/solves` | Records observations via `/runs` + `/scores` (does not run solvers) |
 | Offline 5-seat deliberation | `council [TASK] [--solve] [--record]` | `POST /api/v1/council/deliberations` | Archives sessions via `POST /api/v1/council/sessions` |
+| Model-seat deliberation | `council [TASK] --model-seats --allow-paid-model-calls` | — (terminal only) | — |
 | Single-model prompt pack | `council [TASK] --prompt-pack` | `POST /api/v1/council/prompt-pack` | — (export from CLI/workbench) |
 | Transcript validation + ingest | `council-ingest FILE` | `POST /api/v1/council/transcripts` | Envelope/invariant archive (`/council/sessions`); full transcript checks via CLI/workbench |
 | List / fetch council sessions | `ledger councils [--transcripts] [--session-id ID]` | `GET /api/v1/council/sessions[/{id}]` | `GET /api/v1/council/sessions[/{id}]` |

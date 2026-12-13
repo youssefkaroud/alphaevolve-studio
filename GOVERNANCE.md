@@ -4,7 +4,7 @@
 
 This repository is the official public home of the **independent AlphaEvolve Studio project**, maintained by [`@youssefkaroud`](https://github.com/youssefkaroud). It is not affiliated with, endorsed by, or maintained by Google DeepMind. Upstream recognition, if ever granted, is a separate maintainer decision.
 
-The project is a local-first, single-user workbench for task scaffolding, static validation, request previews, and research prototypes. It is not a hosted evaluation service. Candidate execution remains blocked until trusted scoring and adversarial isolation have passed review.
+The project is a local-first, single-user workbench for task scaffolding, static validation, request previews, and research prototypes. It is not a hosted evaluation service. Candidate execution remains blocked until trusted scoring and adversarial isolation have passed review and the host has Docker and a separate AlphaEvolve checkout.
 
 ## Maintainers and decisions
 
@@ -22,4 +22,4 @@ The project is a local-first, single-user workbench for task scaffolding, static
 
 ## Repository settings to maintain
 
-The maintainer should enable branch protection for `main`, require the offline CI check before merge, enable GitHub private vulnerability reporting, and keep workflow permissions read-only unless a documented workflow needs more. Do not add hosted previews that expose the unauthenticated local REST service or execute untrusted candidates.
+The maintainer should enable branch protection for `main`, require the CI checks before merge, enable GitHub private vulnerability reporting, and keep workflow permissions read-only unless a documented workflow needs more. Do not add hosted previews that expose the unauthenticated local REST service or execute untrusted candidates.

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.svg" alt="" width="104" height="104">
+
 # AlphaEvolve Studio
 
 **Author, validate, and score optimization tasks — locally, with the gate closed by default.**
@@ -7,8 +9,12 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](requirements-studio.txt)
 [![Java](https://img.shields.io/badge/java-17%2B-007396.svg)](services/score-service)
-[![CI](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml/badge.svg?branch=main)](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml)
 [![Execution](https://img.shields.io/badge/candidate%20execution-blocked-critical.svg)](evaluation_readiness.py)
+
+[![CI](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml/badge.svg?branch=main)](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml)
+[![Lint](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/lint.yml)
+[![Docker isolation](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/adversarial-docker.yml/badge.svg)](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/adversarial-docker.yml)
+[![Accessibility](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/accessibility.yml/badge.svg?branch=main)](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/accessibility.yml)
 
 Independent project. Not affiliated with, endorsed by, or maintained by Google DeepMind.
 
@@ -78,7 +84,8 @@ flowchart LR
 ```
 
 The red box is the point. `executionAllowed` is `false` and stays that way until
-three gates pass. Everything else in the diagram works today.
+all four gates pass; two are open on the evidence, and two need the host.
+Everything else in the diagram works today.
 
 ## Install
 
@@ -103,8 +110,8 @@ Spring sidecar needs JDK 17+ and Maven 3.9+.
 CI runs the suite on Linux with Python 3.11 and 3.15 and Temurin 17. The CLI,
 ledger, and solvers are plain Python. The web workbench needs a JDK 11+ and is
 started by Bash scripts. The namespaces isolation backend needs Linux user
-namespaces; the Docker backend is the portable path and has not run yet.
-Windows and macOS are untested.
+namespaces; the Docker backend is the portable path and has run in GitHub
+Actions on two Docker Engine versions. Windows and macOS are untested.
 
 ## Try it
 
@@ -120,6 +127,26 @@ Windows and macOS are untested.
 | `python3 studio.py ledger rankings --task interval_scheduling_qaoa` | Query recorded scores by trust tier |
 | `alphaevolve-studio --version` | The same CLI through the installed console script (after `pip install -e .`) |
 | `./run_local_studio.sh` | Web workbench on `127.0.0.1:8765` |
+
+A solve prints what it measured and what it compared it with:
+
+```console
+$ python3 studio.py solve tasks/interval_scheduling_qaoa
+Local task solver: interval_scheduling_qaoa
+==========================================
+Problem: interval_scheduling_8_jobs
+Method: QAOA p=1
+Backend: local statevector simulator (classical CPU)
+Objective: 23
+Best assignment: 01010101
+Selected variables: B, D, F, H
+Objective evaluations / shots: 576
+Exact classical reference: 23
+Exact reference assignments: 01010101
+QAOA expected objective at selected angles: 13.969897
+Sampled mean objective: 14.396484
+…
+```
 
 The `solve` command optimizes coefficients declared in `task.yaml` on a local
 classical simulator. It does not import `program.py`, call a model provider, or
@@ -151,6 +178,7 @@ submit a QPU job.
 - Five seats over a shared rubric
 - Cross-review by claim ID
 - Consensus is always advisory, never a gate
+- Optional model seats, terminal only, behind per-run consent
 
 </td></tr>
 </table>
@@ -211,12 +239,15 @@ and skips its own prompt.
 - **Paid model calls need explicit per-run consent** via `--allow-paid-model-calls`.
   That flag is consent, not a spending cap.
 - **Keep it on loopback.** The local API is unauthenticated by design.
+- **Model seats stay in the terminal.** `council --model-seats` reads the key from
+  the environment or a hidden prompt, never from a flag, and the local ledger
+  refuses to archive a transcript that records provider calls.
 
 ## Tests
 
 ```bash
 python3 -m pytest tests -q                 # full suite
-python3 -m pytest tests -m "not slow" -q   # 12 s loop
+python3 -m pytest tests -m "not slow" -q   # fast loop
 python3 -m unittest discover -s tests      # unittest-compatible runner
 ```
 
@@ -238,9 +269,13 @@ studio_trusted/         controller-side scoring and adversarial matrix
 studio_aspects/         cross-cutting boundary weaver
 studio_codec/           TOON and XML wire formats
 studio_providers/       provider selection, key names only
+studio_models/          seat clarity benchmark and its corpora
 local_studio/           Java web server and browser assets
 services/score-service/ optional Spring Boot sidecar
 tasks/  templates/      task instances and scaffolding
+examples/               small runnable examples
+tools/                  helper scripts (runner setup, key page, style check)
+postman/                Newman collection for the local REST API
 docs/                   design notes, review, and evidence
 prototypes/             standalone research demos
 ```

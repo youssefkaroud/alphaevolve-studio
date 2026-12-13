@@ -131,13 +131,23 @@ def _verification_plan(context: CouncilContext) -> list[str]:
     return plan
 
 
-def _synthesize(
+def synthesize(
     context: CouncilContext,
     positions: tuple[SeatPosition, ...],
     reviews: list[dict[str, Any]],
+    *,
+    verdict: tuple[str, list[str]] | None = None,
+    provider_calls_made: bool = False,
+    blocked_reason: str | None = None,
 ) -> dict[str, Any]:
-    verdict, vetoed = deliberated_verdict(context, positions)
-    expected_vote = _VERDICT_VOTE[verdict]
+    """Arbiter synthesis from the positions and cross-reviews.
+
+    The verdict is computed from the votes unless a caller supplies one. The
+    engine's own seats never do; a model seat's veto is passed in by
+    :mod:`studio_council.model_seats`, which keeps the decision in the engine.
+    """
+    decided, vetoed = verdict if verdict is not None else deliberated_verdict(context, positions)
+    expected_vote = _VERDICT_VOTE[decided]
     tally = {vote: sum(1 for position in positions if position.vote == vote) for vote in _VOTES}
     agreeing = tally[expected_vote]
     consensus = round(agreeing / len(positions), 4)
@@ -200,10 +210,15 @@ def _synthesize(
         if position.vote not in (expected_vote, "abstain")
     ]
     dropped = [review for review in reviews if review["status"] == "dropped"]
+    blocked_tail = (
+        "no candidate code ran, and the only provider calls were this deliberation's seat calls."
+        if provider_calls_made
+        else "no candidate code or provider call ran."
+    )
     summary_by_verdict = {
         "blocked": (
-            "Candidate execution or invalid configuration is blocked. Offline task review, local QUBO solving, and "
-            "single-model prompt-pack export remain available; no candidate code or provider call ran."
+            f"{blocked_reason or 'Candidate execution or invalid configuration is blocked.'} Offline task review, "
+            f"local QUBO solving, and single-model prompt-pack export remain available; {blocked_tail}"
         ),
         "revise": (
             "Revise the flagged contract, penalty scale, or reference consistency before relying on the result; "
@@ -217,8 +232,8 @@ def _synthesize(
     }
     return {
         "seat": "arbiter",
-        "verdict": verdict,
-        "summary": summary_by_verdict[verdict],
+        "verdict": decided,
+        "summary": summary_by_verdict[decided],
         "vetoedBy": vetoed,
         "necessary": necessary,
         "notNecessary": not_necessary,
@@ -241,11 +256,11 @@ def _synthesize(
     }
 
 
-def _safety_block(readiness: Mapping[str, Any]) -> dict[str, Any]:
+def _safety_block(readiness: Mapping[str, Any], *, provider_calls_made: bool = False) -> dict[str, Any]:
     return {
         "executionAllowed": bool(readiness.get("executionAllowed")),
         "candidateCodeExecuted": False,
-        "providerCallsMade": False,
+        "providerCallsMade": bool(provider_calls_made),
         "quantumHardwareUsed": False,
         "gateSource": "evaluation_readiness.current_readiness",
         "readinessDigest": object_sha256(readiness),
@@ -253,14 +268,20 @@ def _safety_block(readiness: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def run_offline_council(context: CouncilContext) -> dict[str, Any]:
-    """Run Frame -> Independent positions -> Cross-review -> Arbiter synthesis."""
-    positions = run_specialists(context)
-    reviews = cross_review(context, positions)
-    synthesis = _synthesize(context, positions, reviews)
+def assemble_transcript(
+    context: CouncilContext,
+    *,
+    mode: str,
+    positions: tuple[SeatPosition, ...],
+    reviews: list[dict[str, Any]],
+    synthesis: dict[str, Any],
+    safety: Mapping[str, Any],
+    extra: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Frame one transcript. The caller validates it with :func:`validate_transcript`."""
     transcript: dict[str, Any] = {
         "schemaVersion": SCHEMA_VERSION,
-        "mode": "offline_deterministic",
+        "mode": mode,
         "goal": context.goal,
         "intent": context.intent,
         "task": {
@@ -275,8 +296,26 @@ def run_offline_council(context: CouncilContext) -> dict[str, Any]:
         "positions": [position.to_dict() for position in positions],
         "crossReviews": reviews,
         "synthesis": synthesis,
-        "safety": _safety_block(context.readiness),
+        "safety": dict(safety),
     }
+    if extra:
+        transcript.update(dict(extra))
+    return transcript
+
+
+def run_offline_council(context: CouncilContext) -> dict[str, Any]:
+    """Run Frame -> Independent positions -> Cross-review -> Arbiter synthesis."""
+    positions = run_specialists(context)
+    reviews = cross_review(context, positions)
+    synthesis = synthesize(context, positions, reviews)
+    transcript = assemble_transcript(
+        context,
+        mode="offline_deterministic",
+        positions=positions,
+        reviews=reviews,
+        synthesis=synthesis,
+        safety=_safety_block(context.readiness),
+    )
     return validate_transcript(
         transcript,
         readiness=context.readiness,
@@ -285,10 +324,77 @@ def run_offline_council(context: CouncilContext) -> dict[str, Any]:
     )
 
 
-def _require_text(value: Any, label: str, *, max_chars: int) -> str:
+def _text_problem(value: Any, label: str, *, max_chars: int) -> str | None:
     if not isinstance(value, str) or not value.strip() or len(value) > max_chars:
-        raise LedgerError(f"{label} must be a non-empty string of at most {max_chars} characters.")
+        return f"{label} must be a non-empty string of at most {max_chars} characters."
+    return None
+
+
+def _require_text(value: Any, label: str, *, max_chars: int) -> str:
+    problem = _text_problem(value, label, max_chars=max_chars)
+    if problem is not None:
+        raise LedgerError(problem)
     return value
+
+
+def claim_problem(
+    raw: Any,
+    *,
+    label: str,
+    evidence_packet: Mapping[str, Any] | None,
+    seen_ids: set[str],
+) -> LedgerError | None:
+    """Return the error a claim would raise, or ``None`` when the claim is valid.
+
+    One set of rules decides a rule-based seat's claim, a model seat's claim
+    and an ingested transcript's claim. A model seat records the returned
+    error as the reason its claim was rejected instead of raising it.
+    """
+    if not isinstance(raw, Mapping):
+        return LedgerError(f"{label} must be an object.")
+    claim_id = raw.get("id")
+    if not isinstance(claim_id, str):
+        return LedgerError(f"{label}.id must be a non-empty string of at most 80 characters.")
+    problem = _text_problem(claim_id, f"{label}.id", max_chars=80)
+    if problem is not None:
+        return LedgerError(problem)
+    if claim_id in seen_ids:
+        return LedgerError(f"Duplicate claim id: {claim_id}.")
+    seen_ids.add(claim_id)
+    try:
+        enum_value(raw.get("kind"), _CLAIM_KINDS, f"{label}.kind")
+    except LedgerError as exc:
+        return exc
+    for field, max_chars in (("statement", 1200), ("decisionChanged", 800)):
+        problem = _text_problem(raw.get(field), f"{label}.{field}", max_chars=max_chars)
+        if problem is not None:
+            return LedgerError(problem)
+    principles = raw.get("principles")
+    if not isinstance(principles, list) or not principles:
+        return LedgerError(f"{label}.principles must name at least one principle.")
+    for principle in principles:
+        if principle not in PRINCIPLES:
+            return LedgerError(f"{label} cites unknown principle: {principle}.")
+    evidence = raw.get("evidence")
+    if not isinstance(evidence, list) or not evidence:
+        return DomainInvariantError(
+            f"{label} cites {principles[0]} without evidence; unproven claims must be dropped or marked as gaps."
+        )
+    for ref in evidence:
+        problem = _text_problem(ref, f"{label}.evidence[]", max_chars=400)
+        if problem is not None:
+            return LedgerError(problem)
+        if evidence_packet is not None and ref not in evidence_packet:
+            return DomainInvariantError(f"{label} references unknown evidence key: {ref}.")
+    try:
+        confidence = finite_number(raw.get("confidence"), f"{label}.confidence", minimum=0.0, maximum=1.0)
+    except LedgerError as exc:
+        return exc
+    if confidence < 0 or confidence > 1:
+        return DomainInvariantError(f"{label}.confidence must be between 0 and 1.")
+    if not raw["decisionChanged"].strip():
+        return DomainInvariantError(f"{label} cites a principle without stating the decision it changed.")
+    return None
 
 
 def _validate_claim(
@@ -298,35 +404,9 @@ def _validate_claim(
     evidence_packet: Mapping[str, Any] | None,
     seen_ids: set[str],
 ) -> None:
-    if not isinstance(raw, Mapping):
-        raise LedgerError(f"{label} must be an object.")
-    claim_id = _require_text(raw.get("id"), f"{label}.id", max_chars=80)
-    if claim_id in seen_ids:
-        raise LedgerError(f"Duplicate claim id: {claim_id}.")
-    seen_ids.add(claim_id)
-    enum_value(raw.get("kind"), _CLAIM_KINDS, f"{label}.kind")
-    _require_text(raw.get("statement"), f"{label}.statement", max_chars=1200)
-    decision = _require_text(raw.get("decisionChanged"), f"{label}.decisionChanged", max_chars=800)
-    principles = raw.get("principles")
-    if not isinstance(principles, list) or not principles:
-        raise LedgerError(f"{label}.principles must name at least one principle.")
-    for principle in principles:
-        if principle not in PRINCIPLES:
-            raise LedgerError(f"{label} cites unknown principle: {principle}.")
-    evidence = raw.get("evidence")
-    if not isinstance(evidence, list) or not evidence:
-        raise DomainInvariantError(
-            f"{label} cites {principles[0]} without evidence; unproven claims must be dropped or marked as gaps."
-        )
-    for ref in evidence:
-        _require_text(ref, f"{label}.evidence[]", max_chars=400)
-        if evidence_packet is not None and ref not in evidence_packet:
-            raise DomainInvariantError(f"{label} references unknown evidence key: {ref}.")
-    confidence = finite_number(raw.get("confidence"), f"{label}.confidence", minimum=0.0, maximum=1.0)
-    if confidence < 0 or confidence > 1:
-        raise DomainInvariantError(f"{label}.confidence must be between 0 and 1.")
-    if not decision.strip():
-        raise DomainInvariantError(f"{label} cites a principle without stating the decision it changed.")
+    problem = claim_problem(raw, label=label, evidence_packet=evidence_packet, seen_ids=seen_ids)
+    if problem is not None:
+        raise problem
 
 
 def validate_transcript(
@@ -440,5 +520,8 @@ def validate_transcript(
     normalized = dict(raw)
     normalized["mode"] = mode
     normalized["synthesis"] = {**dict(synthesis), "consensusIsAdvisory": True}
-    normalized["safety"] = _safety_block(readiness)
+    normalized["safety"] = _safety_block(
+        readiness,
+        provider_calls_made=bool(claimed_safety.get("providerCallsMade")),
+    )
     return normalized
