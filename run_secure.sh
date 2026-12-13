@@ -63,8 +63,8 @@ if [[ "$DRY_RUN" == "0" && "$EVAL_ONLY" == "0" && "$ALLOW_PAID" != "1" ]]; then
   exit 2
 fi
 
-# Candidate execution is separately blocked until independent scoring and
-# adversarial isolation gates pass. Check before Docker probes or hidden-key IO.
+# Candidate execution is blocked until every readiness gate passes. Check
+# before Docker probes or hidden-key IO.
 if [[ "$DRY_RUN" == "0" ]]; then
   GATE_REPO="${ALPHAEVOLVE_REPO:-}"
   for ((i = 0; i < ${#ORIGINAL_ARGS[@]}; i++)); do

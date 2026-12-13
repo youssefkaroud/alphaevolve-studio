@@ -110,9 +110,12 @@
     readinessSnapshot = data;
     const allowed = Boolean(data && data.executionAllowed);
     byId("gate-value").textContent = allowed ? "Ready" : "Blocked";
+    const openGates = (Array.isArray(data && data.gates) ? data.gates : []).filter((gate) => !gate.passed);
     byId("gate-note").textContent = allowed
       ? "Terminal execution still needs explicit consent"
-      : "Trusted scoring and isolation checks remain open";
+      : openGates.length
+        ? `Open: ${openGates.map((gate) => gate.label).join(" · ")}`
+        : "Readiness could not be confirmed";
     const pill = byId("readiness-pill");
     pill.textContent = allowed ? "READY" : "BLOCKED";
     pill.className = `status-pill ${allowed ? "status-ready" : "status-blocked"}`;

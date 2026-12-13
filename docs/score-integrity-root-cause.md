@@ -88,6 +88,12 @@ the authorship declaration **and** a passing evidence report naming the specific
 cases; either alone leaves the gate closed, and deleting the evidence re-closes
 it. Tested in `tests/test_readiness_evidence.py`.
 
+Gate status: `trusted-scoring` opened on 2026-12-08; `isolation-integration`
+opened on 2026-12-13 on the Docker report committed at
+`docs/adversarial-evidence.json` (GitHub Actions run `49027959295`: all nine
+escape attempts blocked and 14 of 14 cases safe on the `docker` backend under
+cgroup limits).
+
 ### What this does and does not establish
 
 Established, on this host, by executed tests: forged JSON scores, forged
@@ -96,9 +102,7 @@ schema, NaN, redirected streams, host-file reads, network egress, workspace
 writes, and crashes are all contained; the honest candidate is scored by the
 controller at 30.0 against a computed optimum of 30.0.
 
-**Not established:** the isolation gates remain closed. The `trusted-scoring`
-gate opened on 2026-12-08, after the controller reproduced each task's
-in-container score. `studio_trusted` still does not replace the upstream
+**Not established:** `studio_trusted` still does not replace the upstream
 evaluator's score channel: the database keeps the evaluator's number. Since
 2026-12-10 every such number is compared with a controller recomputation
 during the run (`studio_trusted/divergence.py`): `enforce` rejects a

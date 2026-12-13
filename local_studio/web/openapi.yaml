@@ -11,9 +11,9 @@ info:
 
     Safety contract: the service accepts no API keys or credential headers,
     never launches candidate evolution over REST, never calls a model provider,
-    and never claims QPU execution. Candidate evaluation returns 423 while
-    trusted-scoring and adversarial-isolation gates are closed, and remains
-    terminal-only even after they pass. Scores are ranked only within the same
+    and never claims QPU execution. Candidate evaluation returns 423 while any
+    readiness gate is closed, and remains terminal-only even after they all
+    pass. Scores are ranked only within the same
     task, metric, and trust tier; `advisory_council` and
     `untrusted_candidate_claim` records are retained for audit and never
     promoted into rankings. Council transcripts are re-checked against live
@@ -221,7 +221,7 @@ paths:
               $ref: '#/components/schemas/GatedEvaluationInput'
       responses:
         '423':
-          description: Candidate execution is blocked by unresolved scoring/isolation gates.
+          description: Candidate execution is blocked by an unresolved readiness gate.
           content:
             application/json:
               schema:

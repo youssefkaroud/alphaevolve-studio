@@ -1,7 +1,7 @@
 {
   "backend": {
-    "namespacesAvailable": true,
-    "namespacesReason": "unprivileged user namespaces available",
+    "namespacesAvailable": false,
+    "namespacesReason": "unprivileged user namespaces are unavailable: unshare: write failed /proc/self/uid_map: Operation not permitted",
     "probe": {
       "available": true,
       "blocks_network": true,
@@ -18,11 +18,11 @@
         "tcp_egress": "blocked",
         "udp_egress": "blocked"
       },
-      "limits": "rlimits",
-      "name": "namespaces",
+      "limits": "cgroups",
+      "name": "docker",
       "reason": "probe contained every escape attempt"
     },
-    "requested": "namespaces"
+    "requested": "docker"
   },
   "cases": [
     {

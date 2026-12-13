@@ -85,6 +85,10 @@ class StudioServerHarness:
         environment["GEMINI_API_KEY"] = "test-secret-must-never-be-returned"
         environment["STUDIO_LEDGER_DB"] = str(Path(cls.ledger_dir.name) / "ledger.sqlite3")
         environment.pop("STUDIO_ALLOWED_HOSTS", None)
+        # The readiness the server forwards must be the repository's own, not a
+        # developer's upstream checkout or an evidence override.
+        environment.pop("ALPHAEVOLVE_REPO", None)
+        environment.pop("STUDIO_ADVERSARIAL_EVIDENCE", None)
         cls.process = subprocess.Popen(
             [
                 shutil.which("java"),
@@ -156,6 +160,8 @@ class StudioServerHarness:
         environment["STUDIO_LEDGER_DB"] = str(Path(cls.ledger_dir.name) / "launch-ledger.sqlite3")
         environment.pop("STUDIO_ALLOWED_HOSTS", None)
         environment.pop("STUDIO_FRAME_ANCESTORS", None)
+        environment.pop("ALPHAEVOLVE_REPO", None)
+        environment.pop("STUDIO_ADVERSARIAL_EVIDENCE", None)
         for key, value in (extra_env or {}).items():
             environment[key] = value
         process = subprocess.Popen(

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -17,28 +18,46 @@ import run_task  # noqa: E402
 
 
 class EvaluationReadinessTests(unittest.TestCase):
-    def test_current_gate_is_fail_closed_by_default(self) -> None:
-        result = evaluation_readiness.current_readiness()
-        self.assertFalse(result["executionAllowed"])
+    def test_the_committed_evidence_opens_the_scoring_and_isolation_gates(self) -> None:
+        with mock.patch.dict(os.environ, {evaluation_readiness.EVIDENCE_ENV: ""}):
+            result = evaluation_readiness.current_readiness()
         self.assertFalse(result["providerCallsMade"])
         self.assertEqual(result["mode"], "gated-local-evolution")
         gates = {gate["id"]: gate for gate in result["gates"]}
         # trusted-scoring was approved on 2026-12-08 (3/3 tasks migrated with
         # parity, adversarial matrix passing, enforce as the runner default).
-        # Isolation stays blocked: no Docker-backed run on this host and rlimits
-        # are per-process rather than cgroup caps.
         self.assertTrue(gates["trusted-scoring"]["passed"])
         self.assertEqual(gates["trusted-scoring"]["status"], "ready")
-        self.assertFalse(gates["isolation-integration"]["passed"])
+        # isolation-integration was approved on 2026-12-13, on the Docker report
+        # committed at docs/adversarial-evidence.json.
+        self.assertTrue(gates["isolation-integration"]["passed"], gates["isolation-integration"]["detail"])
+        self.assertEqual(gates["isolation-integration"]["status"], "ready")
+        self.assertIn("docker", gates["isolation-integration"]["detail"])
+        self.assertIn("cgroups", gates["isolation-integration"]["detail"])
+
+    def test_execution_stays_closed_without_docker_and_the_upstream_checkout(self) -> None:
+        with mock.patch.object(evaluation_readiness.shutil, "which", return_value=None), \
+             mock.patch.dict(os.environ, {"ALPHAEVOLVE_REPO": ""}):
+            result = evaluation_readiness.current_readiness()
+        self.assertFalse(result["executionAllowed"])
+        gates = {gate["id"]: gate for gate in result["gates"]}
+        self.assertEqual(gates["docker-runtime"]["status"], "missing")
+        self.assertEqual(gates["official-runner"]["status"], "not-configured")
 
     def test_docker_and_runner_alone_do_not_open_candidate_execution(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             repo = Path(temp_dir)
             (repo / "src").mkdir()
             (repo / "src" / "run.py").write_text("# fixture\n", encoding="utf-8")
-            with mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"):
+            missing = Path(temp_dir) / "no-such-evidence.json"
+            with mock.patch.object(evaluation_readiness, "DEFAULT_EVIDENCE_PATH", missing), \
+                 mock.patch.dict(os.environ, {evaluation_readiness.EVIDENCE_ENV: ""}), \
+                 mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"):
                 result = evaluation_readiness.current_readiness(repo)
         self.assertFalse(result["executionAllowed"], "readiness booleans must remain false until evidence passes")
+        gates = {gate["id"]: gate for gate in result["gates"]}
+        self.assertFalse(gates["isolation-integration"]["passed"])
+        self.assertFalse(gates["trusted-scoring"]["passed"])
 
     def test_all_readiness_requirements_must_pass(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -51,21 +70,39 @@ class EvaluationReadinessTests(unittest.TestCase):
                 result = evaluation_readiness.current_readiness(repo)
         self.assertTrue(result["executionAllowed"])
 
+    def test_the_committed_declarations_allow_execution_once_the_host_is_ready(self) -> None:
+        # The declarations and the committed evidence are what they are; only
+        # the host prerequisites are supplied here.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo = Path(temp_dir)
+            (repo / "src").mkdir()
+            (repo / "src" / "run.py").touch()
+            with mock.patch.dict(os.environ, {evaluation_readiness.EVIDENCE_ENV: ""}), \
+                 mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"):
+                result = evaluation_readiness.current_readiness(repo)
+        self.assertTrue(result["executionAllowed"])
+
     def test_require_ready_exit_is_nonzero_while_gates_are_closed(self) -> None:
         stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
+        with mock.patch.object(evaluation_readiness.shutil, "which", return_value=None), \
+             mock.patch.dict(os.environ, {"ALPHAEVOLVE_REPO": ""}), \
+             contextlib.redirect_stderr(stderr):
             code = evaluation_readiness.main(["--require-ready"])
         self.assertEqual(code, 3)
         self.assertIn("Candidate execution is blocked", stderr.getvalue())
         # The message must name the gates that are actually still blocked, and
         # must not claim a passing gate is holding execution back.
-        self.assertIn("Adversarial isolation integration tests", stderr.getvalue())
+        self.assertIn("Docker runtime availability", stderr.getvalue())
+        self.assertIn("Separate AlphaEvolve checkout", stderr.getvalue())
+        self.assertNotIn("Adversarial isolation integration tests", stderr.getvalue())
         self.assertNotIn("Independent trusted scorer", stderr.getvalue())
 
     def test_runner_gate_blocks_candidate_execution_but_allows_dry_run(self) -> None:
         self.assertIsNone(run_task.validate_candidate_execution_readiness(dry_run=True))
-        with self.assertRaisesRegex(SystemExit, "Candidate execution is blocked"):
-            run_task.validate_candidate_execution_readiness(dry_run=False)
+        with mock.patch.object(evaluation_readiness.shutil, "which", return_value=None), \
+             mock.patch.dict(os.environ, {"ALPHAEVOLVE_REPO": ""}):
+            with self.assertRaisesRegex(SystemExit, "Candidate execution is blocked"):
+                run_task.validate_candidate_execution_readiness(dry_run=False)
 
     def test_direct_runner_eval_only_cannot_bypass_secure_wrapper_gate(self) -> None:
         completed = subprocess.run(

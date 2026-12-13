@@ -121,7 +121,7 @@ class LocalStudioApiTests(StudioServerHarness, unittest.TestCase):
                     stream.close()
             process.wait(timeout=5)
 
-    def test_status_and_readiness_expose_no_key_and_fail_closed(self) -> None:
+    def test_status_and_readiness_expose_no_key_and_stay_gated(self) -> None:
         status, _headers, body = self.get("/api/v1/status")
         self.assertEqual(status, 200)
         status_json = json.loads(body)
@@ -133,10 +133,12 @@ class LocalStudioApiTests(StudioServerHarness, unittest.TestCase):
         readiness = json.loads(body)
         self.assertFalse(readiness["executionAllowed"])
         gates = {item["id"]: item for item in readiness["gates"]}
-        # trusted-scoring is approved; the remaining blocker is isolation, which
-        # keeps executionAllowed false regardless of the scoring gate.
+        # Trusted scoring and adversarial isolation are approved. The server
+        # this test starts has no separate AlphaEvolve checkout, and that is
+        # what keeps executionAllowed false.
         self.assertTrue(gates["trusted-scoring"]["passed"])
-        self.assertFalse(gates["isolation-integration"]["passed"])
+        self.assertTrue(gates["isolation-integration"]["passed"])
+        self.assertEqual(gates["official-runner"]["status"], "not-configured")
 
     def test_request_preview_uses_same_local_conservative_compactor(self) -> None:
         payload = {

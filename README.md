@@ -19,7 +19,8 @@ Independent project. Not affiliated with, endorsed by, or maintained by Google D
 Studio is the workbench around an optimization run: it scaffolds tasks, validates
 them, solves the declarative parts, and records every score with its provenance.
 It deliberately does **not** execute candidate programs — that path is gated and
-stays closed until trusted scoring and adversarial isolation both pass.
+stays closed until trusted scoring and adversarial isolation both pass. Both now
+pass; a host still needs Docker and a separate AlphaEvolve checkout.
 
 ```mermaid
 flowchart LR
@@ -176,7 +177,7 @@ may run. It fails closed, and it reads evidence rather than a constant.
 | Gate | State | Why |
 | :--- | :--- | :--- |
 | `trusted-scoring` | **ready** | 3/3 tasks score on the host, exact parity with each in-container evaluator; every in-container claim is compared with the controller during a run |
-| `isolation-integration` | blocked | Namespaces contain all 14 adversarial cases; the Docker/cgroup boundary has not run |
+| `isolation-integration` | **ready** | Docker and cgroup caps contain all 14 adversarial cases; every escape attempt was blocked |
 | `docker-runtime` | missing | No Docker on this host |
 | `official-runner` | `not-configured` | No separate `ALPHAEVOLVE_REPO` checkout |
 

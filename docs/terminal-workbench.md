@@ -6,7 +6,7 @@
 
 - Python 3.11 or newer.
 - The official AlphaEvolve clone for dry runs; pass it with `--repo` or set `ALPHAEVOLVE_REPO`.
-- Docker is a future execution prerequisite, but `--eval-only` and live candidate runs are currently blocked until trusted-scoring and adversarial-isolation gates pass. The `doctor` command checks for the CLI; only `--probe-docker` contacts the local Docker daemon.
+- Docker is an execution prerequisite. `--eval-only` and live candidate runs are blocked until every readiness gate passes; trusted scoring and adversarial isolation now do, so what is left is Docker on the host and a separate AlphaEvolve checkout. The `doctor` command checks for the CLI; only `--probe-docker` contacts the local Docker daemon.
 - Optional PyYAML for full safe YAML parsing and task-schema checks:
 
   ```bash
@@ -68,7 +68,7 @@ export ALPHAEVOLVE_REPO=/path/to/alphaevolve
 python3 studio.py run tasks/schedule_demo --dry-run
 ```
 
-Both `--eval-only` and live candidate runs are currently stopped by the readiness gate before Docker access or hidden-key input. If trusted scoring and adversarial isolation are later approved, live runs will still require `--allow-paid-model-calls` and the selected provider's key variable. The flag is a consent gate, **not** a spending cap; configure provider-side spending controls separately. The launcher hides interactive key entry but cannot guarantee that upstream runner code will not expose an inherited environment variable.
+Both `--eval-only` and live candidate runs are stopped by the readiness gate before Docker access or hidden-key input until the host has Docker and a separate AlphaEvolve checkout. Live runs still require `--allow-paid-model-calls` and the selected provider's key variable. The flag is a consent gate, **not** a spending cap; configure provider-side spending controls separately. The launcher hides interactive key entry but cannot guarantee that upstream runner code will not expose an inherited environment variable.
 
 ### Providers other than Gemini
 
