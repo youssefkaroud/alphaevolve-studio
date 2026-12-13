@@ -1,0 +1,66 @@
+name: CodeQL
+
+# Static analysis of the Python code, the Java sources and the workflow files.
+# Python and the workflow files need no build. Java is built the way the
+# repository builds it: Maven for the score sidecar, javac for the workbench.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            build-mode: none
+          - language: java
+            build-mode: manual
+          - language: actions
+            build-mode: none
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 17
+        if: matrix.language == 'java'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build the Java sources
+        if: matrix.language == 'java'
+        shell: bash
+        run: |
+          mvn -B --no-transfer-progress -f services/score-service/pom.xml -DskipTests package
+          mkdir -p build/codeql
+          javac -encoding UTF-8 --release 11 --add-modules jdk.httpserver \
+            -d build/codeql \
+            local_studio/src/main/java/org/alphaevolve/studio/local/JsonCodec.java \
+            local_studio/src/main/java/org/alphaevolve/studio/local/LocalStudioServer.java
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"

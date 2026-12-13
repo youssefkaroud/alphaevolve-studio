@@ -2,6 +2,8 @@
 
 `studio.py` is the offline-first command surface for AlphaEvolve Studio. It is a thin local workbench around the existing runner; it does not replace the official AlphaEvolve repository or relax the paid-call interlock.
 
+Every command, every environment variable the code reads, and the usual failures are listed in [`reference.md`](reference.md).
+
 ## Prerequisites
 
 - Python 3.11 or newer.

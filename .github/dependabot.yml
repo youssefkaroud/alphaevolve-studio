@@ -1,0 +1,14 @@
+# Weekly update proposals for the GitHub Actions the workflows use and for the
+# Python dependencies declared in pyproject.toml and the requirements files.
+version: 2
+
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"

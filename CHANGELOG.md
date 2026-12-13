@@ -2,6 +2,14 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The installed command finds its checkout, the workbench opens a browser, and scanning is automated — 2026-12-13
+
+- **An installed `alphaevolve-studio` works in any checkout.** The wheel carried the code only, so a command run from an installed copy looked for `tasks/`, `templates/` and the evidence files next to itself and found none: the catalogue was empty and the two evidence gates read as blocked. `studio_workspace.py` resolves the checkout now: `ALPHAEVOLVE_STUDIO_ROOT` when it is set, the checkout the module lives in, otherwise the first checkout at or above the working directory. `catalog`, `validate` and `doctor` say where they looked when there is no checkout.
+- **The workbench opens itself.** `./run_local_studio.sh` opens the workbench in a browser once the server is listening, and the server prints its address either way. The Windows browser is used on WSL, the desktop browser elsewhere, and nothing over SSH or without a display. `--no-open` and `--open` override that. The key page follows the same rule, and the launcher hands its checkout to the Python helpers, so a server started from another directory still finds the tasks.
+- **One reference page.** `docs/reference.md` lists every command, every environment variable the code reads, and the usual failures.
+- **Automated scanning.** CodeQL analyses the Python code, the Java sources and the workflow files; a `pip-audit` job checks the three requirements files; Dependabot proposes weekly updates for the GitHub Actions and the Python dependencies. Locally, `pip-audit` reported no known vulnerability in any of the three requirements files.
+- Verification: the suite passes under both runners; ruff, mypy and the prose check are clean; `studio.py validate` is 7/7; the wheel was installed into a clean environment and run inside the checkout, in one of its subdirectories, outside it and with `ALPHAEVOLVE_STUDIO_ROOT`; the launcher was exercised with a stand-in JDK on a headless host, with a display, with `--no-open` and on a simulated WSL distribution.
+
 ## Windows through WSL, and the gate reads as a rule — 2026-12-13
 
 - **The workbench runs on Windows through WSL 2.** `studio_platform.py` detects a WSL distribution, its version, and a checkout on a Windows drive mount. `python3 studio.py doctor` reports all three; the `docker-runtime` gate names the Docker Desktop route when Docker is missing on WSL; `tools/secret_entry_server.py --open` opens the key page in the Windows browser. `docs/windows-wsl.md` lists the prerequisites and what differs there. The detection is unit-tested against recorded kernel releases, mount tables and program lookups; it has not been run on Windows hardware. The README's supported-platforms paragraph says so too, and the seat benchmark's excerpt pinned to that paragraph follows it.

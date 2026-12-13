@@ -301,7 +301,8 @@ prototypes/             standalone research demos
 | [docs/project-review.md](docs/project-review.md) | Verified evidence and open gaps |
 | [docs/ai-council-and-scores.md](docs/ai-council-and-scores.md) | Council protocol, trust tiers, surface parity |
 | [docs/local-web-workbench.md](docs/local-web-workbench.md) | REST surface and error shapes |
-| [docs/terminal-workbench.md](docs/terminal-workbench.md) | Command reference |
+| [docs/reference.md](docs/reference.md) | Every command, every environment variable, troubleshooting |
+| [docs/terminal-workbench.md](docs/terminal-workbench.md) | Terminal guide and validation boundaries |
 | [docs/windows-wsl.md](docs/windows-wsl.md) | Running on Windows through WSL 2 |
 | [docs/score-integrity-root-cause.md](docs/score-integrity-root-cause.md) | Why trusted scoring exists |
 | [docs/quantum-genetic-architecture-brief.md](docs/quantum-genetic-architecture-brief.md) | How the search integration fits |
