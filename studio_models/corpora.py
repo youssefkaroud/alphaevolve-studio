@@ -84,6 +84,7 @@ PROJECT_SLICES: dict[str, tuple[str, ...]] = {
         "studio_isolation/*.py",
         "docs/score-integrity-root-cause.md",
         "docs/adversarial-evidence.json",
+        "docs/adversarial-evidence-ubuntu-24.04.json",
         "tests/test_studio_trusted.py",
         "tests/test_trusted_wiring.py",
         "tests/test_readiness_evidence.py",
