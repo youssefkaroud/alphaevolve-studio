@@ -178,8 +178,10 @@ PASSAGES: tuple[Passage, ...] = (
         "CI runs the suite on Linux with Python 3.11 and 3.15 and Temurin 17. The CLI, ledger, and "
         "solvers are plain Python. The web workbench needs a JDK 11+ and is started by Bash scripts. "
         "The namespaces isolation backend needs Linux user namespaces; the Docker backend is the "
-        "portable path and has run in GitHub Actions on two Docker Engine versions. "
-        "Windows and macOS are untested.",
+        "portable path and has run in GitHub Actions on two Docker Engine versions. On Windows the "
+        "workbench runs in WSL 2, from a checkout in the Linux filesystem; "
+        "[docs/windows-wsl.md](docs/windows-wsl.md) lists what to install there and what differs. "
+        "Native Windows and macOS are untested.",
         standalone=(
             "CI runs the suite on Linux with Python 3.11 and 3.15 and Temurin 17. The CLI, ledger, and "
             "solvers are plain Python. The web workbench needs a JDK 11+ and is started by Bash scripts. The "
@@ -267,8 +269,8 @@ PASSAGES: tuple[Passage, ...] = (
     Passage(
         "safety",
         "README.md",
-        "- **Candidate execution is blocked.** `--trusted-scoring` defaults to `enforce`; a non-dry "
-        "run refuses to continue when the controller cannot confirm a score. - **A forged score never "
+        "- **Candidate execution is gated, not assumed.** `--trusted-scoring` defaults to `enforce`; "
+        "a non-dry run refuses to continue when the controller cannot confirm a score. - **A forged score never "
         "enters the database.** During a run the evaluator's claim is compared with the controller's "
         "recomputed score for the seed and for every candidate; in `enforce` mode a claim the "
         "controller does not confirm is rejected and the run exits with status 3. - **No credentials "

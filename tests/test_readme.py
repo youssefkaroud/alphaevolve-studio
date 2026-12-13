@@ -131,12 +131,17 @@ class ClaimTests(unittest.TestCase):
                 self.assertIn(f"`{gate_id}`", text, f"README does not mention {gate_id}")
                 self.assertIn(status, text, f"README does not show status {status} for {gate_id}")
 
-    def test_execution_is_described_as_blocked_while_blocked(self) -> None:
-        import evaluation_readiness
+    def test_execution_is_described_as_gated_on_every_check(self) -> None:
+        """The README states the rule, not a verdict on the host that wrote it.
 
-        if evaluation_readiness.current_readiness()["executionAllowed"]:
-            self.skipTest("execution is allowed; the README's framing should change")
-        self.assertIn("blocked", _readme().lower())
+        ``executionAllowed`` is true only when all four checks pass, so a README
+        that called execution open, or called it stopped, would be wrong on some
+        host. The rule is right on every host.
+        """
+        text = _readme()
+        self.assertIn("`executionAllowed` turns `true` when all four checks", text)
+        self.assertIn("It fails closed", text)
+        self.assertNotIn("Candidate execution is blocked", text)
 
     def test_no_first_person_narration(self) -> None:
         prose = re.sub(r"```.*?```", "", _readme(), flags=re.S)

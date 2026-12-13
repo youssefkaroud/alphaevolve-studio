@@ -26,10 +26,15 @@ import html
 import http.server
 import os
 import secrets
+import sys
 import threading
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import studio_platform  # noqa: E402
 
 #: The provider choices, and the environment variable each one is stored in.
 #: These are the names ``run_secure.sh`` reads.
@@ -457,6 +462,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT), help="where the key is stored")
     parser.add_argument("--minutes", type=float, default=30.0, help="how long the page stays open")
+    parser.add_argument("--open", action="store_true", help="open the page in a browser: the Windows one on WSL")
     arguments = parser.parse_args(argv)
 
     state = State(
@@ -466,11 +472,27 @@ def main(argv: list[str] | None = None) -> int:
     )
     server = build_server(state, arguments.host, arguments.port)
     host, port = str(server.server_address[0]), int(server.server_address[1])
+    address = f"[{host}]" if ":" in host else host
+    url = f"http://{address}:{port}/"
     if host not in ("127.0.0.1", "::1", "localhost"):
         print(f"warning: the page is reachable from anything that can reach {host}:{port}.", flush=True)
-    print(f"API key entry page: http://{host}:{port}/", flush=True)
+    print(f"API key entry page: {url}", flush=True)
     print(f"Entry code: {state.code}", flush=True)
     print(f"The key will be stored in {state.output} (mode 0600).", flush=True)
+    if studio_platform.on_windows_drive(state.output):
+        print(
+            "warning: that path is on a Windows drive mount, which keeps no file modes; "
+            "the key file will not be private to you there.",
+            flush=True,
+        )
+    if studio_platform.is_wsl():
+        print("WSL: open that address in the Windows browser; WSL forwards localhost to it.", flush=True)
+    if arguments.open:
+        started = studio_platform.open_url(url)
+        print(
+            f"Opened the page with {started}." if started else "No browser could be started; open the address by hand.",
+            flush=True,
+        )
 
     serving = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.25}, daemon=True)
     serving.start()
