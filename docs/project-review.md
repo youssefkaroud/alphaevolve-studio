@@ -100,7 +100,7 @@ Two smaller questions were settled by running them:
 - **`cache_dir` in `pytest.ini` is registered.** pytest's cache provider registers the option in every version the project supports (`pytest>=8,<10`); `pytest tests` raises no warning, and the option is in the parser's table under pytest 9.2.0. `Unknown config option: cache_dir` appears only when that plugin is switched off with `-p no:cacheprovider`, which nothing in the repository does. No change was made.
 - **`ruff format` is enforced, and a blanket reformat was not free.** On 2026-12-13 `ruff format` reformatted 76 of 144 files (+755/−930 lines), and the lint workflow now runs `ruff format --check .` after `ruff check`. It touches no Markdown, so the seat benchmark's excerpts stay pinned to their documents. The formatter puts two blank lines before `# EVOLVE-BLOCK-END` in the task programs, and five tests in `tests/test_task_scorers.py` rigged a candidate by exact text that included that marker; `_rig_interval` now replaces the candidate's return statement alone. The linter and the formatter are both gates.
 
-The seat clarity benchmark (`studio_models/`) was added after this review and is not in the table above. It runs in GitHub Actions, and its results are in [`CHANGELOG.md`](../CHANGELOG.md).
+The seat clarity benchmark (`studio_models/`) was added after this review and is not in the table above. It runs in GitHub Actions, and its results are in [`CHANGELOG.md`](../CHANGELOG.md). Its `fewshot` protocol, which had not been measured on the revised benchmark, was measured on 2026-12-13 together with `direct`, `explain` and `quote`; the numbers are in `CHANGELOG.md`.
 
 ## Principles applied → concrete decision changed
 

@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -69,6 +70,18 @@ class PageTests(unittest.TestCase):
 
     def _valid(self, **changes: str) -> dict[str, str]:
         return {"token": "token-abc", "code": "123456", "provider": "gemini", "key": KEY, **changes}
+
+    def _wait_for(self, condition, what: str) -> None:
+        """Wait for what the server does after it has sent a response.
+
+        The handler writes the response first and only then logs the request
+        and closes the page, so a client that holds the response has not
+        necessarily got either yet.
+        """
+        deadline = time.monotonic() + 5
+        while not condition() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(condition(), f"the server did not {what} within five seconds")
 
     def test_the_page_asks_for_a_hidden_key(self) -> None:
         status, body = self._get()
@@ -189,7 +202,7 @@ class PageTests(unittest.TestCase):
         status, body = self._post(**self._valid(code="000000"))
         self.assertEqual(status, 429)
         self.assertIn("Page closed", body)
-        self.assertTrue(self.state.done.is_set())
+        self._wait_for(self.state.done.is_set, "close the page after too many wrong codes")
         # Not even the right code is accepted afterwards.
         self.assertEqual(self._post(**self._valid())[0], 409)
         self.assertIn("Page closed", self._get()[1])
@@ -222,7 +235,7 @@ class PageTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.output.parent.stat().st_mode), 0o700)
         self.assertEqual(self.state.stored, "GEMINI_API_KEY")
-        self.assertTrue(self.state.done.is_set())
+        self._wait_for(self.state.done.is_set, "close the page after storing the key")
         # A second key does not replace the first, and the page says it is closed.
         status, body = self._post(**self._valid(provider="openai", key="sk-second-key-value"))
         self.assertEqual(status, 409)
@@ -233,10 +246,14 @@ class PageTests(unittest.TestCase):
     def test_the_key_is_never_logged(self) -> None:
         self.assertEqual(self._get()[0], 200)
         self.assertEqual(self._post(**self._valid())[0], 200)
+        self._wait_for(lambda: len(self.log) >= 2, "log the two requests")
         self.assertEqual(self.log, ["GET / 200", "POST / 200"])
         self.assertNotIn(KEY, "\n".join(self.log))
-        # A key pasted into the address by mistake is not logged either.
+        # A key pasted into the address by mistake is not logged either, and
+        # the line for that request is written before it is checked.
         self._get(f"/?leaked={KEY}")
+        self._wait_for(lambda: len(self.log) >= 3, "log the third request")
+        self.assertEqual(self.log[2], "GET / 200")
         self.assertNotIn(KEY, "\n".join(self.log))
 
     def test_the_file_keeps_other_lines_and_replaces_an_earlier_key(self) -> None:

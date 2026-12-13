@@ -42,7 +42,7 @@ The task is an integration fixture, not a matched study of genetic search versus
 
 - Preserve task constraints and scoring outside candidate-controlled code; do not use a candidate's self-reported score as trusted evidence.
 - Keep model-driven runs on the terminal wrapper with hidden-key handling and explicit per-run paid-call consent.
-- Candidate execution stays blocked until trusted scoring and adversarial isolation are approved and the host has Docker and a separate AlphaEvolve checkout.
+- Candidate execution stays blocked until every readiness gate passes: trusted scoring and adversarial isolation are approved, and the host still needs Docker and a separate AlphaEvolve checkout.
 - Record task/config version, seed, method, and resource settings when comparing algorithms.
 - For future comparisons, use paired seeds, equal objective-evaluation budgets, strong classical baselines, feasibility checks, and report failures and variance.
 - Any future QPU support requires a distinct opt-in, provider review, data review, cost limit, cancellation path, and hardware-versus-simulator reporting.

@@ -7,7 +7,7 @@ This folder contains a Postman v2.1 collection for the local Studio REST API (`A
 | Area | Checks |
 | --- | --- |
 | Response boundary (all requests) | `X-Content-Type-Options: nosniff` (collection-level test) |
-| Readiness & health | `GET /api/v1/readiness` mirrors `evaluation_readiness.py` (both gates closed); `GET /api/v1/health/summary` rolls up recorded runs |
+| Readiness & health | `GET /api/v1/readiness` mirrors `evaluation_readiness.py` (the gate state of the host it runs on); `GET /api/v1/health/summary` rolls up recorded runs |
 | Static validation & preview | `POST /validate` on `interval_scheduling_qaoa`; `POST /request-preview` keeps execution terminal-only |
 | Credential & gate refusal | Credential fields are rejected (`400`); `/evaluations` stays `423`; `executionAllowed=true` run claims are refused (`422`) |
 | Servers & idempotency | `PUT /api/v1/servers/{serverKey}` upsert; `POST /api/v1/runs` replay returns the same run with `idempotentReplay: true`; changed content under the same key returns `409` |
@@ -51,7 +51,7 @@ npx --yes @redocly/cli@2.87.0 lint --extends minimal \
   local_studio/web/openapi.yaml
 ```
 
-The one skipped style rule is intentional: `/evaluations` has no success response by design — it returns HTTP 423 while safety gates are closed, and remains terminal-only if they later pass.
+The one skipped style rule is intentional: `/evaluations` has no success response by design — it returns HTTP 423 while the execution gate is closed, and remains terminal-only if it later passes.
 
 Three complementary layers keep spec and runtime aligned:
 
