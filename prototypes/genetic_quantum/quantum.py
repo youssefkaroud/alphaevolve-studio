@@ -186,9 +186,7 @@ def evaluate_qaoa(
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ValueError("seed must be an integer")
     if backend.kind == "hardware" and not hardware_authorized:
-        raise HardwareAuthorizationRequired(
-            "hardware execution is disabled; require separate explicit QPU consent"
-        )
+        raise HardwareAuthorizationRequired("hardware execution is disabled; require separate explicit QPU consent")
 
     result = backend.evaluate(graph, parameters, shots=shots, seed=seed)
     if result.backend_kind != backend.kind or result.backend_name != backend.backend_name:
@@ -201,10 +199,7 @@ def evaluate_qaoa(
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             raise ValueError("measurement counts must be non-negative integers")
         cut_value(bitstring, graph)
-    measured_mean = sum(
-        count * cut_value(bitstring, graph)
-        for bitstring, count in result.counts.items()
-    ) / shots
+    measured_mean = sum(count * cut_value(bitstring, graph) for bitstring, count in result.counts.items()) / shots
     if not math.isclose(measured_mean, result.sampled_mean_cut, rel_tol=1e-9, abs_tol=1e-9):
         raise ValueError("sampled_mean_cut is inconsistent with returned counts")
     return result
@@ -276,11 +271,9 @@ class StatevectorSimulator:
             index = bisect.bisect_left(cumulative, rng.random())
             bitstring = bitstrings[min(index, dimension - 1)]
             counts[bitstring] = counts.get(bitstring, 0) + 1
-        sampled_mean = sum(
-            count * costs[index]
-            for index, bits in enumerate(bitstrings)
-            if (count := counts.get(bits, 0))
-        ) / shots
+        sampled_mean = (
+            sum(count * costs[index] for index, bits in enumerate(bitstrings) if (count := counts.get(bits, 0))) / shots
+        )
         return QAOAEvaluation(
             backend_name=self.backend_name,
             backend_kind=self.kind,
@@ -291,9 +284,7 @@ class StatevectorSimulator:
         )
 
 
-def grid_search_qaoa_p1(
-    graph: MaxCutGraph, *, grid_size: int = 16
-) -> QAOAGridSearchResult:
+def grid_search_qaoa_p1(graph: MaxCutGraph, *, grid_size: int = 16) -> QAOAGridSearchResult:
     """Find the best p=1 angles on a finite local classical-simulation grid.
 
     The sweep searches ``gamma`` in [0, 2π) and ``beta`` in [0, π), scoring

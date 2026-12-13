@@ -98,9 +98,7 @@ class GuardConfig:
             mode=str(payload["mode"]),
             task_dir=Path(str(payload["taskDir"])),
             task_name=str(payload["taskName"]),
-            report_path=(
-                Path(str(payload["reportPath"])) if payload.get("reportPath") else None
-            ),
+            report_path=(Path(str(payload["reportPath"])) if payload.get("reportPath") else None),
             wall_seconds=int(payload.get("wallSeconds", MAX_WALL_SECONDS)),
             memory_bytes=int(payload.get("memoryBytes", 512 * 1024 * 1024)),
             probe=bool(payload.get("probe", True)),
@@ -166,14 +164,9 @@ def verify_claim(
         reason = "the evaluator returned a claim that is not a mapping of metrics"
     elif comparison["suspicious"]:
         claimed = comparison["inContainerScores"].get(trusted.primary_metric)
-        reason = (
-            f"in-container {trusted.primary_metric}={claimed} exceeds the controller "
-            f"score {trusted.primary_value}"
-        )
+        reason = f"in-container {trusted.primary_metric}={claimed} exceeds the controller score {trusted.primary_value}"
     elif not trusted.feasible:
-        reason = "the controller could not confirm the score: " + (
-            trusted.failure or "the solution is infeasible"
-        )
+        reason = "the controller could not confirm the score: " + (trusted.failure or "the solution is infeasible")
     rejected = config.mode == "enforce" and reason is not None
     return {
         "task": config.task_name,
@@ -247,9 +240,7 @@ def install_guard(evaluator_cls: type, config: GuardConfig | Mapping[str, Any], 
         try:
             scores, artifacts = outcome
         except (TypeError, ValueError) as error:
-            raise rejection_cls(
-                "divergence guard: the evaluator returned an unexpected result shape"
-            ) from error
+            raise rejection_cls("divergence guard: the evaluator returned an unexpected result shape") from error
         record = verify_claim(code, scores, config)
         with lock:
             print(

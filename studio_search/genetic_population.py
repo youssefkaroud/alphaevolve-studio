@@ -45,9 +45,7 @@ class GeneticPopulationDatabase:
         for program in initial_population:
             self.register_program(program)
         if not self._population:
-            raise ValueError(
-                f"initial population has no finite score for main metric {main_metric_name!r}"
-            )
+            raise ValueError(f"initial population has no finite score for main metric {main_metric_name!r}")
 
     def register_program(self, program: Any) -> None:
         """Add a scored offspring, preserve elites, and cap the population."""
@@ -94,10 +92,7 @@ class GeneticPopulationDatabase:
             winner = self._rng.choice(winners)
             selected.append(winner)
             available.remove(winner)
-        return [
-            dataclasses.replace(program, sampled_from="genetic_population", island_index=0)
-            for program in selected
-        ]
+        return [dataclasses.replace(program, sampled_from="genetic_population", island_index=0) for program in selected]
 
     def get_best_program(self) -> Any:
         """Return the highest-scoring program for AlphaEvolve's main metric."""
@@ -145,7 +140,7 @@ class GeneticPopulationDatabase:
         """Keep fixed elites and fill remaining slots by fitness tournaments."""
         ranked = sorted(candidates, key=self._fitness, reverse=True)
         elites = ranked[: self._elite_count]
-        pool = ranked[self._elite_count:]
+        pool = ranked[self._elite_count :]
         survivors: list[Any] = []
         remaining_slots = self._population_size - len(elites)
         while pool and len(survivors) < remaining_slots:

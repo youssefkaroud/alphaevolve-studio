@@ -160,9 +160,7 @@ def _walk(element: ElementTree.Element, depth: int, budget: _Budget, *, max_dept
 
 def _check_text(value: str, where: str) -> str:
     if _CONTROL_RE.search(value):
-        raise XmlBackboneError(
-            f"{where} contains a control character that XML 1.0 cannot represent; use JSON or TOON."
-        )
+        raise XmlBackboneError(f"{where} contains a control character that XML 1.0 cannot represent; use JSON or TOON.")
     return value
 
 
@@ -172,11 +170,7 @@ def _escape_text(value: str) -> str:
 
 def _escape_attr(value: str) -> str:
     return (
-        _escape_text(value)
-        .replace('"', "&quot;")
-        .replace("\n", "&#10;")
-        .replace("\r", "&#13;")
-        .replace("\t", "&#9;")
+        _escape_text(value).replace('"', "&quot;").replace("\n", "&#10;").replace("\r", "&#13;").replace("\t", "&#9;")
     )
 
 
@@ -269,7 +263,7 @@ def _render_document(
         if key in skipped:
             continue
         if key in _SECTION_KEYS and isinstance(value, (Mapping, list, tuple)):
-            lines.append(f'  <section{_attrs([("name", key)])}>')
+            lines.append(f"  <section{_attrs([('name', key)])}>")
             lines.extend(_render_children(value, 2, indent))
             lines.append("  </section>")
             continue
@@ -388,8 +382,16 @@ def render_council_prompt(pack: Mapping[str, Any], *, indent: int = 2) -> str:
         "council-prompt",
         attrs,
         pack,
-        skip=("format", "intent", "taskName", "orchestration", "providerCallsMade",
-              "apiKeyRequired", "candidateCodeExecuted", "markdown"),
+        skip=(
+            "format",
+            "intent",
+            "taskName",
+            "orchestration",
+            "providerCallsMade",
+            "apiKeyRequired",
+            "candidateCodeExecuted",
+            "markdown",
+        ),
         indent=indent,
     )
 

@@ -92,8 +92,7 @@ def inspect_payload(
                     raise AspectBoundaryError(f"{location} object keys must be strings.")
                 if check_credentials and is_forbidden_key(key):
                     raise AspectBoundaryError(
-                        f"{location} contains a credential or command field ({key}); "
-                        "remove it before sending.",
+                        f"{location} contains a credential or command field ({key}); remove it before sending.",
                         status=400,
                         code="credential_rejected",
                     )

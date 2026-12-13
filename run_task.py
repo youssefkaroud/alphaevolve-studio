@@ -45,26 +45,14 @@ def validate_program(program: Path) -> None:
     lines = source.splitlines()
     start_lines = [index for index, line in enumerate(lines) if line.strip() == start_marker]
     end_lines = [index for index, line in enumerate(lines) if line.strip() == end_marker]
-    if (
-        source.count(start_marker) != 1
-        or source.count(end_marker) != 1
-        or len(start_lines) != 1
-        or len(end_lines) != 1
-    ):
+    if source.count(start_marker) != 1 or source.count(end_marker) != 1 or len(start_lines) != 1 or len(end_lines) != 1:
         raise SystemExit(f"{program} must contain exactly one standalone EVOLVE block.")
     if start_lines[0] >= end_lines[0]:
         raise SystemExit(f"{program} has an incorrectly ordered EVOLVE block.")
-    if not any(
-        line.strip() and not line.lstrip().startswith("#")
-        for line in lines[start_lines[0] + 1:end_lines[0]]
-    ):
+    if not any(line.strip() and not line.lstrip().startswith("#") for line in lines[start_lines[0] + 1 : end_lines[0]]):
         raise SystemExit(f"{program} has an empty EVOLVE block.")
 
-    defines_evaluate = any(
-        isinstance(node, ast.FunctionDef)
-        and node.name == "evaluate"
-        for node in tree.body
-    )
+    defines_evaluate = any(isinstance(node, ast.FunctionDef) and node.name == "evaluate" for node in tree.body)
     if not defines_evaluate:
         raise SystemExit(f"{program} must define a top-level evaluate() function.")
 
@@ -124,10 +112,10 @@ def update_budget_text(text: str, budget: int) -> str:
     if header is None:
         raise ValueError("Could not find the top-level budget section in task.yaml")
 
-    remainder = text[header.end():]
+    remainder = text[header.end() :]
     next_section = re.search(r"(?m)^[A-Za-z_][A-Za-z0-9_-]*:", remainder)
     block_end = header.end() + next_section.start() if next_section else len(text)
-    block = text[header.end():block_end]
+    block = text[header.end() : block_end]
     lines = block.splitlines(keepends=True)
 
     parsed_lines = []
@@ -152,11 +140,7 @@ def update_budget_text(text: str, budget: int) -> str:
         raise ValueError("Missing top-level budget fields")
 
     target_key = re.compile(rf"^{re.escape(base_indent)}num_llm_calls[ \t]*:")
-    target_indices = [
-        index
-        for index, (body, _ending) in enumerate(parsed_lines)
-        if target_key.match(body)
-    ]
+    target_indices = [index for index, (body, _ending) in enumerate(parsed_lines) if target_key.match(body)]
     if len(target_indices) != 1:
         raise ValueError("Expected exactly one direct budget.num_llm_calls field")
 
@@ -171,7 +155,7 @@ def update_budget_text(text: str, budget: int) -> str:
         raise ValueError("Malformed budget.num_llm_calls value")
     parsed_lines[target_index] = (f"{value.group(1)}{budget}{value.group(3)}", ending)
     updated = "".join(updated_body + updated_ending for updated_body, updated_ending in parsed_lines)
-    return text[:header.end()] + updated + text[block_end:]
+    return text[: header.end()] + updated + text[block_end:]
 
 
 def patch_budget(source: Path, budget: int) -> None:
@@ -201,17 +185,14 @@ def patch_request_context(source: Path) -> None:
     text = source.read_text(encoding="utf-8")
     anchor = "      llm_sample = await llm.generate_async(prompt)"
     if text.count(anchor) != 1 or text.count("import traceback") != 1:
-        raise SystemExit(
-            "Unsupported upstream prompt-to-model path; request context was not patched."
-        )
+        raise SystemExit("Unsupported upstream prompt-to-model path; request context was not patched.")
     text = text.replace("import traceback", "import traceback\nfrom pathlib import Path", 1)
     replacement = (
         "      context_path = Path(__file__).resolve().parent / 'studio_request_context.txt'\n"
         "      if context_path.is_file():\n"
         "        request_context = context_path.read_text(encoding='utf-8')\n"
         "        if request_context:\n"
-        "          prompt = prompt + '\\n\\n# Additional context\\n' + request_context\n"
-        + anchor
+        "          prompt = prompt + '\\n\\n# Additional context\\n' + request_context\n" + anchor
     )
     updated = text.replace(anchor, replacement, 1)
     try:
@@ -265,9 +246,7 @@ def _run_trusted_scoring(
         message = f"Trusted scoring skipped: {error}"
         print(message, file=sys.stderr)
         if mode == "enforce":
-            raise SystemExit(
-                "Refusing to run with --trusted-scoring enforce: " + str(error)
-            ) from error
+            raise SystemExit("Refusing to run with --trusted-scoring enforce: " + str(error)) from error
         return {"requested": mode, "applied": False, "reason": str(error)}
 
     candidate_source = program.read_text(encoding="utf-8")
@@ -398,9 +377,7 @@ def patch_divergence_guard(
 
     text = source.read_text(encoding="utf-8")
     if "class DockerEvaluator(" not in text or "from components import exceptions" not in text:
-        raise SystemExit(
-            "Unsupported upstream evaluator layout; the divergence guard was not installed."
-        )
+        raise SystemExit("Unsupported upstream evaluator layout; the divergence guard was not installed.")
 
     wall_seconds = timeout + 60
     if wall_seconds > MAX_WALL_SECONDS:
@@ -465,21 +442,26 @@ def patch_genetic_candidate_search(
         raise SystemExit("Studio genetic candidate-search adapter is missing.")
     components_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(population_source, components_dir / "studio_genetic_population.py")
-    shim = "\n".join([
-        "from components.studio_genetic_population import GeneticPopulationDatabase as _GeneticPopulationDatabase",
-        "",
-        "",
-        "class GeneticPopulationDatabase(_GeneticPopulationDatabase):",
-        "    def __init__(self, initial_population, main_metric_name):",
-        "        super().__init__(",
-        "            initial_population,",
-        "            main_metric_name,",
-        f"            population_size={settings.population_size},",
-        f"            tournament_size={settings.tournament_size},",
-        f"            elite_count={settings.elite_count},",
-        f"            seed={settings.seed},",
-        "        )",
-    ]) + "\n"
+    shim = (
+        "\n".join(
+            [
+                "from components.studio_genetic_population import GeneticPopulationDatabase as _GeneticPopulationDatabase",
+                "",
+                "",
+                "class GeneticPopulationDatabase(_GeneticPopulationDatabase):",
+                "    def __init__(self, initial_population, main_metric_name):",
+                "        super().__init__(",
+                "            initial_population,",
+                "            main_metric_name,",
+                f"            population_size={settings.population_size},",
+                f"            tournament_size={settings.tournament_size},",
+                f"            elite_count={settings.elite_count},",
+                f"            seed={settings.seed},",
+                "        )",
+            ]
+        )
+        + "\n"
+    )
     shim_path = components_dir / "studio_genetic_database.py"
     shim_path.write_text(shim, encoding="utf-8")
 
@@ -494,31 +476,37 @@ def patch_genetic_candidate_search(
         1,
     )
 
-    database_registry = "\n".join([
-        "_DATABASES = {",
-        "    configuration.DatabaseType.GREEDY: evolution_database.GreedyDatabase,",
-        "    configuration.DatabaseType.GREEDY_AND_ISLANDS: (",
-        "        evolution_database.GreedyAndIslandsDatabase",
-        "    ),",
-        "}",
-    ])
-    genetic_registry = "\n".join([
-        "_DATABASES = {",
-        "    configuration.DatabaseType.GREEDY: studio_genetic_database.GeneticPopulationDatabase,",
-        "    configuration.DatabaseType.GREEDY_AND_ISLANDS: studio_genetic_database.GeneticPopulationDatabase,",
-        "}",
-    ])
+    database_registry = "\n".join(
+        [
+            "_DATABASES = {",
+            "    configuration.DatabaseType.GREEDY: evolution_database.GreedyDatabase,",
+            "    configuration.DatabaseType.GREEDY_AND_ISLANDS: (",
+            "        evolution_database.GreedyAndIslandsDatabase",
+            "    ),",
+            "}",
+        ]
+    )
+    genetic_registry = "\n".join(
+        [
+            "_DATABASES = {",
+            "    configuration.DatabaseType.GREEDY: studio_genetic_database.GeneticPopulationDatabase,",
+            "    configuration.DatabaseType.GREEDY_AND_ISLANDS: studio_genetic_database.GeneticPopulationDatabase,",
+            "}",
+        ]
+    )
     if text.count(database_registry) != 1:
         raise SystemExit("Unsupported upstream database registry; genetic adapter was not installed.")
     text = text.replace(database_registry, genetic_registry, 1)
 
-    prompt_anchor = "\n".join([
-        "    prompt = prompt_sampler.sample_prompt(",
-        "        problem_description,",
-        "        root_individual,",
-        "        previous_individuals,",
-        "    )",
-    ])
+    prompt_anchor = "\n".join(
+        [
+            "    prompt = prompt_sampler.sample_prompt(",
+            "        problem_description,",
+            "        root_individual,",
+            "        previous_individuals,",
+            "    )",
+        ]
+    )
     genetic_prompt = (
         "\n\nStudio genetic candidate search is enabled. Treat the selected root "
         "program as the primary parent and the other selected population members "
@@ -537,6 +525,7 @@ def patch_genetic_candidate_search(
         raise SystemExit(f"Studio genetic candidate-search adapter did not compile: {exc}") from exc
     alpha_evolve_source.write_text(text, encoding="utf-8")
 
+
 def validate_run_authorization(
     *,
     dry_run: bool,
@@ -552,16 +541,12 @@ def validate_run_authorization(
     if dry_run or eval_only:
         return
     if not allow_paid_model_calls:
-        raise SystemExit(
-            "Live model runs require --allow-paid-model-calls; this is not a "
-            "spending cap."
-        )
+        raise SystemExit("Live model runs require --allow-paid-model-calls; this is not a spending cap.")
     if not api_key:
         if provider == "gemini":
             raise SystemExit("GEMINI_API_KEY is absent from the environment.")
         raise SystemExit(
-            f"{api_key_env} is absent from the environment "
-            f"(provider '{provider}'; set it or pass --api-key-env NAME)."
+            f"{api_key_env} is absent from the environment (provider '{provider}'; set it or pass --api-key-env NAME)."
         )
 
 
@@ -599,7 +584,9 @@ def main() -> None:
     parser.add_argument("--eval-memory", default="512m", help="Docker memory limit, for example 512m or 4g")
     parser.add_argument("--timeout", type=int, default=14400, help="Whole-run wall-clock limit in seconds")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--eval-only", action="store_true", help="Evaluate the seed only (blocked until readiness gates pass)")
+    parser.add_argument(
+        "--eval-only", action="store_true", help="Evaluate the seed only (blocked until readiness gates pass)"
+    )
     parser.add_argument(
         "--trusted-scoring",
         choices=("off", "report", "enforce"),
@@ -764,9 +751,7 @@ def main() -> None:
                 search_config.candidate_search,
             )
         if selected_request_context and not args.eval_only:
-            (temp_src / "studio_request_context.txt").write_text(
-                selected_request_context, encoding="utf-8"
-            )
+            (temp_src / "studio_request_context.txt").write_text(selected_request_context, encoding="utf-8")
             patch_request_context(temp_src / "alpha_evolve.py")
         shutil.copy2(program, temp_src / "program.py")
         shutil.copy2(config, temp_src / "task.yaml")
@@ -782,7 +767,9 @@ def main() -> None:
         # one resolved key under STUDIO_MODEL_API_KEY) are re-added.
         environment = studio_aspects.scrub_environment(os.environ)
         environment.update(provider.environment_overrides(api_key))
-        environment["PYTHONPATH"] = str(temp_src) + (os.pathsep + environment["PYTHONPATH"] if environment.get("PYTHONPATH") else "")
+        environment["PYTHONPATH"] = str(temp_src) + (
+            os.pathsep + environment["PYTHONPATH"] if environment.get("PYTHONPATH") else ""
+        )
         if args.eval_only:
             sys.path.insert(0, str(temp_src))
             from components.evaluator_client import DockerEvaluator
@@ -801,9 +788,7 @@ def main() -> None:
             except Exception as exc:
                 if rejection is None or not isinstance(exc, rejection):
                     raise
-                raise SystemExit(
-                    f"Trusted scoring ({args.trusted_scoring}): {exc}; see {divergence_report}"
-                ) from exc
+                raise SystemExit(f"Trusted scoring ({args.trusted_scoring}): {exc}; see {divergence_report}") from exc
             print(json.dumps({"scores_to_maximize": scores, "output_artifacts": artifacts}, indent=2))
             return
 

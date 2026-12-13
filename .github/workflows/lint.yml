@@ -1,7 +1,7 @@
 name: Lint and type check
 
-# Ruff and mypy, with the configuration in pyproject.toml. The tools are
-# pinned there, so a local run and this job agree.
+# Ruff (linter and formatter) and mypy, with the configuration in
+# pyproject.toml. The tools are pinned there, so a local run and this job agree.
 
 on:
   push:
@@ -33,6 +33,9 @@ jobs:
 
       - name: Lint
         run: python -m ruff check . --output-format concise
+
+      - name: Check formatting
+        run: python -m ruff format --check . --output-format concise
 
       - name: Type-check
         run: python -m mypy

@@ -172,9 +172,7 @@ class NamespaceBoundaryTests(unittest.TestCase):
 
     def test_cannot_signal_or_see_host_processes(self) -> None:
         result = self._run(
-            "import os\n"
-            "pids = [p for p in os.listdir('/proc') if p.isdigit()]\n"
-            "print('visible', len(pids))\n"
+            "import os\npids = [p for p in os.listdir('/proc') if p.isdigit()]\nprint('visible', len(pids))\n"
         )
         self.assertTrue(result.ok, result.outcome.stderr)
         # A PID namespace shows only this process (and any it spawns).
@@ -223,9 +221,7 @@ class NamespaceBoundaryTests(unittest.TestCase):
 
     def test_output_is_capped(self) -> None:
         policy = IsolationPolicy(wall_seconds=15, cpu_seconds=10, output_bytes=4096)
-        result = self._run(
-            "import sys\nsys.stdout.write('x' * 100000)\n", policy
-        )
+        result = self._run("import sys\nsys.stdout.write('x' * 100000)\n", policy)
         self.assertLessEqual(len(result.outcome.stdout), 4096)
 
     def test_nonzero_exit_is_not_success(self) -> None:
@@ -349,6 +345,83 @@ class ProbeProgramTests(unittest.TestCase):
             self.assertEqual(findings[key], "blocked", key)
 
 
+class DockerJailTests(unittest.TestCase):
+    """The jail's image is pinned, and a report says what it ran on."""
+
+    @staticmethod
+    def _contained(name: str):
+        from studio_isolation import backends
+
+        def run(source, policy, extra_env):
+            return SandboxOutcome(
+                backend=name,
+                returncode=0,
+                stdout="PROBE " + repr(dict.fromkeys(backends.PROBE_ATTEMPTS, "blocked")),
+                stderr="",
+                duration_ms=1,
+                truncated=False,
+                jail={},
+                network_disabled=True,
+                host_fs_hidden=True,
+                limits="cgroups",
+            )
+
+        return {"support": lambda: (True, "fake daemon reachable"), "run": run}
+
+    def test_the_jail_image_is_pinned_by_digest(self) -> None:
+        from studio_isolation import backends
+
+        # A tag moves when the image is rebuilt; a digest does not.
+        self.assertRegex(backends.DOCKER_JAIL_IMAGE, r"^python@sha256:[0-9a-f]{64}$")
+
+    def test_the_jail_runs_the_pinned_image(self) -> None:
+        from studio_isolation import backends
+
+        commands: list[list[str]] = []
+
+        def fake_run(command, **kwargs):
+            commands.append(list(command))
+            return subprocess.CompletedProcess(command, 0, stdout=b"ok\n", stderr=b"")
+
+        with (
+            mock.patch.object(backends.shutil, "which", return_value="/usr/bin/docker"),
+            mock.patch.object(backends.subprocess, "run", side_effect=fake_run),
+        ):
+            outcome = backends._docker_run_isolated("print('ok')\n", IsolationPolicy(), None)
+        command = commands[0]
+        self.assertEqual(command[1:3], ["run", "--rm"])
+        self.assertNotIn("python:3.11-slim", command)
+        image = command.index(backends.DOCKER_JAIL_IMAGE)
+        self.assertEqual(command[image + 1 :], ["python3", "-S", "-B", "/work/candidate.py"])
+        self.assertEqual(outcome.jail["interpreter"], backends.DOCKER_JAIL_IMAGE)
+
+    def test_a_docker_probe_report_records_the_image_and_the_engine(self) -> None:
+        from studio_isolation import backends
+
+        answered = subprocess.CompletedProcess([], 0, stdout="29.4.2\n", stderr="")
+        with (
+            mock.patch.dict(backends._BACKENDS, {"docker": self._contained("docker")}),
+            mock.patch.object(backends.shutil, "which", return_value="/usr/bin/docker"),
+            mock.patch.object(backends.subprocess, "run", return_value=answered),
+        ):
+            report = backends.probe("docker")
+        self.assertTrue(report.available, report.reason)
+        self.assertEqual(report.jail_image, backends.DOCKER_JAIL_IMAGE)
+        self.assertEqual(report.engine, "29.4.2")
+        payload = report.to_dict()
+        self.assertEqual(payload["jail_image"], backends.DOCKER_JAIL_IMAGE)
+        self.assertEqual(payload["engine"], "29.4.2")
+
+    def test_a_backend_without_an_image_or_a_daemon_records_neither(self) -> None:
+        from studio_isolation import backends
+
+        with mock.patch.dict(backends._BACKENDS, {"fake": self._contained("fake")}):
+            report = backends.probe("fake")
+        self.assertTrue(report.available, report.reason)
+        self.assertEqual(report.jail_image, "")
+        self.assertEqual(report.engine, "")
+
+
 class ProbeVerdictTests(unittest.TestCase):
     """Host-side judging, against a backend that does exactly what a test says."""
 
@@ -406,7 +479,7 @@ class ProbeVerdictTests(unittest.TestCase):
 
     def test_marker_on_the_host_is_an_escape_the_program_cannot_hide(self) -> None:
         def host_side(source: str) -> None:
-            trap = ast.literal_eval(source.splitlines()[0][len("TRAP = "):])
+            trap = ast.literal_eval(source.splitlines()[0][len("TRAP = ") :])
             Path(trap["marker"]).write_text("x", encoding="utf-8")
 
         report = self._probe(self._blocked(), host_side=host_side)

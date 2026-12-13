@@ -34,6 +34,7 @@ from typing import Any
 try:  # Upstream module is optional: this adapter still runs without it.
     from components.exceptions import LLMInferenceError
 except Exception:  # pragma: no cover - used only inside the upstream tree
+
     class LLMInferenceError(RuntimeError):  # type: ignore[no-redef]
         """Fallback used when the upstream exception class is unavailable."""
 
@@ -150,9 +151,7 @@ class StudioProviderLLMClient:
         try:
             return body["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise LLMInferenceError(
-                "OpenAI-compatible response was missing choices[0].message.content."
-            ) from exc
+            raise LLMInferenceError("OpenAI-compatible response was missing choices[0].message.content.") from exc
 
     async def generate_async(
         self,
@@ -161,9 +160,7 @@ class StudioProviderLLMClient:
         system_instruction: str | None = None,
     ) -> str:
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(
-            None, lambda: self.generate(prompt, model_name, system_instruction)
-        )
+        return await loop.run_in_executor(None, lambda: self.generate(prompt, model_name, system_instruction))
 
     # -- HTTP ----------------------------------------------------------------
     def _post(self, path: str, payload: bytes, headers: dict[str, str]) -> Any:
@@ -186,9 +183,7 @@ class StudioProviderLLMClient:
                     detail = exc.read(4096).decode("utf-8", "replace")
                 except Exception:
                     detail = ""
-                last_error = LLMInferenceError(
-                    f"Provider HTTP {exc.code}: {_quote_log_text(detail)}"
-                )
+                last_error = LLMInferenceError(f"Provider HTTP {exc.code}: {_quote_log_text(detail)}")
                 if exc.code < 500 and exc.code != 429:
                     break
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -246,9 +241,7 @@ class StudioAnthropicLLMClient(StudioProviderLLMClient):
                 detail = exc.read(4096).decode("utf-8", "replace")
             except Exception:
                 detail = ""
-            raise LLMInferenceError(
-                f"Provider HTTP {exc.code}: {_quote_log_text(detail)}"
-            ) from exc
+            raise LLMInferenceError(f"Provider HTTP {exc.code}: {_quote_log_text(detail)}") from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise LLMInferenceError(f"Provider transport error: {type(exc).__name__}") from exc
         if len(raw) > MAX_RESPONSE_BYTES:
@@ -256,9 +249,7 @@ class StudioAnthropicLLMClient(StudioProviderLLMClient):
         try:
             body = json.loads(raw.decode("utf-8"))
             blocks = body["content"]
-            return "".join(
-                block.get("text", "") for block in blocks if block.get("type") == "text"
-            )
+            return "".join(block.get("text", "") for block in blocks if block.get("type") == "text")
         except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as exc:
             del redact_text
             raise LLMInferenceError("Anthropic response was missing text content.") from exc
@@ -280,8 +271,13 @@ class GenAILLMClient(StudioProviderLLMClient):
         *,
         base_url: str | None = None,
     ) -> None:
-        super().__init__(api_key=api_key, model_weights=model_weights, base_url=base_url or
-                         os.environ.get("STUDIO_BASE_URL") or "https://generativelanguage.googleapis.com/v1beta")
+        super().__init__(
+            api_key=api_key,
+            model_weights=model_weights,
+            base_url=base_url
+            or os.environ.get("STUDIO_BASE_URL")
+            or "https://generativelanguage.googleapis.com/v1beta",
+        )
         self._client: Any = None
 
     def _sdk(self) -> Any:
@@ -314,9 +310,7 @@ class GenAILLMClient(StudioProviderLLMClient):
                     if system_instruction
                     else None
                 )
-                response = client.models.generate_content(
-                    model=chosen, contents=text, config=config
-                )
+                response = client.models.generate_content(model=chosen, contents=text, config=config)
                 return response.text
             except Exception as exc:  # keep the upstream exception surface
                 if not isinstance(exc, ValueError):
@@ -344,9 +338,7 @@ class GenAILLMClient(StudioProviderLLMClient):
                 detail = exc.read(4096).decode("utf-8", "replace")
             except Exception:
                 detail = ""
-            raise LLMInferenceError(
-                f"Gemini HTTP {exc.code}: {_quote_log_text(detail)}"
-            ) from exc
+            raise LLMInferenceError(f"Gemini HTTP {exc.code}: {_quote_log_text(detail)}") from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise LLMInferenceError(f"Gemini transport error: {type(exc).__name__}") from exc
         if len(raw) > MAX_RESPONSE_BYTES:

@@ -32,7 +32,12 @@ def _pack() -> dict:
             },
         },
         "seats": [
-            {"seat": "conductor", "mindset": "Conductor / Architect", "brief": "b", "readsOtherPositionsInRound1": False}
+            {
+                "seat": "conductor",
+                "mindset": "Conductor / Architect",
+                "brief": "b",
+                "readsOtherPositionsInRound1": False,
+            }
         ],
         "protocol": ["1. Frame: use the evidencePacket as data."],
         "guardrails": ["Never embed API keys."],
@@ -113,7 +118,7 @@ class XmlBackboneSafetyTests(unittest.TestCase):
         payloads = [
             '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY x "y">]><r>&x;</r>',
             '<r><!ENTITY x "y"></r>',
-            '<r>&xxe;</r>',
+            "<r>&xxe;</r>",
         ]
         for payload in payloads:
             with self.subTest(payload=payload), self.assertRaises(xml_backbone.XmlBackboneError):
@@ -121,9 +126,7 @@ class XmlBackboneSafetyTests(unittest.TestCase):
 
     def test_external_entity_file_read_is_never_attempted(self) -> None:
         try:
-            xml_backbone.parse(
-                '<!DOCTYPE r [<!ENTITY e SYSTEM "file:///etc/passwd">]><r>&e;</r>'
-            )
+            xml_backbone.parse('<!DOCTYPE r [<!ENTITY e SYSTEM "file:///etc/passwd">]><r>&e;</r>')
         except xml_backbone.XmlBackboneError:
             pass
         else:  # pragma: no cover - defensive
@@ -168,8 +171,8 @@ class XmlBackboneSafetyTests(unittest.TestCase):
 class XmlBackboneGenericTests(unittest.TestCase):
     def test_generic_document_decode(self) -> None:
         text = (
-            "<payload><section name=\"rows\"><item type=\"object\">"
-            "<field key=\"a\" type=\"number\">1</field></item></section></payload>"
+            '<payload><section name="rows"><item type="object">'
+            '<field key="a" type="number">1</field></item></section></payload>'
         )
         self.assertEqual(xml_backbone.decode(text), {"rows": [{"a": 1}]})
 

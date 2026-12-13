@@ -128,17 +128,12 @@ def preview_request(payload: Any) -> dict[str, Any]:
     original_context_bytes = len(original_context.encode("utf-8"))
     compacted_context_bytes = len(compacted_context.encode("utf-8"))
 
-    protected_hashes = {
-        field: hashlib.sha256(values[field].encode("utf-8")).hexdigest()
-        for field in PROTECTED_FIELDS
-    }
+    protected_hashes = {field: hashlib.sha256(values[field].encode("utf-8")).hexdigest() for field in PROTECTED_FIELDS}
     return {
         "originalContext": original_context,
         "compactedContext": compacted_context,
         "removedBlocks": removed_blocks,
-        "protectedFieldsUnchanged": all(
-            values[field] == compacted_values[field] for field in PROTECTED_FIELDS
-        ),
+        "protectedFieldsUnchanged": all(values[field] == compacted_values[field] for field in PROTECTED_FIELDS),
         "protectedFieldSha256": protected_hashes,
         "metrics": {
             "originalUtf8Bytes": original_bytes,
@@ -146,9 +141,7 @@ def preview_request(payload: Any) -> dict[str, Any]:
             "estimatedTokensBefore": original_tokens,
             "estimatedTokensAfter": compacted_tokens,
             "estimatedTokenSavings": token_savings,
-            "estimatedReductionPercent": round(100 * token_savings / original_tokens, 1)
-            if original_tokens
-            else 0.0,
+            "estimatedReductionPercent": round(100 * token_savings / original_tokens, 1) if original_tokens else 0.0,
             "contextBytesBefore": original_context_bytes,
             "contextBytesAfter": compacted_context_bytes,
             "duplicateBlocksRemoved": len(removed_blocks),

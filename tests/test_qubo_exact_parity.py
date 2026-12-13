@@ -43,9 +43,7 @@ def reference_exact(problem: QUBOProblem, max_variables: int = 20):
 
 
 def _problem(variables: list[str], linear: dict[str, float], quadratic: list[list]) -> QUBOProblem:
-    return QUBOProblem.from_mapping(
-        {"variables": variables, "linear": linear, "quadratic": quadratic}
-    )
+    return QUBOProblem.from_mapping({"variables": variables, "linear": linear, "quadratic": quadratic})
 
 
 class ExactSolveParityTests(unittest.TestCase):
@@ -80,15 +78,11 @@ class ExactSolveParityTests(unittest.TestCase):
 
     def test_zero_weight_terms_and_mixed_signs(self) -> None:
         quadratic = [["a", "b", 1.0], ["b", "c", -2.0], ["a", "c", 0.0]]
-        self.assert_same_as_oracle(
-            _problem(["a", "b", "c"], {"a": 0.5, "b": -0.25, "c": 1.0}, quadratic)
-        )
+        self.assert_same_as_oracle(_problem(["a", "b", "c"], {"a": 0.5, "b": -0.25, "c": 1.0}, quadratic))
 
     def test_multiple_optimal_assignments_are_all_reported(self) -> None:
         variables = ["a", "b", "c", "d"]
-        self.assert_same_as_oracle(
-            _problem(variables, {"a": 1.0, "b": 1.0}, [["a", "b", -1.0], ["c", "d", -1.0]])
-        )
+        self.assert_same_as_oracle(_problem(variables, {"a": 1.0, "b": 1.0}, [["a", "b", -1.0], ["c", "d", -1.0]]))
 
     def test_random_dense_instances(self) -> None:
         rng = random.Random(2026)

@@ -19,6 +19,7 @@ _JOBS = (
     (9, 11, 5),
 )
 
+
 # EVOLVE-BLOCK-START
 def choose_jobs(jobs):
     """Return a valid high-value subset of half-open weighted intervals."""
@@ -36,6 +37,8 @@ def choose_jobs(jobs):
         if all(end <= jobs[other][0] or start >= jobs[other][1] for other in selected):
             selected.append(index)
     return selected
+
+
 # EVOLVE-BLOCK-END
 
 

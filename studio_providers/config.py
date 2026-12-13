@@ -118,22 +118,16 @@ class ProviderConfig:
 
     def __post_init__(self) -> None:
         if self.provider not in PROVIDERS:
-            raise ProviderConfigError(
-                f"Unknown provider {self.provider!r}; choose one of {', '.join(PROVIDERS)}."
-            )
+            raise ProviderConfigError(f"Unknown provider {self.provider!r}; choose one of {', '.join(PROVIDERS)}.")
         spec = PROVIDERS[self.provider]
         if self.model is None:
             object.__setattr__(self, "model", spec["defaultModel"])
         if self.api_key_env is None:
             object.__setattr__(self, "api_key_env", spec["defaultKeyEnv"])
         if not isinstance(self.model, str) or not _MODEL_RE.fullmatch(self.model):
-            raise ProviderConfigError(
-                "model must be 1-128 characters of letters, digits, and . _ - / : @"
-            )
+            raise ProviderConfigError("model must be 1-128 characters of letters, digits, and . _ - / : @")
         if not isinstance(self.api_key_env, str) or not _ENV_RE.fullmatch(self.api_key_env):
-            raise ProviderConfigError(
-                "api key environment variable must match [A-Z_][A-Z0-9_]{1,63}"
-            )
+            raise ProviderConfigError("api key environment variable must match [A-Z_][A-Z0-9_]{1,63}")
         if self.base_url is not None:
             normalized = _normalize_base_url(self.base_url, loopback_allowed=bool(spec["loopbackAllowed"]))
             object.__setattr__(self, "base_url", normalized)
@@ -191,9 +185,7 @@ class ProviderConfig:
         if target != self.provider:
             spec = PROVIDERS.get(target)
             if spec is None:
-                raise ProviderConfigError(
-                    f"Unknown provider {target!r}; choose one of {', '.join(PROVIDERS)}."
-                )
+                raise ProviderConfigError(f"Unknown provider {target!r}; choose one of {', '.join(PROVIDERS)}.")
             return ProviderConfig(
                 provider=target,
                 model=model or spec["defaultModel"],

@@ -199,7 +199,7 @@ def render_prompt_markdown(
             "```",
             "",
             "## Output contract",
-            f"Return one JSON object with `schemaVersion: \"{SCHEMA_VERSION}\"` and `mode: \"single_model_transcript\"`.",
+            f'Return one JSON object with `schemaVersion: "{SCHEMA_VERSION}"` and `mode: "single_model_transcript"`.',
             "Include `goal`, `intent`, `task` (with the exact `taskYamlSha256` above), `rubric`, four `positions` "
             "(`conductor`, `explorer`, `scientist`, `critic`, each with 1-20 claims), `crossReviews`, `synthesis`, and `safety`.",
             "`synthesis` must contain non-empty `necessary` and `notNecessary` arrays plus `optional`, `gaps`, `dissent`, "

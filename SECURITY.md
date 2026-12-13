@@ -4,7 +4,7 @@
 
 AlphaEvolve Studio is an experimental local workbench, not a hosted service. The local Java REST server is unauthenticated and should remain bound to loopback except in a trusted preview environment. Do not expose it publicly.
 
-Candidate execution is fail-closed. Trusted scoring and adversarial isolation are approved on the evidence recorded in `docs/adversarial-evidence.json`; execution still requires Docker and a separate AlphaEvolve checkout on the host, and every gate is read again at run time. The upstream in-container evaluator must not be treated as a trustworthy score source. The genetic/quantum prototypes are local research demos and do not provide a sandbox or provider integration.
+Candidate execution is fail-closed. Trusted scoring and adversarial isolation are approved on the evidence recorded in `docs/adversarial-evidence.json` and `docs/adversarial-evidence-ubuntu-24.04.json` (two Docker Engine versions, one pinned jail image); execution still requires Docker and a separate AlphaEvolve checkout on the host, and every gate is read again at run time. The upstream in-container evaluator must not be treated as a trustworthy score source. The genetic/quantum prototypes are local research demos and do not provide a sandbox or provider integration.
 
 ## Reporting a vulnerability
 

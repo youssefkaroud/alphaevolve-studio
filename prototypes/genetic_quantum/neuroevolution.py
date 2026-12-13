@@ -31,9 +31,7 @@ def _layer_layout() -> tuple[tuple[int, int, int, int, int, int], ...]:
         weights_end = weights_start + n_inputs * n_outputs
         biases_start = weights_end
         biases_end = biases_start + n_outputs
-        layout.append(
-            (weights_start, weights_end, biases_start, biases_end, n_inputs, n_outputs)
-        )
+        layout.append((weights_start, weights_end, biases_start, biases_end, n_inputs, n_outputs))
         offset = biases_end
     return tuple(layout)
 
@@ -82,12 +80,20 @@ class EvolutionConfig:
             raise ValueError("elites must be between 1 and population_size - 1")
         if self.stagnation_patience < 0:
             raise ValueError("stagnation_patience must be zero (disabled) or positive")
-        if isinstance(self.mutation_probability, bool) or not math.isfinite(self.mutation_probability) or not 0.0 <= self.mutation_probability <= 1.0:
+        if (
+            isinstance(self.mutation_probability, bool)
+            or not math.isfinite(self.mutation_probability)
+            or not 0.0 <= self.mutation_probability <= 1.0
+        ):
             raise ValueError("mutation_probability must be finite and between 0 and 1")
         sigmas = (self.initial_mutation_sigma, self.final_mutation_sigma, self.restart_mutation_sigma)
         if any(isinstance(value, bool) or not math.isfinite(value) or value <= 0 for value in sigmas):
             raise ValueError("mutation sigmas must be finite and positive")
-        if isinstance(self.restart_fraction, bool) or not math.isfinite(self.restart_fraction) or not 0.0 < self.restart_fraction <= 1.0:
+        if (
+            isinstance(self.restart_fraction, bool)
+            or not math.isfinite(self.restart_fraction)
+            or not 0.0 < self.restart_fraction <= 1.0
+        ):
             raise ValueError("restart_fraction must be finite and in (0, 1]")
         if not isinstance(self.stop_on_target, bool):
             raise ValueError("stop_on_target must be a boolean")
@@ -137,23 +143,15 @@ def score_network(genome: Sequence[float]) -> float:
     """Return mean squared error on the four fixed XOR examples (lower is better)."""
     if len(genome) != PARAMETER_COUNT:
         raise ValueError(f"expected {PARAMETER_COUNT} genes, got {len(genome)}")
-    squared_error = sum(
-        (predict(genome, inputs) - target) ** 2
-        for inputs, target in XOR_EXAMPLES
-    )
+    squared_error = sum((predict(genome, inputs) - target) ** 2 for inputs, target in XOR_EXAMPLES)
     return squared_error / len(XOR_EXAMPLES)
 
 
 def _accuracy(genome: Sequence[float]) -> int:
-    return sum(
-        (predict(genome, inputs) >= 0.0) == (target > 0.0)
-        for inputs, target in XOR_EXAMPLES
-    )
+    return sum((predict(genome, inputs) >= 0.0) == (target > 0.0) for inputs, target in XOR_EXAMPLES)
 
 
-def run_evolution(
-    *, seed: int = 0, config: EvolutionConfig | None = None
-) -> EvolutionResult:
+def run_evolution(*, seed: int = 0, config: EvolutionConfig | None = None) -> EvolutionResult:
     """Evolve network weights locally; the same seed/config gives the same run.
 
     ``stagnation_patience`` optionally enables a diversity aid: after a fixed
@@ -198,22 +196,15 @@ def run_evolution(
         loss_history.append(best_loss)
         completed_generations = generation_index + 1
         correct = _accuracy(best_genome)
-        if (
-            settings.stop_on_target
-            and best_loss <= settings.target_mean_squared_error
-            and correct == len(XOR_EXAMPLES)
-        ):
+        if settings.stop_on_target and best_loss <= settings.target_mean_squared_error and correct == len(XOR_EXAMPLES):
             break
         # Do not create an unscored final population: generations and evaluation
         # counts now describe exactly the populations included in the result.
         if completed_generations == settings.generations:
             break
 
-        next_population = [genome for _loss, genome in ranked[:settings.elites]]
-        restart_due = (
-            settings.stagnation_patience > 0
-            and stagnant_generations >= settings.stagnation_patience
-        )
+        next_population = [genome for _loss, genome in ranked[: settings.elites]]
+        restart_due = settings.stagnation_patience > 0 and stagnant_generations >= settings.stagnation_patience
         if restart_due:
             available_slots = settings.population_size - len(next_population)
             immigrant_count = min(
@@ -233,19 +224,13 @@ def run_evolution(
             return min(contestants, key=lambda item: item[0])[1]
 
         progress = generation_index / max(settings.generations - 1, 1)
-        sigma = (
-            settings.initial_mutation_sigma * (1.0 - progress)
-            + settings.final_mutation_sigma * progress
-        )
+        sigma = settings.initial_mutation_sigma * (1.0 - progress) + settings.final_mutation_sigma * progress
         if restart_due:
             sigma = max(sigma, settings.restart_mutation_sigma)
         while len(next_population) < settings.population_size:
             parent_a = select_parent()
             parent_b = select_parent()
-            child = [
-                parent_a[index] if rng.random() < 0.5 else parent_b[index]
-                for index in range(PARAMETER_COUNT)
-            ]
+            child = [parent_a[index] if rng.random() < 0.5 else parent_b[index] for index in range(PARAMETER_COUNT)]
             for index in range(PARAMETER_COUNT):
                 if rng.random() < settings.mutation_probability:
                     child[index] = max(-5.0, min(5.0, child[index] + rng.gauss(0.0, sigma)))

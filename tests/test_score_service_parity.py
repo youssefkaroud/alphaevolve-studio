@@ -84,9 +84,7 @@ def _split_top_level(text: str, delimiter: str = ",", *, generics: bool = False)
 
 def _parse_tables(sql: str) -> dict[str, dict]:
     tables: dict[str, dict] = {}
-    for match in re.finditer(
-        r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)\s*\(", sql, re.IGNORECASE
-    ):
+    for match in re.finditer(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)\s*\(", sql, re.IGNORECASE):
         name = match.group(1)
         start = match.end()
         depth = 1
@@ -295,9 +293,7 @@ class ScoreServiceParityTest(unittest.TestCase):
         # SQLite type-affinity shim for execution only: SQLite rejects multi-word
         # TIMESTAMP(6) WITH TIME ZONE syntax. Exact PostgreSQL/H2 type mapping is
         # checked statically above and by Hibernate ddl-auto=validate in mvn verify.
-        sqlite_compatible_v1 = re.sub(
-            r"TIMESTAMP\(6\)\s+WITH\s+TIME\s+ZONE", "TEXT", self.v1_text, flags=re.IGNORECASE
-        )
+        sqlite_compatible_v1 = re.sub(r"TIMESTAMP\(6\)\s+WITH\s+TIME\s+ZONE", "TEXT", self.v1_text, flags=re.IGNORECASE)
         connection.executescript(sqlite_compatible_v1)
 
         now = "2026-01-01T00:00:00Z"
@@ -325,8 +321,17 @@ class ScoreServiceParityTest(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             insert_run(str(uuid.uuid4()), "parity:run:0001")
 
-        def insert_score(score_id: str, key: str, tier: str, value: float, *, direction: str = "maximize",
-                         metric: str = "objective", scorer: str | None = None, executed: bool = False) -> None:
+        def insert_score(
+            score_id: str,
+            key: str,
+            tier: str,
+            value: float,
+            *,
+            direction: str = "maximize",
+            metric: str = "objective",
+            scorer: str | None = None,
+            executed: bool = False,
+        ) -> None:
             connection.execute(
                 "INSERT INTO model_scores (id, idempotency_key, run_id, subject_kind, subject_id, task_name,"
                 " metric_name, metric_value, direction, trust_tier, backend, config_sha256, scorer_sha256,"
@@ -347,8 +352,12 @@ class ScoreServiceParityTest(unittest.TestCase):
         insert_score(str(uuid.uuid4()), "parity:exact", "exact_classical", 23.0)
         insert_score(str(uuid.uuid4()), "parity:claim", "untrusted_candidate_claim", 999.0)
         insert_score(str(uuid.uuid4()), "parity:council", "advisory_council", 1000.0)
-        insert_score(str(uuid.uuid4()), "parity:min:slow", "classical_heuristic", 9.0, direction="minimize", metric="wall_ms")
-        insert_score(str(uuid.uuid4()), "parity:min:fast", "classical_heuristic", 4.0, direction="minimize", metric="wall_ms")
+        insert_score(
+            str(uuid.uuid4()), "parity:min:slow", "classical_heuristic", 9.0, direction="minimize", metric="wall_ms"
+        )
+        insert_score(
+            str(uuid.uuid4()), "parity:min:fast", "classical_heuristic", 4.0, direction="minimize", metric="wall_ms"
+        )
 
         sim_rows = connection.execute(
             "SELECT subject_id, rank_position FROM model_score_rankings"
@@ -360,9 +369,7 @@ class ScoreServiceParityTest(unittest.TestCase):
             " WHERE metric_name = 'wall_ms' ORDER BY rank_position"
         ).fetchall()
         self.assertEqual(min_rows, [("parity:min:fast", 1), ("parity:min:slow", 2)])
-        tiers_in_view = {
-            row[0] for row in connection.execute("SELECT DISTINCT trust_tier FROM model_score_rankings")
-        }
+        tiers_in_view = {row[0] for row in connection.execute("SELECT DISTINCT trust_tier FROM model_score_rankings")}
         self.assertEqual(tiers_in_view, {"local_simulator", "exact_classical", "classical_heuristic"})
 
         connection.execute("DELETE FROM server_instances WHERE id = ?", (ZERO_UUID,))
@@ -390,8 +397,15 @@ class ScoreServiceParityTest(unittest.TestCase):
             "OffsetDateTime": "TIMESTAMP(6) WITH TIME ZONE",
         }
         enum_names = {
-            "ServerKind", "ServerStatus", "RunKind", "RunStatus", "SubjectKind",
-            "MetricDirection", "TrustTier", "CouncilMode", "CouncilVerdict",
+            "ServerKind",
+            "ServerStatus",
+            "RunKind",
+            "RunStatus",
+            "SubjectKind",
+            "MetricDirection",
+            "TrustTier",
+            "CouncilMode",
+            "CouncilVerdict",
         }
         for class_name, table_name in entities.items():
             with self.subTest(entity=class_name):
@@ -410,10 +424,8 @@ class ScoreServiceParityTest(unittest.TestCase):
                         self.assertIsNotNone(join, field_name)
                         col = join.group(1)
                     else:
-                        col_match = re.search(r'@Column\(([^)]*)\)', annotations)
-                        name_match = (
-                            re.search(r'name\s*=\s*"(\w+)"', col_match.group(1)) if col_match else None
-                        )
+                        col_match = re.search(r"@Column\(([^)]*)\)", annotations)
+                        name_match = re.search(r'name\s*=\s*"(\w+)"', col_match.group(1)) if col_match else None
                         col = name_match.group(1) if name_match else _snake(field_name)
                         self.assertIn(col, v1_tables[table_name]["columns"], f"{class_name}.{field_name}")
                         ddl = v1_tables[table_name]["columns"][col]
@@ -429,7 +441,9 @@ class ScoreServiceParityTest(unittest.TestCase):
                             length_match = (
                                 re.search(r"length\s*=\s*([\d_]+)", col_match.group(1)) if col_match else None
                             )
-                            self.assertIsNotNone(length_match, f"String {class_name}.{field_name} needs explicit length")
+                            self.assertIsNotNone(
+                                length_match, f"String {class_name}.{field_name} needs explicit length"
+                            )
                             length = int(length_match.group(1).replace("_", ""))
                             self.assertRegex(ddl, rf"^{col} VARCHAR\({length}\)(?=\s|$)", f"{table_name}.{col}")
                         elif java_type in type_families:
@@ -488,7 +502,7 @@ class ScoreServiceParityTest(unittest.TestCase):
         self.assertIn("extends RequestBodyAdviceAdapter", source)
         self.assertIn("public boolean supports(", source)
         self.assertIn("public Object afterBodyRead(", source)
-        self.assertIn('guard.guardTree(mapper.valueToTree(body)', source)
+        self.assertIn("guard.guardTree(mapper.valueToTree(body)", source)
         pom = (SERVICE / "pom.xml").read_text(encoding="utf-8")
         self.assertNotIn("spring-boot-starter-aop", pom)
 
@@ -510,7 +524,9 @@ class ScoreServiceParityTest(unittest.TestCase):
             "${SCORE_ISOLATION_INTEGRATION_PASSED:false}",
         )
         for profile in ("h2mem", "postgres"):
-            doc = yaml.safe_load((SERVICE / f"src/main/resources/application-{profile}.yml").read_text(encoding="utf-8"))
+            doc = yaml.safe_load(
+                (SERVICE / f"src/main/resources/application-{profile}.yml").read_text(encoding="utf-8")
+            )
             self.assertEqual(doc["spring"]["jpa"]["hibernate"]["ddl-auto"], "validate")
         postgres_text = (SERVICE / "src/main/resources/application-postgres.yml").read_text(encoding="utf-8")
         self.assertIn("${SPRING_DATASOURCE_PASSWORD}", postgres_text)
@@ -535,7 +551,7 @@ class ScoreServiceParityTest(unittest.TestCase):
             self.skipTest("No JDK available for JavacTask.parse() syntax check")
         sources = sorted(str(path) for path in (SERVICE / "src").rglob("*.java"))
         self.assertGreaterEqual(len(sources), 40)
-        checker = '''
+        checker = """
 import com.sun.source.util.JavacTask;
 import java.io.File;
 import java.util.Arrays;
@@ -573,20 +589,26 @@ public final class JavaSyntaxCheck {
     System.out.println("Parsed " + args.length + " Java sources with 0 syntax errors.");
   }
 }
-'''
+"""
         with tempfile.TemporaryDirectory(prefix="score-parse-") as tmp:
             tmp_path = Path(tmp)
             source_file = tmp_path / "JavaSyntaxCheck.java"
             source_file.write_text(checker, encoding="utf-8")
             built = subprocess.run(
                 [javac, "-nowarn", "-d", tmp, str(source_file)],
-                text=True, capture_output=True, timeout=30, check=False,
+                text=True,
+                capture_output=True,
+                timeout=30,
+                check=False,
             )
             self.assertEqual(built.returncode, 0, built.stderr)
             classpath = os.pathsep.join(part for part in [tmp, extra_cp] if part)
             parsed = subprocess.run(
                 [java, "-cp", classpath, "JavaSyntaxCheck", *sources],
-                text=True, capture_output=True, timeout=30, check=False,
+                text=True,
+                capture_output=True,
+                timeout=30,
+                check=False,
             )
             self.assertEqual(parsed.returncode, 0, parsed.stderr)
             self.assertIn(f"Parsed {len(sources)} Java sources with 0 syntax errors.", parsed.stdout)
@@ -596,7 +618,10 @@ public final class JavaSyntaxCheck {
             broken.write_text("public class Broken {", encoding="utf-8")
             rejected = subprocess.run(
                 [java, "-cp", classpath, "JavaSyntaxCheck", str(broken)],
-                text=True, capture_output=True, timeout=30, check=False,
+                text=True,
+                capture_output=True,
+                timeout=30,
+                check=False,
             )
             self.assertNotEqual(rejected.returncode, 0)
 
@@ -621,9 +646,7 @@ def _find_jdk() -> tuple[str | None, str | None, str]:
             # Needed only for classpath-based JDKs without a jdk.compiler module image;
             # full JDKs resolve ToolProvider.getSystemJavaCompiler() directly.
             jars = [
-                str(jar)
-                for jar in (home / "lib/jdk.compiler.jar", home / "lib/jdk.internal.opt.jar")
-                if jar.is_file()
+                str(jar) for jar in (home / "lib/jdk.compiler.jar", home / "lib/jdk.internal.opt.jar") if jar.is_file()
             ]
             return str(javac), str(java), os.pathsep.join(jars)
     return None, None, ""

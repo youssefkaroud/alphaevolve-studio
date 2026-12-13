@@ -342,7 +342,11 @@ def op_council_prompt_pack(envelope: Mapping[str, Any], store: LedgerStore) -> t
 def op_council_ingest(envelope: Mapping[str, Any], store: LedgerStore) -> tuple[int, Any]:
     _query(envelope, ())
     raw = _decode_transcript_envelope(envelope)
-    retry_key = validate_idempotency_key(envelope["idempotencyKey"], "Idempotency-Key") if envelope.get("idempotencyKey") else None
+    retry_key = (
+        validate_idempotency_key(envelope["idempotencyKey"], "Idempotency-Key")
+        if envelope.get("idempotencyKey")
+        else None
+    )
     readiness = evaluation_readiness.current_readiness(ROOT)
     task_info = raw.get("task")
     task_name = task_info.get("name") if isinstance(task_info, Mapping) else None
@@ -403,9 +407,7 @@ def _decode_transcript_envelope(envelope: Mapping[str, Any]) -> dict[str, Any]:
     try:
         decoded = decode_payload(fmt, text, kind=KIND_TRANSCRIPT, max_bytes=240_000)
     except CodecError as exc:
-        raise UnsupportedMediaTypeError(
-            f"Body could not be decoded as {fmt.upper()}: {exc}"
-        ) from exc
+        raise UnsupportedMediaTypeError(f"Body could not be decoded as {fmt.upper()}: {exc}") from exc
     if not isinstance(decoded, Mapping):
         raise UnsupportedMediaTypeError("Decoded transcript must be an object.")
     return dict(decoded)
@@ -529,10 +531,13 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 status, body = handle_envelope(parsed)
             except Exception:  # never leak tracebacks or environment values over REST
-                status, body = 500, {
-                    "error": "Local Studio could not complete the request.",
-                    "code": "internal_error",
-                }
+                status, body = (
+                    500,
+                    {
+                        "error": "Local Studio could not complete the request.",
+                        "code": "internal_error",
+                    },
+                )
     sys.stdout.write(json.dumps({"status": status, "body": body}, ensure_ascii=False, allow_nan=False))
     sys.stdout.write("\n")
     return 0

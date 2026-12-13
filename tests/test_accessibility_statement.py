@@ -92,9 +92,7 @@ class WebClaimTests(unittest.TestCase):
         html, css = _html(), _css()
         self.assertEqual(html.count("<table"), 0, "tables were added; update the limitations")
         self.assertEqual(html.count("<fieldset"), 0, "fieldset grouping was added; update the limitations")
-        self.assertEqual(
-            css.count("prefers-color-scheme"), 0, "colour-scheme support was added; update the statement"
-        )
+        self.assertEqual(css.count("prefers-color-scheme"), 0, "colour-scheme support was added; update the statement")
 
     def test_reduced_motion_is_honoured(self) -> None:
         self.assertGreater(_css().count("prefers-reduced-motion"), 0)
@@ -169,9 +167,7 @@ class IssueTemplateTests(unittest.TestCase):
                 if entry.get("type") == "markdown":
                     continue
                 with self.subTest(template=name, entry=entry.get("id")):
-                    self.assertIsNotNone(
-                        entry.get("id"), f"{name} has a field with no id"
-                    )
+                    self.assertIsNotNone(entry.get("id"), f"{name} has a field with no id")
                     if entry.get("validations", {}).get("required"):
                         self.assertIn("label", entry.get("attributes", {}))
 

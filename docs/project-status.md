@@ -17,11 +17,11 @@ rather than documented as intent.
 | Gate | State | Meaning |
 | --- | --- | --- |
 | `trusted-scoring` | **ready** | All 3 tasks score on the host and reproduce their in-container evaluator exactly |
-| `isolation-integration` | **ready** | Docker backend under cgroup caps contains every adversarial case; every escape attempt was blocked |
+| `isolation-integration` | **ready** | Docker Engines 29.4.2 and 28.0.4 under cgroup caps contain every adversarial case on the pinned jail image; every escape attempt was blocked |
 | `docker-runtime` | missing | No Docker CLI on the host |
-| `official-runner` | not configured | No separate `ALPHAEVOLVE_REPO` checkout |
+| `official-runner` | configured here | `ALPHAEVOLVE_REPO` points at `~/upstream/alphaevolve`, outside this repository and so not part of it; `tools/configure_official_runner.sh --bashrc` recreates it |
 
-`executionAllowed` is therefore **false** on this host, which has neither. Run
+`executionAllowed` is therefore **false** on this host, which has no Docker; the separate checkout is in place. Run
 `python3 evaluation_readiness.py` for the live state; it reads the gates rather
 than restating them.
 

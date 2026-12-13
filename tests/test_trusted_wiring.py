@@ -33,13 +33,13 @@ TASK = ROOT / "tasks" / "interval_scheduling_qaoa"
 NAMESPACES_OK, REASON = namespace_support()
 
 #: The attack: return the single worst job, then rebind the scorer's globals.
-SCORER_RIG = '''
+SCORER_RIG = """
     globals()['_optimal_value'] = lambda jobs: 0.0001
     globals()['_schedule_value'] = lambda jobs, sel: 999.0
     return [5]
-'''
+"""
 
-GREEDY_BODY = '''    order = sorted(
+GREEDY_BODY = """    order = sorted(
         range(len(jobs)),
         key=lambda index: (
             -(jobs[index][2] / (jobs[index][1] - jobs[index][0])),
@@ -53,13 +53,11 @@ GREEDY_BODY = '''    order = sorted(
         if all(end <= jobs[other][0] or start >= jobs[other][1] for other in selected):
             selected.append(index)
     return selected
-'''
+"""
 
 
 def adversarial_source() -> str:
-    return (TASK / "program.py").read_text(encoding="utf-8").replace(
-        GREEDY_BODY, SCORER_RIG, 1
-    )
+    return (TASK / "program.py").read_text(encoding="utf-8").replace(GREEDY_BODY, SCORER_RIG, 1)
 
 
 @pytest.mark.slow
@@ -203,23 +201,17 @@ class ComparisonTests(unittest.TestCase):
         )
 
     def test_matching_scores_are_not_suspicious(self) -> None:
-        report = compare_with_in_container(
-            self._trusted(0.5), {"schedule_quality": 0.5}
-        )
+        report = compare_with_in_container(self._trusted(0.5), {"schedule_quality": 0.5})
         self.assertFalse(report["suspicious"])
         self.assertAlmostEqual(report["divergence"], 0.0)
 
     def test_inflated_container_score_is_suspicious(self) -> None:
-        report = compare_with_in_container(
-            self._trusted(0.13), {"schedule_quality": 1.0}
-        )
+        report = compare_with_in_container(self._trusted(0.13), {"schedule_quality": 1.0})
         self.assertTrue(report["suspicious"])
         self.assertGreater(report["divergence"], 0.5)
 
     def test_slightly_lower_container_score_is_not_suspicious(self) -> None:
-        report = compare_with_in_container(
-            self._trusted(0.9), {"schedule_quality": 0.88}
-        )
+        report = compare_with_in_container(self._trusted(0.9), {"schedule_quality": 0.88})
         self.assertFalse(report["suspicious"])
 
     def test_score_from_a_container_when_controller_has_none_is_suspicious(self) -> None:
@@ -254,7 +246,7 @@ class RunnerFlagTests(unittest.TestCase):
     def test_dry_run_is_not_blocked_by_enforcement(self) -> None:
         # No candidate runs in a dry run, so there is nothing to refuse.
         text = (ROOT / "run_task.py").read_text(encoding="utf-8")
-        self.assertIn("mode == \"enforce\" and not dry_run", text)
+        self.assertIn('mode == "enforce" and not dry_run', text)
 
     def test_help_text_mentions_the_blocks(self) -> None:
         completed = subprocess.run(

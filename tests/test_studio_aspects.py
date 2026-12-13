@@ -55,9 +55,7 @@ class WeaverOrderingTests(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             weaver.invoke("demo.run", boom, join_point=jp)
-        self.assertEqual(
-            jp.context["aspectTrail"], ["enter:telemetry.timing", "error:telemetry.timing"]
-        )
+        self.assertEqual(jp.context["aspectTrail"], ["enter:telemetry.timing", "error:telemetry.timing"])
 
     def test_weave_decorator_preserves_arguments_and_metadata(self) -> None:
         weaver = AspectWeaver()
@@ -217,9 +215,7 @@ class ReadinessAspectTests(unittest.TestCase):
                 "safety": {"executionAllowed": False, "candidateCodeExecuted": False, "quantumHardwareUsed": False},
             }
         }
-        result = weaver.invoke(
-            "council.ingest", lambda: good, metadata={"readiness": {"executionAllowed": False}}
-        )
+        result = weaver.invoke("council.ingest", lambda: good, metadata={"readiness": {"executionAllowed": False}})
         self.assertIs(result, good)
 
 

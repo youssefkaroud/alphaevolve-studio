@@ -55,9 +55,7 @@ class PostmanReadinessContractTests(unittest.TestCase):
         live = {gate["id"]: gate for gate in readiness["gates"]}
 
         script = _script_text(_readiness_items()[0])
-        assertions = re.findall(
-            r"gates\['([^']+)'\]\.passed\)\.to\.eql\((true|false)\)", script
-        )
+        assertions = re.findall(r"gates\['([^']+)'\]\.passed\)\.to\.eql\((true|false)\)", script)
         self.assertTrue(assertions, "No gate assertions found in the readiness script.")
 
         for gate_id, expected in assertions:

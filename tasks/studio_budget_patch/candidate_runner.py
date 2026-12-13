@@ -78,11 +78,7 @@ def main(argv: list[str] | None = None) -> int:
             outputs.append("")
             raised.append("OtherError")
 
-    sys.stdout.write(
-        json.dumps(
-            {"schema": SOLUTION_SCHEMA, "solution": {"outputs": outputs, "raised": raised}}
-        )
-    )
+    sys.stdout.write(json.dumps({"schema": SOLUTION_SCHEMA, "solution": {"outputs": outputs, "raised": raised}}))
     return 0
 
 
