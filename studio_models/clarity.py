@@ -267,8 +267,8 @@ PASSAGES: tuple[Passage, ...] = (
     Passage(
         "safety",
         "README.md",
-        "- **Candidate execution is blocked.** `--trusted-scoring` defaults to `enforce`; a non-dry "
-        "run refuses to continue when the controller cannot confirm a score. - **A forged score never "
+        "- **Candidate execution is gated, not assumed.** `--trusted-scoring` defaults to `enforce`; "
+        "a non-dry run refuses to continue when the controller cannot confirm a score. - **A forged score never "
         "enters the database.** During a run the evaluator's claim is compared with the controller's "
         "recomputed score for the seed and for every candidate; in `enforce` mode a claim the "
         "controller does not confirm is rejected and the run exits with status 3. - **No credentials "
@@ -277,8 +277,8 @@ PASSAGES: tuple[Passage, ...] = (
         "`--allow-paid-model-calls`. That flag is consent, not a spending cap. - **Keep it on "
         "loopback.** The local API is unauthenticated by design.",
         standalone=(
-            "- **Candidate execution is blocked.** `--trusted-scoring` defaults to `enforce`; a non-dry run "
-            "refuses to continue when the controller cannot confirm a score. - **A forged score never enters "
+            "- **Candidate execution is gated, not assumed.** `--trusted-scoring` defaults to `enforce`; a "
+            "non-dry run refuses to continue when the controller cannot confirm a score. - **A forged score never enters "
             "the database.** During a run the score claimed from inside the sandbox is compared with the score "
             "the controller recomputes from the same source, for the seed (the initial program) and for every "
             "candidate; in `enforce` mode a claim the controller does not confirm is rejected and the run exits "

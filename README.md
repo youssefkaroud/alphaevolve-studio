@@ -9,7 +9,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB.svg)](requirements-studio.txt)
 [![Java](https://img.shields.io/badge/java-17%2B-007396.svg)](services/score-service)
-[![Execution](https://img.shields.io/badge/candidate%20execution-blocked-critical.svg)](evaluation_readiness.py)
+[![Execution](https://img.shields.io/badge/candidate%20execution-evidence--gated-blue.svg)](evaluation_readiness.py)
 
 [![CI](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml/badge.svg?branch=main)](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/offline-checks.yml)
 [![Lint](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/youssefkaroud/alphaevolve-studio/actions/workflows/lint.yml)
@@ -65,8 +65,8 @@ flowchart LR
     E --> G
     G --> H
     H --> I
-    I -- "blocked" --> J
-    I -- "blocked" --> K
+    I -- "requires" --> J
+    I -- "requires" --> K
     K -. "3/3 parity" .-> I
     J -. "14/14 contained" .-> I
 
@@ -78,14 +78,14 @@ flowchart LR
     classDef council fill:#1f2937,stroke:#f472b6,color:#e5e7eb
     classDef api fill:#1f2937,stroke:#38bdf8,color:#e5e7eb
     classDef web fill:#1f2937,stroke:#38bdf8,color:#e5e7eb
-    classDef gate fill:#7f1d1d,stroke:#ef4444,color:#fee2e2
-    classDef iso fill:#1f2937,stroke:#ef4444,color:#e5e7eb
-    classDef trust fill:#1f2937,stroke:#ef4444,color:#e5e7eb
+    classDef gate fill:#374151,stroke:#f9fafb,color:#f9fafb
+    classDef iso fill:#1f2937,stroke:#34d399,color:#e5e7eb
+    classDef trust fill:#1f2937,stroke:#34d399,color:#e5e7eb
 ```
 
-The red box is the point. `executionAllowed` is `false` and stays that way until
-all four gates pass; two are open on the evidence, and two need the host.
-Everything else in the diagram works today.
+The gate is the point. `executionAllowed` turns `true` when all four checks
+pass; two are open on the evidence, and two need the host. Everything else in
+the diagram works today.
 
 ## Install
 
@@ -206,7 +206,7 @@ may run. It fails closed, and it reads evidence rather than a constant.
 | :--- | :--- | :--- |
 | `trusted-scoring` | **ready** | 3/3 tasks score on the host, exact parity with each in-container evaluator; every in-container claim is compared with the controller during a run |
 | `isolation-integration` | **ready** | Docker Engines 29.4.2 and 28.0.4, under cgroup caps, contain all 14 adversarial cases on the pinned jail image; every escape attempt was blocked |
-| `docker-runtime` | missing | No Docker on this host |
+| `docker-runtime` | **ready** with a Docker CLI on PATH, `missing` without | The isolation backend runs candidate code in a container under cgroup caps |
 | `official-runner` | **ready** when `ALPHAEVOLVE_REPO` is set, `not-configured` otherwise | A separate AlphaEvolve checkout outside this repository; `tools/configure_official_runner.sh --bashrc` clones it and exports the variable |
 
 ```bash
@@ -228,8 +228,9 @@ and skips its own prompt.
 
 ## Safety model
 
-- **Candidate execution is blocked.** `--trusted-scoring` defaults to `enforce`; a
-  non-dry run refuses to continue when the controller cannot confirm a score.
+- **Candidate execution is gated, not assumed.** `--trusted-scoring` defaults to
+  `enforce`; a non-dry run refuses to continue when the controller cannot
+  confirm a score.
 - **A forged score never enters the database.** During a run the evaluator's
   claim is compared with the controller's recomputed score for the seed and for
   every candidate; in `enforce` mode a claim the controller does not confirm is
