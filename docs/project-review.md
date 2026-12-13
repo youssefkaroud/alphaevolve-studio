@@ -68,7 +68,7 @@ All results below are from commands actually executed on 2026-12-08 (Python suit
 
 ## Refresh — 2026-12-12
 
-The table above is the snapshot of 2026-12-08 and is left as it was. What follows was run again on 2026-12-12, on the day `main` reached `07cb60a` (the merge of #19), in a Python 3.11 `.venv` with `requirements-studio.txt`, pytest 9.2.0, ruff 0.17.7 and mypy 2.4.1. This sandbox has no JDK, so every row that needs the compiled Java server was not re-measured here and says so; the workflow that runs them is green on `main`.
+The table above is the snapshot of 2026-12-08 and is left as it was. What follows was run again on 2026-12-12, on the day `main` reached `c1a545b` (the merge of #19), in a Python 3.11 `.venv` with `requirements-studio.txt`, pytest 9.2.0, ruff 0.17.7 and mypy 2.4.1. This sandbox has no JDK, so every row that needs the compiled Java server was not re-measured here and says so; the workflow that runs them is green on `main`.
 
 | Check | Observed on 2026-12-12 | Against 2026-12-08 |
 | --- | --- | --- |
