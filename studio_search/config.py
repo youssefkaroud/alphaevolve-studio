@@ -129,9 +129,7 @@ def _parse_solver(raw: Any) -> SolverConfig:
     except (TypeError, ValueError) as exc:
         raise ValueError(f"studio_search.solver.problem: {exc}") from exc
     if method in ("qaoa", "hybrid") and len(problem.variables) > MAX_QAOA_QUBITS:
-        raise ValueError(
-            f"studio_search.solver.method '{method}' supports at most {MAX_QAOA_QUBITS} QUBO variables"
-        )
+        raise ValueError(f"studio_search.solver.method '{method}' supports at most {MAX_QAOA_QUBITS} QUBO variables")
     seed = _integer(raw.get("seed", 0), "studio_search.solver.seed", minimum=-(2**63), maximum=2**63 - 1)
     shots = _integer(raw.get("shots", 512), "studio_search.solver.shots", minimum=1, maximum=MAX_QAOA_SHOTS)
     grid_size = _integer(raw.get("grid_size", 8), "studio_search.solver.grid_size", minimum=2, maximum=32)
@@ -145,9 +143,7 @@ def _parse_solver(raw: Any) -> SolverConfig:
     population_size = _integer(
         raw.get("population_size", 96), "studio_search.solver.population_size", minimum=4, maximum=1024
     )
-    generations = _integer(
-        raw.get("generations", 160), "studio_search.solver.generations", minimum=1, maximum=10_000
-    )
+    generations = _integer(raw.get("generations", 160), "studio_search.solver.generations", minimum=1, maximum=10_000)
     if method in ("genetic", "hybrid") and population_size * generations > MAX_GENETIC_EVALUATIONS:
         raise ValueError(
             f"studio_search.solver genetic workload is limited to {MAX_GENETIC_EVALUATIONS} candidate evaluations"

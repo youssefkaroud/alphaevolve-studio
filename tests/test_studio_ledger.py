@@ -341,9 +341,7 @@ class LedgerDomainAndStoreTests(unittest.TestCase):
             )
             self.assertEqual(bundle["run"]["status"], "ok")
             self.assertTrue(bundle["run"]["workVerified"])
-            by_metric = {
-                (item["trustTier"], item["metricName"]): item for item in bundle["scores"]
-            }
+            by_metric = {(item["trustTier"], item["metricName"]): item for item in bundle["scores"]}
             self.assertEqual(
                 set(by_metric),
                 {
@@ -395,12 +393,15 @@ class LedgerDomainAndStoreTests(unittest.TestCase):
             )
             self.assertFalse(second_observation["run"]["idempotentReplay"])
             self.assertNotEqual(second_observation["run"]["id"], bundle["run"]["id"])
-            self.assertEqual(store.stats()["counts"], {
-                "servers": 0,
-                "runs": 3,
-                "modelScores": 9,
-                "councilSessions": 0,
-            })
+            self.assertEqual(
+                store.stats()["counts"],
+                {
+                    "servers": 0,
+                    "runs": 3,
+                    "modelScores": 9,
+                    "councilSessions": 0,
+                },
+            )
             health = store.health_summary()
             self.assertEqual(health["runs"], 3)
             self.assertEqual(health["errorRate"], 0.0)
@@ -438,7 +439,12 @@ class LedgerDomainAndStoreTests(unittest.TestCase):
                 store.record_council_session({**base, "idempotencyKey": "council:test:0004", "consensusScore": 1.5})
             with self.assertRaises(LedgerError):
                 store.record_council_session(
-                    {**base, "idempotencyKey": "council:test:0005", "vetoedBy": ["critic", "critic"], "verdict": "blocked"}
+                    {
+                        **base,
+                        "idempotencyKey": "council:test:0005",
+                        "vetoedBy": ["critic", "critic"],
+                        "verdict": "blocked",
+                    }
                 )
         finally:
             store.close()

@@ -96,10 +96,7 @@ class ClaimTests(unittest.TestCase):
         import studio_api
 
         declared = len(studio_api.OPERATIONS)
-        quoted = {
-            int(n)
-            for n in re.findall(r"(\d+) stdin→stdout ops", _readme())
-        }
+        quoted = {int(n) for n in re.findall(r"(\d+) stdin→stdout ops", _readme())}
         if not quoted:
             self.skipTest("the diagram states no operation count")
         for number in sorted(quoted):

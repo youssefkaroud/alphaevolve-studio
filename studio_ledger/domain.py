@@ -183,9 +183,7 @@ def guard_payload(value: Any, *, path: str = "request") -> None:
         if len(value.encode("utf-8")) > MAX_TRANSCRIPT_BYTES:
             raise LedgerPayloadTooLargeError(f"{path} exceeds the local text size limit.")
         if _CREDENTIAL_TEXT_RE.search(value):
-            raise CredentialRejectedError(
-                f"{path} contains credential-like text; remove secrets before recording."
-            )
+            raise CredentialRejectedError(f"{path} contains credential-like text; remove secrets before recording.")
 
 
 def require_object(raw: Any, label: str) -> Mapping[str, Any]:
@@ -431,7 +429,9 @@ COUNCIL_INPUT_FIELDS = (
 def normalize_server(raw: Any, *, local_boundary: bool = True) -> dict[str, Any]:
     data = require_object(raw, "server")
     guard_payload(data, path="server")
-    check_fields(data, allowed=SERVER_INPUT_FIELDS, required=("serverKey", "kind", "displayName", "baseUrl"), label="server")
+    check_fields(
+        data, allowed=SERVER_INPUT_FIELDS, required=("serverKey", "kind", "displayName", "baseUrl"), label="server"
+    )
     execution_allowed = strict_bool(data.get("executionAllowed"), "executionAllowed", default=False)
     status = enum_value(data.get("status", "unknown"), SERVER_STATUSES, "status")
     if local_boundary and execution_allowed:
@@ -477,7 +477,9 @@ def normalize_run(raw: Any, *, local_boundary: bool = True) -> dict[str, Any]:
     execution_allowed = strict_bool(data.get("executionAllowed"), "executionAllowed", default=False)
     candidate_executed = strict_bool(data.get("candidateCodeExecuted"), "candidateCodeExecuted", default=False)
     work_verified = strict_bool(data["workVerified"], "workVerified")
-    provider_calls = bounded_int(data.get("providerCallsMade"), "providerCallsMade", minimum=0, maximum=1_000_000, default=0)
+    provider_calls = bounded_int(
+        data.get("providerCallsMade"), "providerCallsMade", minimum=0, maximum=1_000_000, default=0
+    )
     quantum_used = strict_bool(data.get("quantumHardwareUsed"), "quantumHardwareUsed", default=False)
     if quantum_used:
         raise DomainInvariantError("quantumHardwareUsed=true is unsupported: Studio has no QPU execution path.")
@@ -592,13 +594,13 @@ def normalize_score(raw: Any, *, local_boundary: bool = True) -> dict[str, Any]:
             if data.get("evaluations") is None
             else bounded_int(data["evaluations"], "evaluations", minimum=0, maximum=MAX_EVALUATIONS)
         ),
-        "sampleCount": bounded_int(data.get("sampleCount"), "sampleCount", minimum=1, maximum=MAX_EVALUATIONS, default=1),
+        "sampleCount": bounded_int(
+            data.get("sampleCount"), "sampleCount", minimum=1, maximum=MAX_EVALUATIONS, default=1
+        ),
         "spread": optional_number(data, "spread", minimum=0.0),
         "limiter": text_value(data.get("limiter"), "limiter", max_chars=500, default=None),
         "seed": (
-            None
-            if data.get("seed") is None
-            else bounded_int(data["seed"], "seed", minimum=-(2**63), maximum=2**63 - 1)
+            None if data.get("seed") is None else bounded_int(data["seed"], "seed", minimum=-(2**63), maximum=2**63 - 1)
         ),
         "backend": text_value(data["backend"], "backend", max_chars=80, required=True),
         "candidateSha256": candidate_hash,

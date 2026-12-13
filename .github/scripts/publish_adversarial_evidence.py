@@ -71,8 +71,7 @@ def build_summary(evidence: dict[str, Any], image: str, docker_version: str, run
     # If the report ever outgrows the limit, the verdict table stays and the
     # JSON is dropped rather than truncated into something that does not parse.
     return "\n".join(table) + (
-        f"The evidence report is {len(report):,} characters and does not fit here; "
-        "read it from the run's artifact.\n"
+        f"The evidence report is {len(report):,} characters and does not fit here; read it from the run's artifact.\n"
     )
 
 
@@ -111,7 +110,10 @@ def publish(summary: str, conclusion: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     if len(arguments) < 2:
-        print("usage: publish_adversarial_evidence.py EVIDENCE.json JAIL_IMAGE_DIGEST.txt [DOCKER_VERSION.txt]", file=sys.stderr)
+        print(
+            "usage: publish_adversarial_evidence.py EVIDENCE.json JAIL_IMAGE_DIGEST.txt [DOCKER_VERSION.txt]",
+            file=sys.stderr,
+        )
         return 2
     evidence_path = Path(arguments[0])
     image = Path(arguments[1]).read_text(encoding="utf-8").strip()

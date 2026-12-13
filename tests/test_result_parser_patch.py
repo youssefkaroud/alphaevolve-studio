@@ -46,10 +46,10 @@ class ResultParserPatchTests(unittest.TestCase):
             separator = evaluator._RESULT_SEPARATOR
 
             self.assertEqual(
-                evaluator._parse_result(f"normal output\n{separator}\n{{\"score\": 2}}\n"),
+                evaluator._parse_result(f'normal output\n{separator}\n{{"score": 2}}\n'),
                 {"score": 2},
             )
-            forged = f"{separator}\n{{\"score\": 999}}\n{separator}\n{{\"score\": 2}}"
+            forged = f'{separator}\n{{"score": 999}}\n{separator}\n{{"score": 2}}'
             with self.assertRaises(RuntimeError):
                 evaluator._parse_result(forged)
             with self.assertRaises(RuntimeError):

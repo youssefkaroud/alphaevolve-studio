@@ -111,13 +111,13 @@ class GateIntegrityTests(unittest.TestCase):
             "summary": (
                 "3/3 tasks have a controller scorer"
                 if coverage_complete
-                else "2/3 tasks have a controller scorer; "
-                "still on the in-container evaluator: legacy_task"
+                else "2/3 tasks have a controller scorer; still on the in-container evaluator: legacy_task"
             ),
         }
-        with mock.patch.object(
-            module, "DEFAULT_EVIDENCE_PATH", self.directory / "docs" / "adversarial-evidence.json"
-        ), mock.patch.object(module, "trusted_scoring_coverage", return_value=coverage):
+        with (
+            mock.patch.object(module, "DEFAULT_EVIDENCE_PATH", self.directory / "docs" / "adversarial-evidence.json"),
+            mock.patch.object(module, "trusted_scoring_coverage", return_value=coverage),
+        ):
             report = module.current_readiness()
         return {gate["id"]: gate for gate in report["gates"]}
 
@@ -157,9 +157,7 @@ class GateIntegrityTests(unittest.TestCase):
         self._write_evidence(passing_evidence())
         gates = self._gates(module)
         self.assertTrue(gates["trusted-scoring"]["passed"], gates["trusted-scoring"]["detail"])
-        self.assertTrue(
-            gates["isolation-integration"]["passed"], gates["isolation-integration"]["detail"]
-        )
+        self.assertTrue(gates["isolation-integration"]["passed"], gates["isolation-integration"]["detail"])
 
     def test_a_contained_forgery_failure_closes_the_scoring_gate(self) -> None:
         module = load_module_copy(self.directory, trusted=True, isolation=True)

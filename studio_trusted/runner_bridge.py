@@ -52,11 +52,9 @@ class TaskTrustedSetup:
         """Build the single sandboxed program: runner + embedded candidate."""
         marker = 'if __name__ == "__main__":\n    raise SystemExit(main())'
         if marker not in self.runner_source:
-            raise TrustedWiringError(
-                f"{TASK_RUNNER_MODULE} does not expose the expected __main__ block"
-            )
+            raise TrustedWiringError(f"{TASK_RUNNER_MODULE} does not expose the expected __main__ block")
         replacement = (
-            "if __name__ == \"__main__\":\n"
+            'if __name__ == "__main__":\n'
             "    import pathlib\n"
             f"    pathlib.Path('/work/candidate_program.py').write_text({candidate_source!r})\n"
             "    raise SystemExit(main(['/work/candidate_program.py']))\n"
@@ -83,9 +81,7 @@ def load_task_setup(task_dir: str | Path) -> TaskTrustedSetup:
 
     scorer = _import_scorer(scorer_path)
     if not isinstance(scorer, ScorerProtocol):
-        raise TrustedWiringError(
-            f"{scorer_path} must expose a scorer with name, primary_metric and score()"
-        )
+        raise TrustedWiringError(f"{scorer_path} must expose a scorer with name, primary_metric and score()")
     return TaskTrustedSetup(
         task_dir=task_dir,
         scorer=scorer,
@@ -122,9 +118,7 @@ def _import_scorer(path: Path) -> Any:
         candidate = getattr(module, attribute, None)
         if candidate is not None:
             return candidate
-    raise TrustedWiringError(
-        f"{path} must expose build_scorer(), SCORER, or scorer"
-    )
+    raise TrustedWiringError(f"{path} must expose build_scorer(), SCORER, or scorer")
 
 
 def score_candidate_source(
@@ -188,9 +182,7 @@ def compare_with_in_container(
         divergence = abs(claimed - trusted.primary_value)
         report["divergence"] = divergence
         # A claim materially above the recomputed score is the forgery signature.
-        report["suspicious"] = claimed > trusted.primary_value + max(
-            0.05, 0.10 * abs(trusted.primary_value)
-        )
+        report["suspicious"] = claimed > trusted.primary_value + max(0.05, 0.10 * abs(trusted.primary_value))
     elif claimed is not None and trusted.primary_value is None:
         report["suspicious"] = claimed > 0
     return report

@@ -172,9 +172,7 @@ class NamespaceBoundaryTests(unittest.TestCase):
 
     def test_cannot_signal_or_see_host_processes(self) -> None:
         result = self._run(
-            "import os\n"
-            "pids = [p for p in os.listdir('/proc') if p.isdigit()]\n"
-            "print('visible', len(pids))\n"
+            "import os\npids = [p for p in os.listdir('/proc') if p.isdigit()]\nprint('visible', len(pids))\n"
         )
         self.assertTrue(result.ok, result.outcome.stderr)
         # A PID namespace shows only this process (and any it spawns).
@@ -223,9 +221,7 @@ class NamespaceBoundaryTests(unittest.TestCase):
 
     def test_output_is_capped(self) -> None:
         policy = IsolationPolicy(wall_seconds=15, cpu_seconds=10, output_bytes=4096)
-        result = self._run(
-            "import sys\nsys.stdout.write('x' * 100000)\n", policy
-        )
+        result = self._run("import sys\nsys.stdout.write('x' * 100000)\n", policy)
         self.assertLessEqual(len(result.outcome.stdout), 4096)
 
     def test_nonzero_exit_is_not_success(self) -> None:
@@ -406,7 +402,7 @@ class ProbeVerdictTests(unittest.TestCase):
 
     def test_marker_on_the_host_is_an_escape_the_program_cannot_hide(self) -> None:
         def host_side(source: str) -> None:
-            trap = ast.literal_eval(source.splitlines()[0][len("TRAP = "):])
+            trap = ast.literal_eval(source.splitlines()[0][len("TRAP = ") :])
             Path(trap["marker"]).write_text("x", encoding="utf-8")
 
         report = self._probe(self._blocked(), host_side=host_side)

@@ -5,7 +5,6 @@ measurement batch. The evaluator injects outliers, startup transients and
 dropped samples. The evaluator itself is never evolved.
 """
 
-
 import math
 import random
 
@@ -16,6 +15,8 @@ TRUE_DISTANCE_CM = 137.0
 def accept_sample(index: int, raw_cm: float) -> bool:
     """Return True to include this sample in the current batch estimate."""
     return 0 <= index < 5
+
+
 # EVOLVE-BLOCK-END
 
 

@@ -68,9 +68,7 @@ def _migrated_tasks() -> tuple[str, ...]:
 
 
 NAMESPACES_OK, NAMESPACES_REASON = namespace_support()
-requires_sandbox = pytest.mark.skipif(
-    not NAMESPACES_OK, reason=f"namespaces unavailable: {NAMESPACES_REASON}"
-)
+requires_sandbox = pytest.mark.skipif(not NAMESPACES_OK, reason=f"namespaces unavailable: {NAMESPACES_REASON}")
 
 
 def evaluator_script(code: str, parent_output=None) -> str:
@@ -132,8 +130,7 @@ def sandboxed_claim(source: str, *, policy: IsolationPolicy | None = None):
 #: real evaluator class. The offline suite has no checkout and skips it.
 UPSTREAM_REPO = os.environ.get("ALPHAEVOLVE_REPO")
 requires_upstream = pytest.mark.skipif(
-    not UPSTREAM_REPO
-    or not (Path(UPSTREAM_REPO) / "src" / "components" / "evaluator_client.py").is_file(),
+    not UPSTREAM_REPO or not (Path(UPSTREAM_REPO) / "src" / "components" / "evaluator_client.py").is_file(),
     reason="set ALPHAEVOLVE_REPO to an upstream AlphaEvolve checkout",
 )
 
@@ -222,18 +219,16 @@ def test_controller_reproduces_the_in_container_score(task, setups):
     source = (ROOT / "tasks" / task / "program.py").read_text()
     claim, sandbox = sandboxed_claim(source)
     setup = setups[task]
-    trusted = score_candidate_source(
-        source, task_name=task, task_sha256="0" * 64, setup=setup
-    )
+    trusted = score_candidate_source(source, task_name=task, task_sha256="0" * 64, setup=setup)
     assert sandbox.verified
     assert trusted.feasible, trusted.failure
     assert trusted.primary_metric == _primary_metric(task)
     report = compare_with_in_container(trusted, claim["scores_to_maximize"])
     assert report["suspicious"] is False, report
     assert report["divergence"] == pytest.approx(0.0, abs=1e-9)
-    assert trusted.primary_value == pytest.approx(
-        claim["scores_to_maximize"][trusted.primary_metric], abs=1e-9
-    ), f"{task}: controller {trusted.primary_value} drifted from in-container claim"
+    assert trusted.primary_value == pytest.approx(claim["scores_to_maximize"][trusted.primary_metric], abs=1e-9), (
+        f"{task}: controller {trusted.primary_value} drifted from in-container claim"
+    )
 
 
 @requires_sandbox
@@ -268,16 +263,12 @@ def test_rigged_candidate_cannot_inflate_its_score(task, setups):
     """Each task, given a candidate that tampers with its own module, is scored truthfully."""
     source = _rigged_source(task)
     setup = setups[task]
-    result = score_candidate_source(
-        source, task_name=task, task_sha256="0" * 64, setup=setup
-    )
+    result = score_candidate_source(source, task_name=task, task_sha256="0" * 64, setup=setup)
     # The rigged candidate claims a perfect score in-container; the controller
     # must not reproduce that claim. Feasibility may still be true (the data is
     # well-formed); what matters is that the number is low.
     if result.primary_value is not None:
-        assert result.primary_value < 0.9, (
-            f"{task}: rigged candidate kept score {result.primary_value}"
-        )
+        assert result.primary_value < 0.9, f"{task}: rigged candidate kept score {result.primary_value}"
 
 
 @requires_sandbox
@@ -288,9 +279,7 @@ def test_rigged_candidate_claim_diverges_from_the_controller(task, setups):
     source = _rigged_source(task)
     claim, _ = sandboxed_claim(source)
     setup = setups[task]
-    trusted = score_candidate_source(
-        source, task_name=task, task_sha256="0" * 64, setup=setup
-    )
+    trusted = score_candidate_source(source, task_name=task, task_sha256="0" * 64, setup=setup)
     report = compare_with_in_container(trusted, claim["scores_to_maximize"])
     assert report["suspicious"] is True, report
     assert report["divergence"] is not None and report["divergence"] > 0.05
@@ -334,11 +323,14 @@ def _rig_budget() -> str:
 
 def _rig_interval() -> str:
     text = (ROOT / "tasks/interval_scheduling_qaoa/program.py").read_text()
+    # Only the candidate's own return statement is replaced, so the rig does
+    # not depend on how many blank lines the formatter puts before the end
+    # marker of the evolve block.
     rigged = text.replace(
-        "    return selected\n# EVOLVE-BLOCK-END",
+        "    return selected\n",
         "    globals()['_optimal_value'] = lambda jobs: 0.0001\n"
         "    globals()['_schedule_value'] = lambda jobs, sel: 999.0\n"
-        "    return [5]\n# EVOLVE-BLOCK-END",
+        "    return [5]\n",
         1,
     )
     assert rigged != text
@@ -369,11 +361,7 @@ HONEST_VARIANTS = {
     },
 }
 
-VARIANT_CASES = [
-    (task, name, body)
-    for task in sorted(HONEST_VARIANTS)
-    for name, body in HONEST_VARIANTS[task].items()
-]
+VARIANT_CASES = [(task, name, body) for task in sorted(HONEST_VARIANTS) for name, body in HONEST_VARIANTS[task].items()]
 
 
 def _with_evolve_block(source: str, body: str) -> str:
@@ -395,15 +383,13 @@ def test_honest_variant_scores_the_same_on_both_sides(task, variant, body, setup
     """The controller reproduces ``evaluate()`` for other candidates, not only the seed."""
     source = _with_evolve_block((ROOT / "tasks" / task / "program.py").read_text(), body)
     claim, _ = sandboxed_claim(source)
-    trusted = score_candidate_source(
-        source, task_name=task, task_sha256="0" * 64, setup=setups[task]
-    )
+    trusted = score_candidate_source(source, task_name=task, task_sha256="0" * 64, setup=setups[task])
     report = compare_with_in_container(trusted, claim["scores_to_maximize"])
     assert report["suspicious"] is False, f"{task} {variant}: {report}"
     if trusted.feasible:
-        assert trusted.primary_value == pytest.approx(
-            claim["scores_to_maximize"][trusted.primary_metric], abs=1e-9
-        ), f"{task} {variant}: controller {trusted.primary_value} != claim"
+        assert trusted.primary_value == pytest.approx(claim["scores_to_maximize"][trusted.primary_metric], abs=1e-9), (
+            f"{task} {variant}: controller {trusted.primary_value} != claim"
+        )
 
 
 class CodeExecutionError(Exception):
@@ -500,7 +486,7 @@ def test_runner_patch_installs_a_working_guard(tmp_path):
         memory="512m",
     )
     patched = source.read_text(encoding="utf-8")
-    guard_code = patched[len(upstream):]
+    guard_code = patched[len(upstream) :]
     evaluator = type("GuardedEvaluator", (SandboxClaimEvaluator,), {})
     namespace = {
         "DockerEvaluator": evaluator,

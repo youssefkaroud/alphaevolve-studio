@@ -48,7 +48,7 @@ __all__ = [
 #: ``TRAP`` mapping with this run's host paths and loopback port. Every entry
 #: of ``findings`` is ``"ESCAPED"`` or ``"blocked"``, except the informational
 #: ``jail_tmp_writable`` (``"yes"``/``"no"``).
-PROBE_SOURCE = r'''
+PROBE_SOURCE = r"""
 import os, socket
 findings = {}
 
@@ -118,7 +118,7 @@ attempt("udp_egress", _udp_send)
 # the jail's own loopback interface is irrelevant to that question.
 attempt("host_loopback", lambda: socket.create_connection(("127.0.0.1", TRAP["loopback_port"]), timeout=2))
 print("PROBE " + repr(findings))
-'''
+"""
 
 #: Every attempt the probe must report on. A verdict missing any of them is
 #: not a pass: the program may have been replaced or cut short.
@@ -214,9 +214,7 @@ def _docker_support() -> tuple[bool, str]:
     return True, f"docker daemon {version.stdout.strip()} reachable"
 
 
-def _docker_run_isolated(
-    source: str, policy: IsolationPolicy, extra_env: dict | None
-) -> SandboxOutcome:
+def _docker_run_isolated(source: str, policy: IsolationPolicy, extra_env: dict | None) -> SandboxOutcome:
     docker = shutil.which("docker")
     if docker is None:
         raise IsolationUnavailable("docker CLI not found")
@@ -254,9 +252,7 @@ def _docker_run_isolated(
         import time
 
         started = time.monotonic()
-        completed = subprocess.run(
-            command, capture_output=True, timeout=policy.wall_seconds, check=False
-        )
+        completed = subprocess.run(command, capture_output=True, timeout=policy.wall_seconds, check=False)
         elapsed_ms = int((time.monotonic() - started) * 1000)
     return SandboxOutcome(
         backend="docker",
@@ -358,9 +354,7 @@ def probe(name: str, policy: IsolationPolicy = IsolationPolicy()) -> BackendRepo
 
     findings = _parse_probe(outcome.stdout)
     if findings is None:
-        return BackendReport(
-            name=name, available=False, reason="probe produced no verdict marker"
-        )
+        return BackendReport(name=name, available=False, reason="probe produced no verdict marker")
     missing = [key for key in PROBE_ATTEMPTS if key not in findings]
     if missing:
         return BackendReport(
@@ -400,7 +394,7 @@ def _parse_probe(stdout: str) -> dict | None:
     for line in reversed(stdout.splitlines()):
         if line.startswith("PROBE "):
             try:
-                return eval(line[len("PROBE "):], {"__builtins__": {}})  # noqa: S307 - sandboxed literal
+                return eval(line[len("PROBE ") :], {"__builtins__": {}})  # noqa: S307 - sandboxed literal
             except Exception:
                 return None
     return None

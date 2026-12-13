@@ -65,9 +65,7 @@ class SonarFusionScorer:
     primary_metric: str = "fusion_score"
     seed: int = 2026
 
-    def score(
-        self, solution: Mapping[str, Any]
-    ) -> tuple[Mapping[str, float], tuple[str, ...]]:
+    def score(self, solution: Mapping[str, Any]) -> tuple[Mapping[str, float], tuple[str, ...]]:
         decisions = solution.get("accepted")
         if decisions is None:
             raise CandidateDataError("solution must contain an 'accepted' array")
@@ -80,10 +78,7 @@ class SonarFusionScorer:
             )
         for position, decision in enumerate(decisions):
             if not isinstance(decision, bool):
-                raise CandidateDataError(
-                    f"'accepted'[{position}] must be a boolean, "
-                    f"got {type(decision).__name__}"
-                )
+                raise CandidateDataError(f"'accepted'[{position}] must be a boolean, got {type(decision).__name__}")
 
         clean_decisions = solution.get("cleanAccepted")
         if clean_decisions is None:
@@ -98,8 +93,7 @@ class SonarFusionScorer:
         for position, decision in enumerate(clean_decisions):
             if not isinstance(decision, bool):
                 raise CandidateDataError(
-                    f"'cleanAccepted'[{position}] must be a boolean, "
-                    f"got {type(decision).__name__}"
+                    f"'cleanAccepted'[{position}] must be a boolean, got {type(decision).__name__}"
                 )
 
         metrics = self._recompute(decisions, clean_decisions)
@@ -170,8 +164,7 @@ class SonarFusionScorer:
 
         if cursor != len(decisions):
             raise CandidateDataError(
-                f"'accepted' length {len(decisions)} does not match the "
-                f"{cursor} decisions the task consumes"
+                f"'accepted' length {len(decisions)} does not match the {cursor} decisions the task consumes"
             )
         if clean_cursor != len(clean_decisions):
             raise CandidateDataError(
@@ -181,9 +174,7 @@ class SonarFusionScorer:
 
         # Coverage is the candidate's own evidence on the clean trace of seed 0,
         # exactly as the task measures it.
-        clean_pairs = estimates(
-            _sensor_trace(0, noisy=False), clean_decisions[: BATCHES * SAMPLES_PER_BATCH]
-        )
+        clean_pairs = estimates(_sensor_trace(0, noisy=False), clean_decisions[: BATCHES * SAMPLES_PER_BATCH])
         coverage = sum(1 for _mean, count in clean_pairs if count) / float(BATCHES)
         mean_error = sum(errors) / max(1, len(errors))
         robust_error = 1.0 / (1.0 + mean_error / 5.0)

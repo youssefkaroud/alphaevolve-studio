@@ -75,7 +75,7 @@ def _reference_patch(text: str, budget: int) -> str:
                 raise ValueError("malformed budget mapping")
             base_indent = key.group(1)
         if body.startswith(base_indent):
-            child = body[len(base_indent):]
+            child = body[len(base_indent) :]
             if child.startswith((" ", "\t")):
                 continue
             if re.match(r"^num_llm_calls[ \t]*:", child):
@@ -155,9 +155,7 @@ class BudgetPatchScorer:
     name: str = "budget-patch-task-scorer-v1"
     primary_metric: str = "budget_patch_score"
 
-    def score(
-        self, solution: Mapping[str, Any]
-    ) -> tuple[Mapping[str, float], tuple[str, ...]]:
+    def score(self, solution: Mapping[str, Any]) -> tuple[Mapping[str, float], tuple[str, ...]]:
         outputs = solution.get("outputs")
         if outputs is None:
             raise CandidateDataError("solution must contain an 'outputs' array")
@@ -165,14 +163,10 @@ class BudgetPatchScorer:
             raise CandidateDataError("'outputs' must be an array")
         expected_total = VALID_CASES + len(INVALID_CASES)
         if len(outputs) != expected_total:
-            raise CandidateDataError(
-                f"'outputs' must have exactly {expected_total} entries, got {len(outputs)}"
-            )
+            raise CandidateDataError(f"'outputs' must have exactly {expected_total} entries, got {len(outputs)}")
         for position, entry in enumerate(outputs):
             if not isinstance(entry, str):
-                raise CandidateDataError(
-                    f"'outputs'[{position}] must be a string; got {type(entry).__name__}"
-                )
+                raise CandidateDataError(f"'outputs'[{position}] must be a string; got {type(entry).__name__}")
 
         raised = solution.get("raised")
         if raised is None:
@@ -180,14 +174,11 @@ class BudgetPatchScorer:
         if not isinstance(raised, list):
             raise CandidateDataError("'raised' must be an array")
         if len(raised) != expected_total:
-            raise CandidateDataError(
-                f"'raised' must have exactly {expected_total} entries, got {len(raised)}"
-            )
+            raise CandidateDataError(f"'raised' must have exactly {expected_total} entries, got {len(raised)}")
         for position, entry in enumerate(raised):
             if entry not in ("returned", "ValueError", "OtherError"):
                 raise CandidateDataError(
-                    f"'raised'[{position}] must be 'returned', 'ValueError' or 'OtherError'; "
-                    f"got {entry!r}"
+                    f"'raised'[{position}] must be 'returned', 'ValueError' or 'OtherError'; got {entry!r}"
                 )
 
         valid_passed = 0
@@ -201,9 +192,7 @@ class BudgetPatchScorer:
                 valid_passed += 1
 
         invalid_rejected = sum(
-            1
-            for offset in range(len(INVALID_CASES))
-            if raised[VALID_CASES + offset] == "ValueError"
+            1 for offset in range(len(INVALID_CASES)) if raised[VALID_CASES + offset] == "ValueError"
         )
 
         total = VALID_CASES + len(INVALID_CASES)

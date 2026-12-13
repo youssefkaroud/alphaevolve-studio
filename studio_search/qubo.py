@@ -73,8 +73,10 @@ class QUBOProblem:
         seen: set[tuple[int, int]] = set()
         for left, right, weight in self.quadratic:
             if (
-                isinstance(left, bool) or not isinstance(left, int)
-                or isinstance(right, bool) or not isinstance(right, int)
+                isinstance(left, bool)
+                or not isinstance(left, int)
+                or isinstance(right, bool)
+                or not isinstance(right, int)
                 or not 0 <= left < len(self.variables)
                 or not 0 <= right < len(self.variables)
             ):
@@ -133,8 +135,10 @@ class QUBOProblem:
             else:
                 raise ValueError("each quadratic term must be [var_a, var_b, coefficient]")
             if (
-                not isinstance(left_name, str) or left_name not in index_by_name
-                or not isinstance(right_name, str) or right_name not in index_by_name
+                not isinstance(left_name, str)
+                or left_name not in index_by_name
+                or not isinstance(right_name, str)
+                or right_name not in index_by_name
             ):
                 raise ValueError(f"unknown variable in quadratic term: {left_name!r}, {right_name!r}")
             quadratic.append(
@@ -153,7 +157,11 @@ class QUBOProblem:
 
     def score(self, bitstring: str) -> float:
         """Return the objective value for a 0/1 assignment."""
-        if not isinstance(bitstring, str) or len(bitstring) != len(self.variables) or any(bit not in "01" for bit in bitstring):
+        if (
+            not isinstance(bitstring, str)
+            or len(bitstring) != len(self.variables)
+            or any(bit not in "01" for bit in bitstring)
+        ):
             raise ValueError("assignment must contain one 0/1 bit per QUBO variable")
         selected = [bit == "1" for bit in bitstring]
         value = sum(coefficient for flag, coefficient in zip(selected, self.linear) if flag)
@@ -207,7 +215,9 @@ class QUBOSolution:
         }
 
 
-def exact_solve(problem: QUBOProblem, *, max_variables: int = MAX_EXACT_VARIABLES) -> tuple[float, tuple[str, ...], int]:
+def exact_solve(
+    problem: QUBOProblem, *, max_variables: int = MAX_EXACT_VARIABLES
+) -> tuple[float, tuple[str, ...], int]:
     """Exhaustively solve a bounded instance for verification and baselines.
 
     Enumerates in Gray-code order so consecutive assignments differ by a single
@@ -259,7 +269,6 @@ def exact_solve(problem: QUBOProblem, *, max_variables: int = MAX_EXACT_VARIABLE
             best.append(gray)
 
     return best_score, tuple(format(assignment, f"0{n}b") for assignment in best), assignment_count
-
 
 
 def _flip_bit(
@@ -687,9 +696,7 @@ class QAOAParameters:
             raise ValueError("QAOA needs equally sized, non-empty gamma and beta vectors")
         try:
             valid = all(
-                not isinstance(value, bool)
-                and isinstance(value, (int, float))
-                and math.isfinite(float(value))
+                not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(float(value))
                 for value in (*gammas, *betas)
             )
         except OverflowError:

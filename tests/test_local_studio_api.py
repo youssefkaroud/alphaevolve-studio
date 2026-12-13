@@ -109,9 +109,7 @@ class LocalStudioApiTests(StudioServerHarness, unittest.TestCase):
                     path,
                 )
 
-            status, _headers, body = fetch(
-                "/api/v1/status", {"Host": preview_host, "Sec-Fetch-Site": "cross-site"}
-            )
+            status, _headers, body = fetch("/api/v1/status", {"Host": preview_host, "Sec-Fetch-Site": "cross-site"})
             self.assertEqual(status, 403)
             self.assertIn(b"Cross-site", body)
         finally:

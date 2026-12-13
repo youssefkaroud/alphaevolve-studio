@@ -73,7 +73,9 @@ def load_openapi() -> dict[str, Any]:
     return load_openapi_text(OPENAPI_PATH.read_text(encoding="utf-8"))
 
 
-def _defined_properties(spec: Mapping[str, Any], schema: Mapping[str, Any], seen: frozenset[str] = frozenset()) -> set[str]:
+def _defined_properties(
+    spec: Mapping[str, Any], schema: Mapping[str, Any], seen: frozenset[str] = frozenset()
+) -> set[str]:
     if "$ref" in schema:
         ref = schema["$ref"]
         if ref in seen:
@@ -198,7 +200,11 @@ class OpenApiStaticParityTests(unittest.TestCase):
                     self.assertTrue(node["$ref"].startswith("#/"), f"external ref at {pointer}")
                     for part in node["$ref"][2:].split("/"):
                         target = target[part.replace("~1", "/").replace("~0", "~")]
-                if "required" in node and isinstance(node["required"], list) and ("properties" in node or "allOf" in node):
+                if (
+                    "required" in node
+                    and isinstance(node["required"], list)
+                    and ("properties" in node or "allOf" in node)
+                ):
                     defined = _defined_properties(spec, node)
                     for name in node["required"]:
                         self.assertIn(name, defined, f"{pointer}: required '{name}' is not defined")
@@ -285,14 +291,11 @@ class OpenApiStaticParityTests(unittest.TestCase):
 
     def test_openapi_paths_cover_all_java_routes_without_orphans(self) -> None:
         java_source = SERVER_JAVA.read_text(encoding="utf-8")
-        literal_routes = set(
-            re.findall(r'"(/api/v1/[a-z/_-]+)"\.equals\(path\)', java_source)
-        ) | set(re.findall(r'sub\.equals\("(/[a-z/_-]+)"\)', java_source))
+        literal_routes = set(re.findall(r'"(/api/v1/[a-z/_-]+)"\.equals\(path\)', java_source)) | set(
+            re.findall(r'sub\.equals\("(/[a-z/_-]+)"\)', java_source)
+        )
         literal_routes |= {"/servers/{serverKey}", "/council/sessions/{sessionId}"}
-        normalized = {
-            route[len("/api/v1"):] if route.startswith("/api/v1") else route
-            for route in literal_routes
-        }
+        normalized = {route[len("/api/v1") :] if route.startswith("/api/v1") else route for route in literal_routes}
         self.assertEqual(set(self.spec["paths"]), normalized)
         for path, item in self.spec["paths"].items():
             for method, operation in item.items():
@@ -327,7 +330,9 @@ class OpenApiStaticParityTests(unittest.TestCase):
         self.assertIn("target.origin !== window.location.origin", init_js)
 
 
-@unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "A JDK is required for live OpenAPI contract tests")
+@unittest.skipUnless(
+    shutil.which("javac") and shutil.which("java"), "A JDK is required for live OpenAPI contract tests"
+)
 class OpenApiLiveContractTests(StudioServerHarness, unittest.TestCase):
     """Exercises the real Java server + Python bridge + SQLite WAL ledger via HTTP."""
 
@@ -347,11 +352,9 @@ class OpenApiLiveContractTests(StudioServerHarness, unittest.TestCase):
         headers: dict | None = None,
         raw_body: bytes | None = None,
     ) -> Any:
-        status, response_headers, body = self.request(
-            method, path, payload=payload, headers=headers, raw_body=raw_body
-        )
+        status, response_headers, body = self.request(method, path, payload=payload, headers=headers, raw_body=raw_body)
         raw_path = path.split("?", 1)[0]
-        api_sub = raw_path[len("/api/v1"):] if raw_path.startswith("/api/v1") else None
+        api_sub = raw_path[len("/api/v1") :] if raw_path.startswith("/api/v1") else None
         template = None
         if api_sub is not None:
             if api_sub in self.spec["paths"]:
@@ -545,14 +548,21 @@ class OpenApiLiveContractTests(StudioServerHarness, unittest.TestCase):
         self.assertEqual(conflict["code"], "idempotency_conflict")
         for bad_run in (
             {**run_payload, "idempotencyKey": "contract:bad:unverified", "workVerified": False},
-            {**run_payload, "idempotencyKey": "contract:bad:exec", "candidateCodeExecuted": True, "executionAllowed": True},
+            {
+                **run_payload,
+                "idempotencyKey": "contract:bad:exec",
+                "candidateCodeExecuted": True,
+                "executionAllowed": True,
+            },
             {**run_payload, "idempotencyKey": "contract:bad:qpu", "quantumHardwareUsed": True},
             {**run_payload, "idempotencyKey": "contract:bad:server", "serverKey": "missing-server"},
             {**run_payload, "idempotencyKey": "contract:bad:error", "status": "error", "workVerified": False},
         ):
             self.assert_contract("POST", "/api/v1/runs", 422, payload=bad_run)
 
-        runs = self.assert_contract("GET", "/api/v1/runs?serverKey=contract-workbench&runKind=health_check&status=ok&limit=10", 200)
+        runs = self.assert_contract(
+            "GET", "/api/v1/runs?serverKey=contract-workbench&runKind=health_check&status=ok&limit=10", 200
+        )
         self.assertEqual(len(runs), 1)
         health = self.assert_contract("GET", "/api/v1/health?serverKey=contract-workbench", 200)
         self.assertEqual(health["runs"], 1)
@@ -644,9 +654,7 @@ class OpenApiLiveContractTests(StudioServerHarness, unittest.TestCase):
         self.assertFalse(solved["executionAllowed"])
         self.assertFalse(solved["candidateCodeExecuted"])
         self.assertFalse(solved["quantumHardwareUsed"])
-        recorded = {
-            (row["trustTier"], row["metricName"]): row for row in solved["ledger"]["scores"]
-        }
+        recorded = {(row["trustTier"], row["metricName"]): row for row in solved["ledger"]["scores"]}
         self.assertEqual(
             set(recorded),
             {
@@ -666,9 +674,9 @@ class OpenApiLiveContractTests(StudioServerHarness, unittest.TestCase):
         self.assert_contract("POST", "/api/v1/solves", 400, payload={"taskName": "../escape"})
         self.assert_contract("POST", "/api/v1/solves", 400, payload={"taskName": "sonar_fusion"})
 
-        before_summary = self.assert_contract(
-            "GET", "/api/v1/scores/summary?taskName=interval_scheduling_qaoa", 200
-        )["totalScores"]
+        before_summary = self.assert_contract("GET", "/api/v1/scores/summary?taskName=interval_scheduling_qaoa", 200)[
+            "totalScores"
+        ]
         rankings = self.assert_contract(
             "GET",
             "/api/v1/scores/rankings?taskName=interval_scheduling_qaoa&metricName=objective",
@@ -693,9 +701,7 @@ class OpenApiLiveContractTests(StudioServerHarness, unittest.TestCase):
             200,
         )
         self.assertTrue(all(row["trustTier"] == "exact_classical" for row in scores_list))
-        summary = self.assert_contract(
-            "GET", "/api/v1/scores/summary?taskName=interval_scheduling_qaoa", 200
-        )
+        summary = self.assert_contract("GET", "/api/v1/scores/summary?taskName=interval_scheduling_qaoa", 200)
         self.assertGreaterEqual(summary["totalScores"], before_summary)
 
     def test_council_deliberation_prompt_pack_ingest_and_gate_protection_live(self) -> None:
@@ -793,12 +799,8 @@ class OpenApiLiveContractTests(StudioServerHarness, unittest.TestCase):
         self.assertTrue(all("transcript" not in item for item in sessions))
         fetched = self.assert_contract("GET", f"/api/v1/council/sessions/{session_id}", 200)
         self.assertEqual(fetched["transcript"]["synthesis"]["verdict"], "approve_local")
-        self.assert_contract(
-            "GET", "/api/v1/council/sessions/00000000-0000-0000-0000-000000000000", 404
-        )
-        self.assert_contract(
-            "POST", "/api/v1/council/deliberations", 404, payload={"taskName": "missing_task"}
-        )
+        self.assert_contract("GET", "/api/v1/council/sessions/00000000-0000-0000-0000-000000000000", 404)
+        self.assert_contract("POST", "/api/v1/council/deliberations", 404, payload={"taskName": "missing_task"})
 
         # Existing endpoints also conform to their full schemas.
         self.assert_contract("GET", "/api/v1/status", 200)

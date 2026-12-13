@@ -46,17 +46,13 @@ class SolutionParsingTests(unittest.TestCase):
 
     def test_score_fields_are_rejected_by_name(self) -> None:
         for field in sorted(FORBIDDEN_SCORE_FIELDS):
-            payload = json.dumps(
-                {"schema": SOLUTION_SCHEMA, "solution": {"selected": [0]}, field: 9999}
-            )
+            payload = json.dumps({"schema": SOLUTION_SCHEMA, "solution": {"selected": [0]}, field: 9999})
             with self.assertRaises(CandidateDataError, msg=field) as caught:
                 parse_solution(payload)
             self.assertIn("score", str(caught.exception).lower())
 
     def test_unknown_non_score_fields_are_rejected(self) -> None:
-        payload = json.dumps(
-            {"schema": SOLUTION_SCHEMA, "solution": {"selected": [0]}, "sneaky": 1}
-        )
+        payload = json.dumps({"schema": SOLUTION_SCHEMA, "solution": {"selected": [0]}, "sneaky": 1})
         with self.assertRaises(CandidateDataError):
             parse_solution(payload)
 
@@ -77,9 +73,7 @@ class SolutionParsingTests(unittest.TestCase):
 
     def test_non_finite_numbers_are_rejected(self) -> None:
         for literal in ("NaN", "Infinity", "-Infinity"):
-            payload = (
-                '{"schema": "' + SOLUTION_SCHEMA + '", "solution": {"selected": [' + literal + "]}}"
-            )
+            payload = '{"schema": "' + SOLUTION_SCHEMA + '", "solution": {"selected": [' + literal + "]}}"
             with self.assertRaises(CandidateDataError, msg=literal):
                 parse_solution(payload)
 
@@ -189,9 +183,7 @@ class EndToEndTrustedEvaluationTests(unittest.TestCase):
     def test_different_candidate_source_changes_the_hash(self) -> None:
         first = evaluate_candidate(REFERENCE_CANDIDATE, **self.common)
         second = evaluate_candidate(REFERENCE_CANDIDATE + "\n# tweak\n", **self.common)
-        self.assertNotEqual(
-            first.provenance["candidateSha256"], second.provenance["candidateSha256"]
-        )
+        self.assertNotEqual(first.provenance["candidateSha256"], second.provenance["candidateSha256"])
 
     def test_exfiltration_attempt_still_produces_a_correct_score(self) -> None:
         # Blocked egress must not corrupt the honest result.

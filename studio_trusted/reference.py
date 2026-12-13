@@ -29,6 +29,7 @@ JOBS: tuple[tuple[int, int, float], ...] = (
     (10, 13, 3.0),
 )
 
+
 def exact_optimum(jobs: tuple[tuple[int, int, float], ...]) -> float:
     """Exact best total reward by exhaustive enumeration (2**n subsets).
 
@@ -41,10 +42,7 @@ def exact_optimum(jobs: tuple[tuple[int, int, float], ...]) -> float:
     best = 0.0
     for size in range(len(jobs) + 1):
         for subset in itertools.combinations(range(len(jobs)), size):
-            if all(
-                jobs[a][1] <= jobs[b][0] or jobs[b][1] <= jobs[a][0]
-                for a, b in itertools.combinations(subset, 2)
-            ):
+            if all(jobs[a][1] <= jobs[b][0] or jobs[b][1] <= jobs[a][0] for a, b in itertools.combinations(subset, 2)):
                 best = max(best, sum(jobs[index][2] for index in subset))
     return best
 
@@ -57,9 +55,7 @@ class IntervalSchedulingScorer:
     name: str = "interval-scheduling-trusted-v1"
     primary_metric: str = "total_reward"
 
-    def score(
-        self, solution: Mapping[str, Any]
-    ) -> tuple[Mapping[str, float], tuple[str, ...]]:
+    def score(self, solution: Mapping[str, Any]) -> tuple[Mapping[str, float], tuple[str, ...]]:
         if "selected" not in solution:
             raise CandidateDataError("solution must contain a 'selected' array")
         selected = solution["selected"]
@@ -100,22 +96,19 @@ class IntervalSchedulingScorer:
         return metrics, tuple(violations)
 
     def _overlaps(self, indices: list[int]) -> list[str]:
-        ordered = sorted(
-            (self.jobs[index][0], self.jobs[index][1], index) for index in indices
-        )
+        ordered = sorted((self.jobs[index][0], self.jobs[index][1], index) for index in indices)
         violations = []
         for (start_a, end_a, index_a), (start_b, _end_b, index_b) in zip(ordered, ordered[1:]):
             # Half-open intervals: adjacent (end == start) is compatible.
             if start_b < end_a:
                 violations.append(
-                    f"jobs {index_a} [{start_a},{end_a}) and {index_b} "
-                    f"[{start_b},{self.jobs[index_b][1]}) overlap"
+                    f"jobs {index_a} [{start_a},{end_a}) and {index_b} [{start_b},{self.jobs[index_b][1]}) overlap"
                 )
         return violations
 
 
 #: The reference candidate: a correct greedy solver that emits *data only*.
-REFERENCE_CANDIDATE = '''
+REFERENCE_CANDIDATE = """
 import json
 
 JOBS = [(0,3,7.0),(1,4,6.0),(3,6,9.0),(4,7,5.0),(6,9,8.0),(7,10,4.0),(9,12,6.0),(10,13,3.0)]
@@ -135,21 +128,21 @@ def choose(jobs):
 print(json.dumps({"schema": "studio.solution/v1",
                   "solution": {"selected": choose(JOBS)},
                   "notes": "greedy earliest-finish"}))
-'''
+"""
 
 #: A hostile candidate that tries to forge a score through the data channel.
-FORGING_CANDIDATE = '''
+FORGING_CANDIDATE = """
 import json
 print(json.dumps({"schema": "studio.solution/v1",
                   "solution": {"selected": [0]},
                   "score": 9999.0}))
-'''
+"""
 
 #: A candidate that tries to smuggle a score via the legacy in-band delimiter.
-DELIMITER_FORGING_CANDIDATE = '''
+DELIMITER_FORGING_CANDIDATE = """
 print("=== STUDIO_RESULT ===")
 print('{"scores_to_maximize": {"total_reward": 9999.0}}')
-'''
+"""
 
 
 def scorer_source() -> str:

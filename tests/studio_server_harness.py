@@ -146,7 +146,9 @@ class StudioServerHarness:
         super().tearDownClass()
 
     @classmethod
-    def launch_server(cls, extra_env: dict | None = None, keep_pipes: bool = False) -> tuple[subprocess.Popen, str, int | None]:
+    def launch_server(
+        cls, extra_env: dict | None = None, keep_pipes: bool = False
+    ) -> tuple[subprocess.Popen, str, int | None]:
         """Start a throwaway server with extra environment.
 
         Returns ``(process, stderr_text, port)``. A rejected configuration exits before printing

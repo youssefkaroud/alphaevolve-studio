@@ -315,21 +315,20 @@ def _doctor(repo_arg: str | None, probe_docker: bool) -> int:
 
     python_ok = sys.version_info >= MIN_PYTHON
     print(
-        f"{'OK' if python_ok else 'WARN'}  Python {sys.version.split()[0]} "
-        f"(requires {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+)"
+        f"{'OK' if python_ok else 'WARN'}  Python {sys.version.split()[0]} (requires {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+)"
     )
     if not python_ok:
         issues += 1
 
-    print(f"{'OK' if yaml is not None else 'WARN'}  PyYAML {'available' if yaml is not None else 'missing; schema validation will be skipped'}")
+    print(
+        f"{'OK' if yaml is not None else 'WARN'}  PyYAML {'available' if yaml is not None else 'missing; schema validation will be skipped'}"
+    )
     docker = shutil.which("docker")
     if docker is None:
         print("WARN  Docker CLI not found; eval-only and live evaluation cannot run here")
     elif probe_docker:
         try:
-            completed = subprocess.run(
-                [docker, "info"], capture_output=True, text=True, timeout=5, check=False
-            )
+            completed = subprocess.run([docker, "info"], capture_output=True, text=True, timeout=5, check=False)
         except (OSError, subprocess.TimeoutExpired):
             completed = None
         if completed is not None and completed.returncode == 0:
@@ -349,7 +348,10 @@ def _doctor(repo_arg: str | None, probe_docker: bool) -> int:
             try:
                 result = subprocess.run(
                     ["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],
-                    capture_output=True, text=True, timeout=3, check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=3,
+                    check=False,
                 )
                 if result.returncode == 0:
                     commit = result.stdout.strip()
@@ -364,7 +366,9 @@ def _doctor(repo_arg: str | None, probe_docker: bool) -> int:
     readiness = evaluation_readiness.current_readiness(repo_value)
     open_gates = [gate["label"] for gate in readiness["gates"] if not gate["passed"]]
     if readiness["executionAllowed"]:
-        print("OK    Candidate execution gates pass (trusted scoring, adversarial isolation, Docker, upstream checkout)")
+        print(
+            "OK    Candidate execution gates pass (trusted scoring, adversarial isolation, Docker, upstream checkout)"
+        )
     else:
         print("WARN  Candidate execution is blocked; open gates: " + ", ".join(open_gates))
     print("INFO  Docker evaluation and model-driven runs were not started by this diagnostic.")
@@ -381,8 +385,7 @@ def _validate(paths: list[str], as_json: bool) -> int:
             path = path.resolve()
             if path in {(HERE / "tasks").resolve(), (HERE / "templates").resolve()}:
                 targets.extend(
-                    child for child in sorted(path.iterdir())
-                    if child.is_dir() and (child / "task.yaml").is_file()
+                    child for child in sorted(path.iterdir()) if child.is_dir() and (child / "task.yaml").is_file()
                 )
             else:
                 targets.append(path)
@@ -453,13 +456,15 @@ def _request_preview(task_arg: str, context_arg: str | None, as_json: bool) -> i
 
     metadata = _metadata(task)
     try:
-        result = request_optimizer.preview_request({
-            "objective": str(metadata.get("metric") or ""),
-            "taskContract": str(metadata.get("description") or ""),
-            "protectedCode": program.read_text(encoding="utf-8"),
-            "evaluator": "Evaluator remains embedded in protected program.py; this preview does not edit it.",
-            "context": context,
-        })
+        result = request_optimizer.preview_request(
+            {
+                "objective": str(metadata.get("metric") or ""),
+                "taskContract": str(metadata.get("description") or ""),
+                "protectedCode": program.read_text(encoding="utf-8"),
+                "evaluator": "Evaluator remains embedded in protected program.py; this preview does not edit it.",
+                "context": context,
+            }
+        )
     except (OSError, UnicodeError, ValueError, TypeError) as exc:
         print(f"Request preview failed: {exc}", file=sys.stderr)
         return 2
@@ -629,7 +634,9 @@ def _solve_task(
         if solution["exact_bitstrings"]:
             print("Exact reference assignments: " + ", ".join(solution["exact_bitstrings"]))
     else:
-        print("No exact reference: this problem is too large to check every combination, so the answer is not proven best.")
+        print(
+            "No exact reference: this problem is too large to check every combination, so the answer is not proven best."
+        )
     if solution["qaoa_expected_objective"] is not None:
         print(f"QAOA expected objective at selected angles: {solution['qaoa_expected_objective']:.8g}")
         print(f"Sampled mean objective: {solution['qaoa_sampled_mean']:.8g}")
@@ -674,7 +681,9 @@ def _dispatch_run(args: list[str]) -> int:
     if args == ["--help"]:
         return subprocess.run([sys.executable, str(HERE / "run_task.py"), "--help"], check=False).returncode
     if not args:
-        print("Usage: python3 studio.py run TASK_DIR --repo /path/to/alphaevolve [run_task.py options]", file=sys.stderr)
+        print(
+            "Usage: python3 studio.py run TASK_DIR --repo /path/to/alphaevolve [run_task.py options]", file=sys.stderr
+        )
         return 2
 
     task, *run_args = args
@@ -982,7 +991,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     doctor = subparsers.add_parser("doctor", help="Check local prerequisites; never contacts a model provider")
     doctor.add_argument("--repo", help="Separate official AlphaEvolve checkout (or use ALPHAEVOLVE_REPO)")
-    doctor.add_argument("--probe-docker", action="store_true", help="Run read-only 'docker info' against the local daemon")
+    doctor.add_argument(
+        "--probe-docker", action="store_true", help="Run read-only 'docker info' against the local daemon"
+    )
 
     subparsers.add_parser("test", help="Run the no-model standard-library regression suite")
     solve = subparsers.add_parser(
@@ -1080,13 +1091,17 @@ def build_parser() -> argparse.ArgumentParser:
             sub.add_argument("--transcripts", action="store_true", help="Include transcripts in list output")
     report = subparsers.add_parser("report", help="Show local run-log metadata; log contents stay hidden by default")
     report.add_argument("task", help="Task directory")
-    report.add_argument("--tail", type=int, default=0, help="Explicitly display the last N log lines (may contain sensitive data)")
+    report.add_argument(
+        "--tail", type=int, default=0, help="Explicitly display the last N log lines (may contain sensitive data)"
+    )
 
     request_preview = subparsers.add_parser(
         "request-preview", help="Estimate request size and preview safe context compaction offline"
     )
     request_preview.add_argument("task", help="Task directory")
-    request_preview.add_argument("--context", help="Separate additional-context text file (default: TASK/request_context.txt)")
+    request_preview.add_argument(
+        "--context", help="Separate additional-context text file (default: TASK/request_context.txt)"
+    )
     request_preview.add_argument("--json", action="store_true", help="Emit machine-readable preview JSON")
 
     subparsers.add_parser("new", help="Scaffold a task (options are provided by new_task.py)")

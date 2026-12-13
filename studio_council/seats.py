@@ -393,9 +393,7 @@ def critic_position(context: CouncilContext) -> SeatPosition:
     allowed = bool(context.readiness.get("executionAllowed"))
     blocked_ids = context.evidence.get("readiness.blockedGateIds") or []
     validation = context.evidence.get("task.validation") or {}
-    invalid_task = bool(context.evidence.get("task.searchConfigError")) or (
-        "ok" in validation and not validation["ok"]
-    )
+    invalid_task = bool(context.evidence.get("task.searchConfigError")) or ("ok" in validation and not validation["ok"])
     claims: list[Claim] = []
     vote: Vote = "support"
     if context.intent == "candidate_execution":
@@ -422,7 +420,9 @@ def critic_position(context: CouncilContext) -> SeatPosition:
             f"Do not treat delimiter/random-token parser patches on {evaluator} as root-cause score integrity, and never "
             "rank untrusted_candidate_claim or advisory_council records with verified results.",
             ("fix-root-causes", "trusted-score-provenance", "model-the-domain"),
-            ("readiness.gates", "task.modules") if "task.modules" in context.evidence else ("readiness.gates", "runtime.candidateExecutionFromRest"),
+            ("readiness.gates", "task.modules")
+            if "task.modules" in context.evidence
+            else ("readiness.gates", "runtime.candidateExecutionFromRest"),
             "Quarantine untrusted/advisory records outside rankings; keep parser patch labeled defense-in-depth only.",
             0.98,
         )

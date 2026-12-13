@@ -157,7 +157,7 @@ def best_value() -> float:
 def to_yaml(problem: dict[str, Any]) -> str:
     """The problem as the text of a task.yaml file."""
     lines = [
-        '# Written by make_task.py. Edit that script, not this file.',
+        "# Written by make_task.py. Edit that script, not this file.",
         'name: "study_plan"',
         "",
         "studio_search:",

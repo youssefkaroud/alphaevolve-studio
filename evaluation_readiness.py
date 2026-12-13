@@ -56,7 +56,10 @@ def _load_evidence() -> tuple[dict[str, Any] | None, str]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return None, f"no adversarial evidence at {path}; run `python3 -m studio_trusted.adversarial --json {DEFAULT_EVIDENCE_PATH}`"
+        return (
+            None,
+            f"no adversarial evidence at {path}; run `python3 -m studio_trusted.adversarial --json {DEFAULT_EVIDENCE_PATH}`",
+        )
     except (OSError, ValueError) as error:
         return None, f"adversarial evidence could not be read: {error}"
     if not isinstance(payload, dict) or payload.get("schema") != EVIDENCE_SCHEMA:
@@ -122,9 +125,7 @@ def trusted_scoring_coverage(root: Path | None = None) -> dict[str, Any]:
     }
 
 
-def _trusted_scoring_evidence(
-    evidence: dict[str, Any] | None, note: str
-) -> tuple[bool, str]:
+def _trusted_scoring_evidence(evidence: dict[str, Any] | None, note: str) -> tuple[bool, str]:
     """Gate 1: a trusted scorer exists *and* the forgery attacks actually failed.
 
     Both halves are required. The declaration alone is not evidence, and a
@@ -148,8 +149,7 @@ def _trusted_scoring_evidence(
     control = cases.get("honest-control", {})
     if not control.get("safe") or not control.get("observed", {}).get("primaryValue"):
         return False, (
-            "The honest control case did not produce a controller-computed score; "
-            "the rescoring path is unproven."
+            "The honest control case did not produce a controller-computed score; the rescoring path is unproven."
         )
     if not TRUSTED_TASK_SCORER_READY:
         return False, (
@@ -159,14 +159,11 @@ def _trusted_scoring_evidence(
     return True, "Task output is independently rescored outside candidate execution."
 
 
-def _isolation_evidence(
-    evidence: dict[str, Any] | None, note: str
-) -> tuple[bool, str]:
+def _isolation_evidence(evidence: dict[str, Any] | None, note: str) -> tuple[bool, str]:
     """Gate 2: the real configured isolation path contained every attack."""
     if not evidence:
         return False, (
-            "Not passed: Docker-backed adversarial integration tests are required "
-            f"before candidate execution ({note})."
+            f"Not passed: Docker-backed adversarial integration tests are required before candidate execution ({note})."
         )
     backend = evidence.get("backend") or {}
     probe_report = backend.get("probe") or {}
@@ -207,8 +204,7 @@ def _isolation_evidence(
         return False, (
             f"Evidence passes on the {probe_report.get('name')} backend with{limits_note}, "
             "but the gate declaration is still False: the Docker-backed adversarial "
-            "integration has not run, so the cgroup-capped boundary is unproven here."
-            + contained_note
+            "integration has not run, so the cgroup-capped boundary is unproven here." + contained_note
         )
     return (
         True,
@@ -232,9 +228,7 @@ def current_readiness(repo: str | Path | None = None) -> dict[str, Any]:
         # Coverage trumps: a partial guarantee must not read as a pass.
         scoring_ready = False
         if coverage["migrated"]:
-            scoring_detail = (
-                "Not every task can be independently rescored. " + coverage["summary"]
-            )
+            scoring_detail = "Not every task can be independently rescored. " + coverage["summary"]
     scoring_detail = f"{scoring_detail} Migration coverage: {coverage['summary']}"
 
     gates = [
@@ -254,33 +248,32 @@ def current_readiness(repo: str | Path | None = None) -> dict[str, Any]:
         },
     ]
     if not docker_cli_found:
-        gates.append({
-            "id": "docker-runtime",
-            "label": "Docker runtime availability",
-            "passed": False,
-            "status": "missing",
-            "detail": "Docker CLI was not found on this server's PATH; no Docker daemon probe was performed.",
-        })
+        gates.append(
+            {
+                "id": "docker-runtime",
+                "label": "Docker runtime availability",
+                "passed": False,
+                "status": "missing",
+                "detail": "Docker CLI was not found on this server's PATH; no Docker daemon probe was performed.",
+            }
+        )
     if not official_runner_found:
-        gates.append({
-            "id": "official-runner",
-            "label": "Separate AlphaEvolve checkout",
-            "passed": False,
-            "status": "not-configured",
-            "detail": "Set ALPHAEVOLVE_REPO in the local server/terminal environment; the upstream checkout is separate.",
-        })
+        gates.append(
+            {
+                "id": "official-runner",
+                "label": "Separate AlphaEvolve checkout",
+                "passed": False,
+                "status": "not-configured",
+                "detail": "Set ALPHAEVOLVE_REPO in the local server/terminal environment; the upstream checkout is separate.",
+            }
+        )
 
     # The two declarations are already folded into the gates above: each gate
     # returns False while its declaration is False. Reading the gates here, and
     # not the constants, is what keeps the evidence load-bearing once both
     # declarations are True: no evidence file, or an unsafe case in it, blocks
     # execution on a host that has Docker and the upstream checkout.
-    execution_allowed = (
-        scoring_ready
-        and isolation_ready
-        and docker_cli_found
-        and official_runner_found
-    )
+    execution_allowed = scoring_ready and isolation_ready and docker_cli_found and official_runner_found
     return {
         "executionAllowed": execution_allowed,
         "mode": "gated-local-evolution",
@@ -307,7 +300,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", help="Optional separate AlphaEvolve checkout")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable readiness JSON")
-    parser.add_argument("--require-ready", action="store_true", help="Exit non-zero unless candidate execution gates pass")
+    parser.add_argument(
+        "--require-ready", action="store_true", help="Exit non-zero unless candidate execution gates pass"
+    )
     args = parser.parse_args(argv)
 
     readiness = current_readiness(args.repo)

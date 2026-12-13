@@ -42,9 +42,7 @@ def _neuroevolve(args: argparse.Namespace) -> int:
                 "target_loss": config.target_mean_squared_error,
                 "stagnation_restart_generations": list(result.stagnation_restart_generations),
                 "mutation_strategy": (
-                    "annealed-with-experimental-plateau-restarts"
-                    if config.stagnation_patience
-                    else "annealed-baseline"
+                    "annealed-with-experimental-plateau-restarts" if config.stagnation_patience else "annealed-baseline"
                 ),
                 "generalization_claimed": False,
             },
@@ -147,9 +145,7 @@ def _qaoa_demo(args: argparse.Namespace) -> int:
     # simulation. The simulator remains a classical program, not a QPU.
     graph = MaxCutGraph(num_nodes=3, edges=((0, 1), (1, 2), (0, 2)))
     params = QAOAParameters(gammas=(args.gamma,), betas=(args.beta,))
-    result = evaluate_qaoa(
-        StatevectorSimulator(), graph, params, shots=args.shots, seed=args.seed
-    )
+    result = evaluate_qaoa(StatevectorSimulator(), graph, params, shots=args.shots, seed=args.seed)
     classical_optimum = exact_max_cut(graph)
     print(
         json.dumps(
@@ -210,9 +206,7 @@ def _qaoa_sweep(args: argparse.Namespace) -> int:
                 "exact_mean_cut": exact_expectation,
                 "sampled_mean_cut": result.sampled_mean_cut,
                 "classical_exact_max_cut": classical_optimum.optimal_value,
-                "exact_expectation_gap_to_classical_optimum": (
-                    classical_optimum.optimal_value - exact_expectation
-                ),
+                "exact_expectation_gap_to_classical_optimum": (classical_optimum.optimal_value - exact_expectation),
                 "counts": dict(sorted(result.counts.items())),
                 "hardware_job_id": result.job_id,
                 "quantum_advantage_claimed": False,
@@ -225,9 +219,7 @@ def _qaoa_sweep(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Offline neuroevolution and quantum-backend seam demonstrations."
-    )
+    parser = argparse.ArgumentParser(description="Offline neuroevolution and quantum-backend seam demonstrations.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     neuro_parser = subparsers.add_parser("neuroevolve", help="evolve a tiny 2-4-4-1 MLP on XOR")
@@ -258,9 +250,7 @@ def main() -> int:
     qaoa_parser.add_argument("--beta", type=float, default=0.5)
     qaoa_parser.set_defaults(handler=_qaoa_demo)
 
-    sweep_parser = subparsers.add_parser(
-        "qaoa-sweep", help="grid-search p=1 angles locally against exact Max-Cut"
-    )
+    sweep_parser = subparsers.add_parser("qaoa-sweep", help="grid-search p=1 angles locally against exact Max-Cut")
     sweep_parser.add_argument("--seed", type=int, default=7)
     sweep_parser.add_argument("--shots", type=int, default=2048)
     sweep_parser.add_argument("--grid-size", type=int, default=16)

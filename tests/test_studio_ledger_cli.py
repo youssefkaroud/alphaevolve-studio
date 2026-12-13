@@ -58,9 +58,7 @@ class LedgerAndCouncilCliTests(unittest.TestCase):
             self.assertEqual(ranks["exact_classical"]["items"][0]["metricValue"], 23.0)
             self.assertTrue(all(item["optimalityGap"] == 0.0 for item in ranks["local_simulator"]["items"]))
 
-            code, summary_out, _ = run_cli(
-                "ledger", "score-summary", "--task", "interval_scheduling_qaoa", "--db", db
-            )
+            code, summary_out, _ = run_cli("ledger", "score-summary", "--task", "interval_scheduling_qaoa", "--db", db)
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(summary_out)["totalScores"], 6)
 
@@ -133,9 +131,7 @@ class LedgerAndCouncilCliTests(unittest.TestCase):
             sessions = json.loads(councils_out)
             self.assertEqual(len(sessions), 2)
             self.assertNotIn("transcript", sessions[0])
-            code, one_out, _ = run_cli(
-                "ledger", "councils", "--session-id", sessions[0]["id"], "--db", db
-            )
+            code, one_out, _ = run_cli("ledger", "councils", "--session-id", sessions[0]["id"], "--db", db)
             self.assertIn("transcript", json.loads(one_out))
 
     def test_ledger_json_endpoints_and_secret_rejection(self) -> None:
@@ -214,7 +210,9 @@ class LedgerAndCouncilCliTests(unittest.TestCase):
 
             secret_path = tmp_path / "secret.json"
             secret_path.write_text(
-                json.dumps({"serverKey": "bad", "kind": "external", "displayName": "x", "apiKey": "sk-live-1234567890abcdef"}),
+                json.dumps(
+                    {"serverKey": "bad", "kind": "external", "displayName": "x", "apiKey": "sk-live-1234567890abcdef"}
+                ),
                 encoding="utf-8",
             )
             code, _, secret_err = run_cli("ledger", "server-upsert", "--file", str(secret_path), "--db", db)

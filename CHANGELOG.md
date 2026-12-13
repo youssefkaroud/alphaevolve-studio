@@ -2,6 +2,13 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The formatter is enforced, and the tree is formatted — 2026-12-13
+
+- **`ruff format` is now a check, and every Python file is formatted.** `ruff format` reformatted 76 of 144 files (+755/−930 lines); the lint workflow runs `ruff format --check .` after `ruff check`, and `CONTRIBUTING.md` lists it among the local checks. No Markdown, YAML, Java or JavaScript file is touched, so the seat benchmark's excerpts stay pinned to their documents.
+- **The five tests that would have broken were made independent of the formatter.** They rigged a candidate by replacing the exact text `return selected` followed by the end marker of the evolve block. The formatter puts two blank lines before that marker, so the replacement no longer matched and the rig would have done nothing. `_rig_interval` now replaces the return statement alone, and the assertion that the text changed still fails loudly if the program is ever rewritten. The three rig functions and the evolve-block helper were checked on the formatted programs: each rigged program parses and keeps one end marker, and the interval rig still rebinds both helpers and returns `[5]`.
+- **The task programs changed only in layout.** The formatter put two blank lines before `# EVOLVE-BLOCK-END` in `tasks/` and `templates/`, and rewrote four slices and one string literal in `tasks/studio_budget_patch/program.py` to equivalent forms. `run_task.py` finds the block by its marker lines, so the block is the same block.
+- Verification: **510 passed and 23 skipped under pytest, 494 under unittest**; `ruff check`, `ruff format --check` and `mypy` clean; `tools/ai_style_check.py --limit 2.0` 0 hits over 23,575 words; `studio.py validate` 7/7. The tests that run a rigged candidate need a sandbox and are skipped on this host, so the rig was checked directly.
+
 ## The isolation gate opens on the Docker evidence, and the evidence stays load-bearing — 2026-12-13
 
 - **`DOCKER_ADVERSARIAL_INTEGRATION_PASSED` is `True`,** on the maintainer's decision. The Docker-backed adversarial matrix passed in GitHub Actions twice on 2026-12-12: run `49016332634` on `07a75e0` and run `49027959295` on `d829c14`. In both, all nine escape attempts were blocked and 14 of 14 cases were safe on the `docker` backend under cgroup limits (jail image `python@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34`, Docker server 29.4.2).

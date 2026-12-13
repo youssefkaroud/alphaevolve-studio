@@ -67,11 +67,7 @@ def read_log(path: Path, limit: int) -> str:
     head = limit * 2 // 3
     tail = limit - head
     omitted = len(raw) - head - tail
-    return (
-        raw[:head]
-        + f"\n\n... [{omitted:,} characters omitted] ...\n\n"
-        + raw[-tail:]
-    )
+    return raw[:head] + f"\n\n... [{omitted:,} characters omitted] ...\n\n" + raw[-tail:]
 
 
 def neutralize_commands(text: str) -> str:
@@ -86,6 +82,7 @@ def neutralize_commands(text: str) -> str:
     depend on that: the line now starts with a backslash, which no parser
     treats as a command, and the original text stays legible.
     """
+
     def fix(line: str) -> str:
         stripped = line.lstrip()
         if not stripped.startswith("::"):
@@ -154,10 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     punchline = pick_punchline(text)
 
     # 1. Annotation: the punchline, escaped so it cannot forge commands.
-    print(
-        f"::error title={escape_property(args.label + ' failed')}::"
-        f"{escape_data(punchline)}"
-    )
+    print(f"::error title={escape_property(args.label + ' failed')}::{escape_data(punchline)}")
 
     # 2. Step summary: full tail, collapsed and fenced.
     if os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -183,8 +177,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 4. Ordinary stdout, in case the runner surfaces it somewhere reachable.
     sys.stdout.write(
-        f"\n----- {args.label} output tail (also in $CI_FAILURE_OUTPUT) -----\n"
-        f"{neutralize_commands(punchline)}\n"
+        f"\n----- {args.label} output tail (also in $CI_FAILURE_OUTPUT) -----\n{neutralize_commands(punchline)}\n"
     )
     return 0
 

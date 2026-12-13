@@ -46,15 +46,7 @@ class ToonCanonicalFormTests(unittest.TestCase):
             ({"version": "123"}, 'version: "123"'),
             ({"enabled": "true"}, 'enabled: "true"'),
             (
-                {
-                    "root": {
-                        "level1": {
-                            "level2": {
-                                "level3": {"items": [{"id": 1, "val": "a"}, {"id": 2, "val": "b"}]}
-                            }
-                        }
-                    }
-                },
+                {"root": {"level1": {"level2": {"level3": {"items": [{"id": 1, "val": "a"}, {"id": 2, "val": "b"}]}}}}},
                 "root:\n  level1:\n    level2:\n      level3:\n        items[2]{id,val}:\n          1,a\n          2,b",
             ),
             ({"my-key": [1, 2, 3]}, '"my-key"[3]: 1,2,3'),
@@ -117,9 +109,10 @@ class ToonCanonicalFormTests(unittest.TestCase):
         text = "items[2\t]{id\tname}:\n  1\tAda\n  2\tBob"
         self.assertEqual(toon.decode(text), {"items": [{"id": 1, "name": "Ada"}, {"id": 2, "name": "Bob"}]})
         self.assertEqual(toon.decode("tags[3|]: a|b|c"), {"tags": ["a", "b", "c"]})
-        self.assertEqual(toon.decode("links[2]{id,url}:\n  1,\"http://a:b\"\n  2,\"x\""), {
-            "links": [{"id": 1, "url": "http://a:b"}, {"id": 2, "url": "x"}]
-        })
+        self.assertEqual(
+            toon.decode('links[2]{id,url}:\n  1,"http://a:b"\n  2,"x"'),
+            {"links": [{"id": 1, "url": "http://a:b"}, {"id": 2, "url": "x"}]},
+        )
 
     def test_legacy_empty_forms_and_list_items(self) -> None:
         self.assertEqual(toon.decode("a[0]:"), {"a": []})
@@ -146,7 +139,7 @@ class ToonCanonicalFormTests(unittest.TestCase):
             if choice == 1:
                 return rng.choice([True, False])
             if choice == 2:
-                return rng.randrange(-10**6, 10**6)
+                return rng.randrange(-(10**6), 10**6)
             if choice == 3:
                 return round(rng.uniform(-1e6, 1e6), 6)
             return "".join(rng.choice(alphabets) for _ in range(rng.randrange(0, 6)))
@@ -242,9 +235,7 @@ class ToonStrictDecodeTests(unittest.TestCase):
 class ToonNonStrictTests(unittest.TestCase):
     def test_non_strict_recovers_counts_only(self) -> None:
         self.assertEqual(toon.decode("tags[5]: a,b,c", strict=False), {"tags": ["a", "b", "c"]})
-        self.assertEqual(
-            toon.decode("items[3]{id}:\n  1\n  2", strict=False), {"items": [{"id": 1}, {"id": 2}]}
-        )
+        self.assertEqual(toon.decode("items[3]{id}:\n  1\n  2", strict=False), {"items": [{"id": 1}, {"id": 2}]})
         with self.assertRaises(toon.ToonError):
             toon.decode('name: "bad\\q"', strict=False)
 

@@ -85,10 +85,7 @@ class NeuroevolutionPrototypeTests(unittest.TestCase):
         second = run_evolution(seed=5, config=config)
         self.assertEqual(first, second)
         self.assertEqual(first.evaluations, 16 * 20)
-        self.assertTrue(
-            all(1 <= generation < first.generations
-                for generation in first.stagnation_restart_generations)
-        )
+        self.assertTrue(all(1 <= generation < first.generations for generation in first.stagnation_restart_generations))
 
     def test_config_rejects_non_finite_or_invalid_adaptive_settings(self) -> None:
         with self.assertRaises(ValueError):

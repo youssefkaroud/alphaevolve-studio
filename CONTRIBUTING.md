@@ -21,6 +21,7 @@ python3 -m pytest tests -q          # preferred
 python3 -m unittest discover -s tests  # unittest-compatible fallback
 python3 studio.py validate
 python3 -m ruff check .             # linter
+python3 -m ruff format --check .   # formatter
 python3 -m mypy                     # type checker; scope is [tool.mypy] in pyproject.toml
 bash -n run_secure.sh run_local_studio.sh run_java_studio_client.sh \
   services/score-service/run_score_service.sh

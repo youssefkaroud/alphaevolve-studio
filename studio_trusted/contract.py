@@ -208,13 +208,11 @@ def _validate_solution_value(key: str, value: Any) -> None:
                     raise CandidateDataError(f"solution[{key!r}] contains an over-long string")
                 continue
             raise CandidateDataError(
-                f"solution[{key!r}] contains {type(item).__name__}; "
-                "arrays may hold only numbers, booleans, or strings"
+                f"solution[{key!r}] contains {type(item).__name__}; arrays may hold only numbers, booleans, or strings"
             )
         return
     raise CandidateDataError(
-        f"solution[{key!r}] is {type(value).__name__}; "
-        "only numbers, booleans, strings, and arrays of those are allowed"
+        f"solution[{key!r}] is {type(value).__name__}; only numbers, booleans, strings, and arrays of those are allowed"
     )
 
 

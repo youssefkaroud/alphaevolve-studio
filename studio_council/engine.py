@@ -106,7 +106,11 @@ def deliberated_verdict(
     validation = context.evidence.get("task.validation") or {}
     if "ok" in validation and not validation["ok"]:
         return "revise", []
-    if by_seat["conductor"].vote == "revise" or by_seat["scientist"].vote == "revise" or by_seat["critic"].vote == "revise":
+    if (
+        by_seat["conductor"].vote == "revise"
+        or by_seat["scientist"].vote == "revise"
+        or by_seat["critic"].vote == "revise"
+    ):
         return "revise", []
     if context.intent != "local_solve" and by_seat["explorer"].vote == "revise":
         return "revise", []
@@ -156,7 +160,9 @@ def _synthesize(
             elif claim.kind == "optional":
                 # Explorer population-tuning advice is optional for a pure local QUBO solve.
                 if context.intent == "local_solve" and position.seat == "explorer" and position.vote == "revise":
-                    enriched["note"] = "Deferred for local_solve: candidate-population tuning does not gate declarative QUBO solve."
+                    enriched["note"] = (
+                        "Deferred for local_solve: candidate-population tuning does not gate declarative QUBO solve."
+                    )
                 optional.append(enriched)
             elif claim.kind == "gap":
                 gaps.append(enriched)
@@ -243,9 +249,7 @@ def _safety_block(readiness: Mapping[str, Any]) -> dict[str, Any]:
         "quantumHardwareUsed": False,
         "gateSource": "evaluation_readiness.current_readiness",
         "readinessDigest": object_sha256(readiness),
-        "blockedGateIds": sorted(
-            str(gate.get("id")) for gate in readiness.get("gates", []) if not gate.get("passed")
-        ),
+        "blockedGateIds": sorted(str(gate.get("id")) for gate in readiness.get("gates", []) if not gate.get("passed")),
     }
 
 
@@ -391,7 +395,9 @@ def validate_transcript(
         if not isinstance(synthesis.get(bucket), list):
             raise LedgerError(f"synthesis.{bucket} must be a list.")
         if bucket in ("necessary", "notNecessary") and not synthesis[bucket]:
-            raise DomainInvariantError(f"synthesis.{bucket} must not be empty; state 'none' explicitly via optional if needed.")
+            raise DomainInvariantError(
+                f"synthesis.{bucket} must not be empty; state 'none' explicitly via optional if needed."
+            )
         if bucket in ("necessary", "notNecessary"):
             for item_index, item in enumerate(synthesis[bucket]):
                 if not isinstance(item, Mapping):
@@ -421,11 +427,15 @@ def validate_transcript(
     if not isinstance(claimed_safety, Mapping):
         raise LedgerError("transcript.safety must be an object.")
     if claimed_safety.get("executionAllowed") is True and not real_allowed:
-        raise DomainInvariantError("transcript cannot set safety.executionAllowed=true while real readiness is blocked.")
+        raise DomainInvariantError(
+            "transcript cannot set safety.executionAllowed=true while real readiness is blocked."
+        )
     if claimed_safety.get("candidateCodeExecuted") is True or claimed_safety.get("quantumHardwareUsed") is True:
         raise DomainInvariantError("transcript ingest never certifies candidate-code or QPU execution.")
     if intent == "candidate_execution" and not real_allowed and verdict != "blocked":
-        raise DomainInvariantError("candidate_execution verdict must be 'blocked' while real readiness gates are closed.")
+        raise DomainInvariantError(
+            "candidate_execution verdict must be 'blocked' while real readiness gates are closed."
+        )
 
     normalized = dict(raw)
     normalized["mode"] = mode

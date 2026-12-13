@@ -83,9 +83,7 @@ class AspectWeaver:
         rows = []
         for aspect in sorted(self._aspects.values(), key=lambda item: (item.order, item.aspect_id)):
             patterns = (
-                [f"<predicate:{aspect.pointcut.__name__}>"]
-                if callable(aspect.pointcut)
-                else list(aspect.pointcut)
+                [f"<predicate:{aspect.pointcut.__name__}>"] if callable(aspect.pointcut) else list(aspect.pointcut)
             )
             rows.append(
                 {

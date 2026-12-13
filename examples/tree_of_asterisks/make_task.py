@@ -27,11 +27,7 @@ SEED = 7
 
 def tree_cells() -> set[tuple[int, int]]:
     """(row, column) of every asterisk in the tree; both count from 1."""
-    cells = {
-        (row, column)
-        for row in range(1, HEIGHT + 1)
-        for column in range(HEIGHT - row + 1, HEIGHT + row)
-    }
+    cells = {(row, column) for row in range(1, HEIGHT + 1) for column in range(HEIGHT - row + 1, HEIGHT + row)}
     return cells | {(HEIGHT + extra, HEIGHT) for extra in range(1, TRUNK + 1)}
 
 
@@ -59,7 +55,7 @@ def build_problem() -> dict[str, Any]:
 def to_yaml(problem: dict[str, Any]) -> str:
     """The problem as the text of a task.yaml file."""
     lines = [
-        '# Written by make_task.py. Edit that script, not this file.',
+        "# Written by make_task.py. Edit that script, not this file.",
         'name: "tree_of_asterisks"',
         "",
         "studio_search:",

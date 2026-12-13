@@ -36,8 +36,10 @@ class EvaluationReadinessTests(unittest.TestCase):
         self.assertIn("cgroups", gates["isolation-integration"]["detail"])
 
     def test_execution_stays_closed_without_docker_and_the_upstream_checkout(self) -> None:
-        with mock.patch.object(evaluation_readiness.shutil, "which", return_value=None), \
-             mock.patch.dict(os.environ, {"ALPHAEVOLVE_REPO": ""}):
+        with (
+            mock.patch.object(evaluation_readiness.shutil, "which", return_value=None),
+            mock.patch.dict(os.environ, {"ALPHAEVOLVE_REPO": ""}),
+        ):
             result = evaluation_readiness.current_readiness()
         self.assertFalse(result["executionAllowed"])
         gates = {gate["id"]: gate for gate in result["gates"]}
@@ -50,9 +52,11 @@ class EvaluationReadinessTests(unittest.TestCase):
             (repo / "src").mkdir()
             (repo / "src" / "run.py").write_text("# fixture\n", encoding="utf-8")
             missing = Path(temp_dir) / "no-such-evidence.json"
-            with mock.patch.object(evaluation_readiness, "DEFAULT_EVIDENCE_PATH", missing), \
-                 mock.patch.dict(os.environ, {evaluation_readiness.EVIDENCE_ENV: ""}), \
-                 mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"):
+            with (
+                mock.patch.object(evaluation_readiness, "DEFAULT_EVIDENCE_PATH", missing),
+                mock.patch.dict(os.environ, {evaluation_readiness.EVIDENCE_ENV: ""}),
+                mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"),
+            ):
                 result = evaluation_readiness.current_readiness(repo)
         self.assertFalse(result["executionAllowed"], "readiness booleans must remain false until evidence passes")
         gates = {gate["id"]: gate for gate in result["gates"]}
@@ -64,9 +68,11 @@ class EvaluationReadinessTests(unittest.TestCase):
             repo = Path(temp_dir)
             (repo / "src").mkdir()
             (repo / "src" / "run.py").touch()
-            with mock.patch.object(evaluation_readiness, "TRUSTED_TASK_SCORER_READY", True), \
-                 mock.patch.object(evaluation_readiness, "DOCKER_ADVERSARIAL_INTEGRATION_PASSED", True), \
-                 mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"):
+            with (
+                mock.patch.object(evaluation_readiness, "TRUSTED_TASK_SCORER_READY", True),
+                mock.patch.object(evaluation_readiness, "DOCKER_ADVERSARIAL_INTEGRATION_PASSED", True),
+                mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"),
+            ):
                 result = evaluation_readiness.current_readiness(repo)
         self.assertTrue(result["executionAllowed"])
 
@@ -77,16 +83,20 @@ class EvaluationReadinessTests(unittest.TestCase):
             repo = Path(temp_dir)
             (repo / "src").mkdir()
             (repo / "src" / "run.py").touch()
-            with mock.patch.dict(os.environ, {evaluation_readiness.EVIDENCE_ENV: ""}), \
-                 mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"):
+            with (
+                mock.patch.dict(os.environ, {evaluation_readiness.EVIDENCE_ENV: ""}),
+                mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"),
+            ):
                 result = evaluation_readiness.current_readiness(repo)
         self.assertTrue(result["executionAllowed"])
 
     def test_require_ready_exit_is_nonzero_while_gates_are_closed(self) -> None:
         stderr = io.StringIO()
-        with mock.patch.object(evaluation_readiness.shutil, "which", return_value=None), \
-             mock.patch.dict(os.environ, {"ALPHAEVOLVE_REPO": ""}), \
-             contextlib.redirect_stderr(stderr):
+        with (
+            mock.patch.object(evaluation_readiness.shutil, "which", return_value=None),
+            mock.patch.dict(os.environ, {"ALPHAEVOLVE_REPO": ""}),
+            contextlib.redirect_stderr(stderr),
+        ):
             code = evaluation_readiness.main(["--require-ready"])
         self.assertEqual(code, 3)
         self.assertIn("Candidate execution is blocked", stderr.getvalue())
@@ -99,8 +109,10 @@ class EvaluationReadinessTests(unittest.TestCase):
 
     def test_runner_gate_blocks_candidate_execution_but_allows_dry_run(self) -> None:
         self.assertIsNone(run_task.validate_candidate_execution_readiness(dry_run=True))
-        with mock.patch.object(evaluation_readiness.shutil, "which", return_value=None), \
-             mock.patch.dict(os.environ, {"ALPHAEVOLVE_REPO": ""}):
+        with (
+            mock.patch.object(evaluation_readiness.shutil, "which", return_value=None),
+            mock.patch.dict(os.environ, {"ALPHAEVOLVE_REPO": ""}),
+        ):
             with self.assertRaisesRegex(SystemExit, "Candidate execution is blocked"):
                 run_task.validate_candidate_execution_readiness(dry_run=False)
 
@@ -129,12 +141,12 @@ class EvaluationReadinessTests(unittest.TestCase):
             repo = Path(temp_dir)
             (repo / "src").mkdir()
             (repo / "src" / "run.py").touch()
-            with mock.patch.object(evaluation_readiness, "TRUSTED_TASK_SCORER_READY", True), \
-                 mock.patch.object(evaluation_readiness, "DOCKER_ADVERSARIAL_INTEGRATION_PASSED", True), \
-                 mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"):
-                self.assertIsNone(
-                    run_task.validate_candidate_execution_readiness(dry_run=False, repo=repo)
-                )
+            with (
+                mock.patch.object(evaluation_readiness, "TRUSTED_TASK_SCORER_READY", True),
+                mock.patch.object(evaluation_readiness, "DOCKER_ADVERSARIAL_INTEGRATION_PASSED", True),
+                mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"),
+            ):
+                self.assertIsNone(run_task.validate_candidate_execution_readiness(dry_run=False, repo=repo))
 
 
 if __name__ == "__main__":
