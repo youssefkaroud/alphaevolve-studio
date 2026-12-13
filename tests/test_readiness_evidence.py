@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,6 +43,9 @@ def load_module_copy(directory: Path, *, trusted: bool, isolation: bool):
     )
     target = directory / "evaluation_readiness_copy.py"
     target.write_text(source, encoding="utf-8")
+    # The copy reads the pinned jail image from studio_isolation, like the original.
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     spec = importlib.util.spec_from_file_location("readiness_copy", target)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
@@ -82,6 +86,22 @@ def passing_evidence() -> dict:
     }
 
 
+def docker_evidence(cell: str = "ubuntu-latest", engine: str = "29.4.2") -> dict:
+    """A minimal Docker report shaped like the harness output, with all cases safe."""
+    report = passing_evidence()
+    report["backend"]["requested"] = "docker"
+    report["backend"]["probe"].update(
+        {
+            "name": "docker",
+            "limits": "cgroups",
+            "jail_image": readiness.DOCKER_JAIL_IMAGE,
+            "engine": engine,
+        }
+    )
+    report["environment"] = {"cell": cell}
+    return report
+
+
 class GateIntegrityTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory(prefix="readiness-")
@@ -95,6 +115,11 @@ class GateIntegrityTests(unittest.TestCase):
 
     def _write_evidence(self, payload: dict) -> Path:
         path = self.directory / "docs" / "adversarial-evidence.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        return path
+
+    def _write_cell(self, payload: dict) -> Path:
+        path = self.directory / "docs" / "adversarial-evidence-ubuntu-24.04.json"
         path.write_text(json.dumps(payload), encoding="utf-8")
         return path
 
@@ -116,6 +141,11 @@ class GateIntegrityTests(unittest.TestCase):
         }
         with (
             mock.patch.object(module, "DEFAULT_EVIDENCE_PATH", self.directory / "docs" / "adversarial-evidence.json"),
+            mock.patch.object(
+                module,
+                "ADDITIONAL_EVIDENCE_PATHS",
+                (self.directory / "docs" / "adversarial-evidence-ubuntu-24.04.json",),
+            ),
             mock.patch.object(module, "trusted_scoring_coverage", return_value=coverage),
         ):
             report = module.current_readiness()
@@ -207,6 +237,62 @@ class GateIntegrityTests(unittest.TestCase):
         self.assertFalse(gates["trusted-scoring"]["passed"])
         self.assertIn("schema", gates["trusted-scoring"]["detail"])
 
+    def test_two_docker_cells_open_the_isolation_gate_and_name_both_engines(self) -> None:
+        module = load_module_copy(self.directory, trusted=True, isolation=True)
+        self._write_evidence(docker_evidence("ubuntu-latest", "29.4.2"))
+        self._write_cell(docker_evidence("ubuntu-24.04", "28.0.4"))
+        gates = self._gates(module)
+        detail = gates["isolation-integration"]["detail"]
+        self.assertTrue(gates["isolation-integration"]["passed"], detail)
+        self.assertIn("Docker Engine 29.4.2 (ubuntu-latest)", detail)
+        self.assertIn("Docker Engine 28.0.4 (ubuntu-24.04)", detail)
+
+    def test_a_docker_report_for_another_jail_image_closes_the_isolation_gate(self) -> None:
+        module = load_module_copy(self.directory, trusted=True, isolation=True)
+        evidence = docker_evidence()
+        evidence["backend"]["probe"]["jail_image"] = "python:3.11-slim"
+        self._write_evidence(evidence)
+        self._write_cell(docker_evidence("ubuntu-24.04", "28.0.4"))
+        gates = self._gates(module)
+        self.assertFalse(gates["isolation-integration"]["passed"])
+        self.assertIn("produced with jail image python:3.11-slim", gates["isolation-integration"]["detail"])
+
+    def test_a_docker_report_without_an_engine_version_closes_the_isolation_gate(self) -> None:
+        module = load_module_copy(self.directory, trusted=True, isolation=True)
+        evidence = docker_evidence()
+        del evidence["backend"]["probe"]["engine"]
+        self._write_evidence(evidence)
+        self._write_cell(docker_evidence("ubuntu-24.04", "28.0.4"))
+        gates = self._gates(module)
+        self.assertFalse(gates["isolation-integration"]["passed"])
+        self.assertIn("does not record the Docker Engine version", gates["isolation-integration"]["detail"])
+
+    def test_a_missing_second_cell_closes_the_isolation_gate(self) -> None:
+        module = load_module_copy(self.directory, trusted=True, isolation=True)
+        self._write_evidence(docker_evidence())
+        gates = self._gates(module)
+        self.assertFalse(gates["isolation-integration"]["passed"])
+        self.assertIn("the declared coverage also needs", gates["isolation-integration"]["detail"])
+
+    def test_an_unsafe_second_cell_closes_the_isolation_gate(self) -> None:
+        module = load_module_copy(self.directory, trusted=True, isolation=True)
+        self._write_evidence(docker_evidence())
+        cell = docker_evidence("ubuntu-24.04", "28.0.4")
+        cell["safe"] = False
+        cell["cases"][-1]["safe"] = False
+        self._write_cell(cell)
+        gates = self._gates(module)
+        self.assertFalse(gates["isolation-integration"]["passed"])
+        self.assertIn("escaped on ubuntu-24.04 (Docker Engine 28.0.4)", gates["isolation-integration"]["detail"])
+
+    def test_a_second_cell_on_another_backend_closes_the_isolation_gate(self) -> None:
+        module = load_module_copy(self.directory, trusted=True, isolation=True)
+        self._write_evidence(docker_evidence())
+        self._write_cell(passing_evidence())
+        gates = self._gates(module)
+        self.assertFalse(gates["isolation-integration"]["passed"])
+        self.assertIn("is for the namespaces backend, not docker", gates["isolation-integration"]["detail"])
+
     def test_rlimit_limitation_is_stated_in_the_detail(self) -> None:
         # The gate detail must not overstate a per-process rlimit as a cgroup cap.
         module = load_module_copy(self.directory, trusted=True, isolation=True)
@@ -228,17 +314,39 @@ class RealCoverageTests(unittest.TestCase):
 class CommittedEvidenceTests(unittest.TestCase):
     """The committed evidence file must be real and current, not a stub."""
 
+    CELLS = ("adversarial-evidence.json", "adversarial-evidence-ubuntu-24.04.json")
+
+    def _committed(self, name: str) -> dict:
+        path = ROOT / "docs" / name
+        self.assertTrue(path.is_file(), f"{name} is part of the declared coverage")
+        return json.loads(path.read_text(encoding="utf-8"))
+
     def test_committed_evidence_is_valid_and_fully_safe(self) -> None:
-        path = ROOT / "docs" / "adversarial-evidence.json"
-        if not path.exists():
-            self.skipTest("no committed evidence yet")
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual(payload["schema"], "studio.adversarial-evidence/v1")
-        self.assertTrue(payload["safe"], "committed evidence contains an unsafe case")
-        self.assertEqual(payload["passed"], payload["total"])
-        self.assertGreaterEqual(payload["total"], 12)
-        for case in payload["cases"]:
-            self.assertTrue(case["safe"], case["id"])
+        for name in self.CELLS:
+            with self.subTest(evidence=name):
+                payload = self._committed(name)
+                self.assertEqual(payload["schema"], "studio.adversarial-evidence/v1")
+                self.assertTrue(payload["safe"], "committed evidence contains an unsafe case")
+                self.assertEqual(payload["passed"], payload["total"])
+                self.assertGreaterEqual(payload["total"], 12)
+                for case in payload["cases"]:
+                    self.assertTrue(case["safe"], case["id"])
+                probe = payload["backend"]["probe"]
+                self.assertEqual(probe["name"], "docker")
+                self.assertEqual(probe["jail_image"], readiness.DOCKER_JAIL_IMAGE)
+                self.assertTrue(probe["engine"])
+
+    def test_the_committed_cells_ran_on_two_different_docker_engines(self) -> None:
+        engines = {}
+        for name in self.CELLS:
+            payload = self._committed(name)
+            engines[payload["environment"]["cell"]] = payload["backend"]["probe"]["engine"]
+        self.assertEqual(set(engines), {"ubuntu-latest", "ubuntu-24.04"})
+        self.assertEqual(len(set(engines.values())), 2, engines)
+
+    def test_the_namespaces_report_is_not_one_of_the_declared_cells(self) -> None:
+        declared = {readiness.DEFAULT_EVIDENCE_PATH, *readiness.ADDITIONAL_EVIDENCE_PATHS}
+        self.assertNotIn(Path("docs/adversarial-evidence-namespaces.json"), declared)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,12 @@ name: Docker adversarial isolation
 # ubuntu-24.04 ship different Docker Engine versions. Each report records the
 # engine that answered, the jail image, the kernel and the daemon's settings,
 # and each cell publishes a check run of its own.
+#
+# To refresh the committed evidence after a green run, copy the JSON between the
+# adversarial-evidence markers in each cell's check-run summary into
+# docs/adversarial-evidence.json (ubuntu-latest) and
+# docs/adversarial-evidence-ubuntu-24.04.json (ubuntu-24.04). The readiness
+# gate reads both files, and closes if either is missing or unsafe.
 
 on:
   workflow_dispatch:

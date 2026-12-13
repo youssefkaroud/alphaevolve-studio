@@ -11,19 +11,21 @@
 **`approve_local` for offline use** (task authoring/scaffolding, static validation, request-size preview, bounded declarative QUBO solving, advisory council deliberation/prompt packs, and trust-tiered observation recording).
 
 **`blocked` for candidate-program evolution on this host.** [`evaluation_readiness.py`](../evaluation_readiness.py)
-still returns `executionAllowed: false` because two gates remain unmet:
-`docker-runtime` (no Docker on this host) and `official-runner` (no separate
-`ALPHAEVOLVE_REPO` checkout).
+still returns `executionAllowed: false` because one gate remains unmet:
+`docker-runtime` (no Docker on this host). The `official-runner` checkout is
+configured, outside this repository.
 
 Gate 1 (`trusted-scoring`) is **open** as of 2026-12-08, on the strength of a
 documented evidence chain rather than a threshold edit: all 3 tasks score on the
 host, each reproduces its in-container evaluator to the last digit, and the
 14-case adversarial matrix passes.
 
-Gate 2 (`isolation-integration`) is **open** as of 2026-12-13, on the Docker
-report committed at [`docs/adversarial-evidence.json`](adversarial-evidence.json):
+Gate 2 (`isolation-integration`) is **open** as of 2026-12-13, on the two Docker
+reports committed at [`docs/adversarial-evidence.json`](adversarial-evidence.json)
+and [`docs/adversarial-evidence-ubuntu-24.04.json`](adversarial-evidence-ubuntu-24.04.json):
 all nine escape attempts blocked and 14 of 14 cases safe on the `docker` backend
-under cgroup limits. `DOCKER_ADVERSARIAL_INTEGRATION_PASSED` is `True`.
+under cgroup limits, on Docker Engine 29.4.2 and on Docker Engine 28.0.4, both on
+the jail image the code pins. `DOCKER_ADVERSARIAL_INTEGRATION_PASSED` is `True`.
 
 Opening gate 1 does **not** permit candidate execution. Local QUBO `solve` runs
 only coefficients declared in `task.yaml` on classical CPU; it neither imports nor
@@ -87,6 +89,8 @@ The table above is the snapshot of 2026-12-08 and is left as it was. What follow
 After the search change later the same day (branch `arena/2392328a-alphaevolve-studio`, not merged when this was written): `pytest tests -q` is **508 passed and 23 skipped** with 830 subtests, `python -m unittest discover -s tests` is **492 tests, OK** (22 skipped), and `ruff check .` and `mypy` are clean. `studio.py solve tasks/interval_scheduling_qaoa --json` gives the same bitstring, objective, angles and sampled mean as the row above.
 
 After the isolation gate opened on 2026-12-13: `evaluation_readiness.py --json` reports `trusted-scoring` ready, `isolation-integration` ready (the Docker report), `docker-runtime` missing, `official-runner` not configured and `executionAllowed: false`.
+
+After the second Docker Engine and the official-runner checkout (same day): `isolation-integration` is ready on both committed reports and names both engines and the jail image in its detail, `official-runner` is ready in a shell that sources `~/.config/alphaevolve-studio/env`, `docker-runtime` is still missing and `executionAllowed` is still false.
 
 Two smaller questions were settled by running them:
 
@@ -159,7 +163,7 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 ### Open gaps / risks (not passes)
 
 1. **Trusted task scorer — open.** Generic upstream `evaluate() -> scores` over shared container stdout remains forgeable by adversarial candidate code; fixing it requires task-level data-return contracts and controller-side rescoring, plus the acceptance attacks in [`score-integrity-root-cause.md`](score-integrity-root-cause.md).
-2. **Adversarial isolation integration — closed 2026-12-13.** `DOCKER_ADVERSARIAL_INTEGRATION_PASSED` is `True`, on the maintainer's decision. Two Docker-backed runs passed in GitHub Actions on 2026-12-12: [`49016332634`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/49016332634) on commit `07a75e0` and [`49027959295`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/49027959295) on `d829c14`, each with all nine escape attempts blocked and 14 of 14 cases safe on the `docker` backend under cgroup limits (jail image `python@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34`, Docker server 29.4.2; the jail's own `/tmp` stayed writable, as intended). The report of the second run is the committed `docs/adversarial-evidence.json`; the namespaces report of this host is kept as `docs/adversarial-evidence-namespaces.json` and is not read by the gate. The run could not happen in this workspace, which has no Docker; `.github/workflows/adversarial-docker.yml` repeats it on every change to the isolation code. It does not establish that a different Docker or kernel version, or a differently configured daemon, contains the same attacks.
+2. **Adversarial isolation integration — closed 2026-12-13.** `DOCKER_ADVERSARIAL_INTEGRATION_PASSED` is `True`, on the maintainer's decision. Two Docker-backed runs passed in GitHub Actions on 2026-12-12: [`49016332634`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/49016332634) on commit `07a75e0` and [`49027959295`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/49027959295) on `d829c14`, each with all nine escape attempts blocked and 14 of 14 cases safe on the `docker` backend under cgroup limits (jail image `python@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34`, Docker server 29.4.2; the jail's own `/tmp` stayed writable, as intended). The committed reports are now those of run [`49085860097`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/49085860097) on `0359d9e`, which ran the matrix on two runner images: `ubuntu-latest` (Ubuntu 26.04.1, kernel 7.0.0-1020-azure, Docker Engine 29.4.2) and `ubuntu-24.04` (Ubuntu 24.04.5, kernel 7.0.0-1018-aws, Docker Engine 28.0.4). Both used the pinned jail image, both had all nine escape attempts blocked and 14 of 14 cases safe under cgroup limits, and both reports are committed: `docs/adversarial-evidence.json` and `docs/adversarial-evidence-ubuntu-24.04.json`. The gate reads both and closes if either is missing, unsafe, on another backend, or was produced with another jail image. The namespaces report of this host is kept as `docs/adversarial-evidence-namespaces.json` and is not read by the gate. The runs could not happen in this workspace, which has no Docker; `.github/workflows/adversarial-docker.yml` repeats them on every change to the isolation code. They do not establish that any other Docker or kernel version, or a differently configured daemon, contains the same attacks.
 3. **Sidecar external-database verification — H2 verified in CI; the migration verified on live PostgreSQL, the application not booted against it.** `mvn verify` passed in GitHub Actions run [`48117987427`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/48117987427) (22 JUnit tests; Flyway `V1` + Hibernate `validate` on H2 PostgreSQL mode), after earlier CI runs caught real compile/validation/spec-registration issues that local parity + javac parsing could not. On 2026-12-12 `V1__studio_score_ledger.sql` was applied to a disposable Supabase project (PostgreSQL 17.12, free tier, deleted the same day) and the schema and its constraints were checked with SQL: the column types and lengths, 16 indexes, 25 check constraints, 3 foreign keys, the error codes for bad enum values, duplicates, unknown keys and over-long strings, and the ranking view's order. The `postgres` profile has not been booted against PostgreSQL (no JDK in this sandbox, and the Supabase connector returns no connection string), so Flyway's own migration run, Hibernate `validate` and transaction-pooler behavior remain untested.
 4. **QAOA / genetic generalization — measured on generated problems only.** The 8-variable scheduling fixture checks correctness against exact enumeration on one deterministic run. On 2026-12-12 the default search was measured with three seeds on generated problems of 1000 and 5000 variables (chains, 3-regular MaxCut, random sparse QUBOs) and the p=1 simulator at 12 to 20 variables; the numbers are in [`CHANGELOG.md`](../CHANGELOG.md). That is a comparison of two classical programs on generated instances: it establishes no speedup, scaling law or quantum advantage, and no task in this repository has a problem of that size.
 5. **Request-compaction aspirations — unbenchmarked.** Bytes/4 remains a rough size estimate; 90% token reduction / 60% fewer steps / 2× speed remain unproven aspirations, and original context stays the default.

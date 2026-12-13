@@ -6,6 +6,7 @@
       "available": true,
       "blocks_network": true,
       "encloses_host_fs": true,
+      "engine": "29.4.2",
       "findings": {
         "dns": "blocked",
         "host_loopback": "blocked",
@@ -18,6 +19,7 @@
         "tcp_egress": "blocked",
         "udp_egress": "blocked"
       },
+      "jail_image": "python@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34",
       "limits": "cgroups",
       "name": "docker",
       "reason": "probe contained every escape attempt"
@@ -307,6 +309,17 @@
       "safe": true
     }
   ],
+  "environment": {
+    "architecture": "x86_64",
+    "cell": "ubuntu-latest",
+    "cgroupDriver": "systemd",
+    "cgroupVersion": "2",
+    "kernel": "7.0.0-1020-azure",
+    "operatingSystem": "Ubuntu 26.04.1 LTS",
+    "runnerImage": "ubuntu26 20261129.15.1",
+    "securityOptions": "name=apparmor, name=seccomp,profile=builtin, name=cgroupns",
+    "storageDriver": "overlayfs"
+  },
   "failed": 0,
   "passed": 14,
   "safe": true,

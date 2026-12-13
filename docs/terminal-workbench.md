@@ -68,7 +68,13 @@ export ALPHAEVOLVE_REPO=/path/to/alphaevolve
 python3 studio.py run tasks/schedule_demo --dry-run
 ```
 
-Both `--eval-only` and live candidate runs are stopped by the readiness gate before Docker access or hidden-key input until the host has Docker and a separate AlphaEvolve checkout. Live runs still require `--allow-paid-model-calls` and the selected provider's key variable. The flag is a consent gate, **not** a spending cap; configure provider-side spending controls separately. The launcher hides interactive key entry but cannot guarantee that upstream runner code will not expose an inherited environment variable.
+`tools/configure_official_runner.sh --bashrc` does this once: it clones or
+fast-forwards the upstream checkout in `~/upstream/alphaevolve`, writes
+`export ALPHAEVOLVE_REPO=…` to `~/.config/alphaevolve-studio/env`, and adds one
+marked line to `~/.bashrc`. The checkout is outside this repository, so it is
+not part of it and has to be created again on another machine.
+
+Both `--eval-only` and live candidate runs are stopped by the readiness gate before Docker access or hidden-key input until the host has Docker and a separate AlphaEvolve checkout. Live runs still require `--allow-paid-model-calls` and the selected provider's key variable. The flag is a consent gate, **not** a spending cap; configure provider-side spending controls separately. The launcher hides interactive key entry but cannot guarantee that upstream runner code will not expose an inherited environment variable. Where there is no terminal to type into, `python3 tools/secret_entry_server.py` serves a one-shot page with a hidden key field and a provider choice; it stores `export NAME='…'` in `~/.config/alphaevolve-studio/secrets.env` (mode 0600), which a shell can `source` so that the launcher finds the variable and skips its prompt.
 
 ### Providers other than Gemini
 
