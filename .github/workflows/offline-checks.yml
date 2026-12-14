@@ -181,7 +181,7 @@ jobs:
 
       - name: Upload Surefire reports on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: score-service-surefire-reports
           path: services/score-service/target/surefire-reports/
