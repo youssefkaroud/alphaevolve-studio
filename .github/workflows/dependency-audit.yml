@@ -1,7 +1,8 @@
 name: Dependency audit
 
-# pip-audit checks the declared dependencies against the advisory database.
-# It needs the network, so it is kept out of the offline checks.
+# pip-audit and npm audit check the declared dependencies against their
+# advisory databases. They need the network, so they are kept out of the
+# offline checks.
 
 on:
   push:
@@ -35,3 +36,20 @@ jobs:
 
       - name: Audit the optional seat stack
         run: python -m pip_audit --progress-spinner off -r requirements-seats.txt
+
+  npm-audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      - name: Audit the accessibility scanner packages
+        working-directory: tools/a11y
+        run: npm audit --omit=dev

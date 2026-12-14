@@ -202,13 +202,16 @@ into the temporary upstream tree; you do not set them by hand.
   Java sources and the workflow files on pushes to `main`, on pull requests and
   weekly.
 - **Dependency audit** (`.github/workflows/dependency-audit.yml`) runs
-  `pip-audit` on the three requirements files on the same events.
+  `pip-audit` on the three requirements files and `npm audit` on
+  `tools/a11y` on the same events.
 - **Dependabot** (`.github/dependabot.yml`) proposes weekly updates for the
-  GitHub Actions and the Python dependencies.
+  GitHub Actions, the Python dependencies and the two npm packages under
+  `tools/a11y`.
 
 The audit reads the advisory database at run time. To run it locally:
 
 ```bash
 python3 -m pip install "pip-audit==2.10.1"
 python3 -m pip_audit -r requirements-studio.txt -r requirements-dev.txt -r requirements-seats.txt
+(cd tools/a11y && npm audit --omit=dev)
 ```

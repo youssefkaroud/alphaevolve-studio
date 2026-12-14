@@ -1,5 +1,6 @@
-# Weekly update proposals for the GitHub Actions the workflows use and for the
-# Python dependencies declared in pyproject.toml and the requirements files.
+# Weekly update proposals for the GitHub Actions the workflows use, for the
+# Python dependencies declared in pyproject.toml and the requirements files,
+# and for the npm packages of the accessibility scanner in tools/a11y.
 version: 2
 
 updates:
@@ -10,5 +11,10 @@ updates:
 
   - package-ecosystem: "pip"
     directory: "/"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "npm"
+    directory: "/tools/a11y"
     schedule:
       interval: "weekly"

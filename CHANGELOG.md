@@ -2,6 +2,10 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The accessibility scanner's npm packages are tracked and audited — 2026-12-14
+
+- **Dependabot covers the npm packages, and the audit checks them.** `.github/dependabot.yml` proposed updates for the GitHub Actions and the Python dependencies only; `@axe-core/playwright` and `playwright` in `tools/a11y/package.json` were not covered. Dependabot now has an `npm` entry for `/tools/a11y`, and `dependency-audit.yml` has an `npm audit` job for the same directory, next to the `pip-audit` job. Locally, `npm audit` reports no known vulnerability in the lockfile.
+
 ## The readiness report always lists all four gates — 2026-12-14
 
 - **A passed host prerequisite is shown, not omitted.** `evaluation_readiness.py` listed `official-runner` only when the separate AlphaEvolve checkout was missing, so on a ready host the report showed three gates while the README table lists four, and `official-runner` never carried the `ready` state the table names. The gate is now always listed: `ready` when `ALPHAEVOLVE_REPO` (or `--repo`) points at a checkout that has `src/run.py`, `not-configured` otherwise. The OpenAPI status enum drops `passed`, which no gate returned. `executionAllowed` is unchanged.
