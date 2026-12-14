@@ -256,12 +256,43 @@ class EvaluationReadinessTests(unittest.TestCase):
         gates = {gate["id"]: gate for gate in result["gates"]}
         self.assertTrue(gates["trusted-scoring"]["passed"])
         self.assertTrue(gates["isolation-integration"]["passed"])
-        self.assertNotIn("official-runner", gates)
+        self.assertEqual(gates["official-runner"]["status"], "ready")
         self.assertTrue(result["dockerDaemonProbed"])
         self.assertFalse(gates["docker-runtime"]["passed"])
         self.assertEqual(gates["docker-runtime"]["status"], "unreachable")
         self.assertIn("exit status 1", gates["docker-runtime"]["detail"])
         self.assertFalse(result["executionAllowed"])
+
+    def test_a_ready_host_reports_all_four_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            repo = Path(temp_dir)
+            (repo / "src").mkdir()
+            (repo / "src" / "run.py").touch()
+            with (
+                mock.patch.dict(os.environ, {evaluation_readiness.EVIDENCE_ENV: ""}),
+                mock.patch.object(evaluation_readiness.shutil, "which", return_value="/usr/bin/docker"),
+                mock.patch.object(evaluation_readiness, "probe_docker_daemon", return_value=DAEMON_ANSWERED),
+            ):
+                result = evaluation_readiness.current_readiness(repo)
+        self.assertTrue(result["executionAllowed"])
+        self.assertEqual(
+            [(gate["id"], gate["status"], gate["passed"]) for gate in result["gates"]],
+            [
+                ("trusted-scoring", "ready", True),
+                ("isolation-integration", "ready", True),
+                ("docker-runtime", "ready", True),
+                ("official-runner", "ready", True),
+            ],
+        )
+        self.assertNotIn(str(repo), result["gates"][-1]["detail"], "the detail must not echo the checkout path")
+
+    def test_a_checkout_without_the_runner_is_not_configured(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            result = evaluation_readiness.current_readiness(Path(temp_dir))
+        gate = next(gate for gate in result["gates"] if gate["id"] == "official-runner")
+        self.assertFalse(gate["passed"])
+        self.assertEqual(gate["status"], "not-configured")
+        self.assertIn("ALPHAEVOLVE_REPO", gate["detail"])
 
     def test_no_docker_cli_means_no_probe(self) -> None:
         with (

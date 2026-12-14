@@ -2,6 +2,10 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The readiness report always lists all four gates — 2026-12-14
+
+- **A passed host prerequisite is shown, not omitted.** `evaluation_readiness.py` listed `official-runner` only when the separate AlphaEvolve checkout was missing, so on a ready host the report showed three gates while the README table lists four, and `official-runner` never carried the `ready` state the table names. The gate is now always listed: `ready` when `ALPHAEVOLVE_REPO` (or `--repo`) points at a checkout that has `src/run.py`, `not-configured` otherwise. The OpenAPI status enum drops `passed`, which no gate returned. `executionAllowed` is unchanged.
+
 ## The workbench checks the Docker daemon before it reports readiness — 2026-12-14
 
 - **Readiness now probes the Docker daemon.** `GET /api/v1/status` returns a fixed `candidateExecution: "gated-on-readiness"`, and `GET /api/v1/readiness` and `op_solves_create` both read `evaluation_readiness.py`, whose `docker-runtime` gate only looked for the `docker` CLI and returned `dockerDaemonProbed: false`. The workbench could therefore report, and record in the ledger, that execution was allowed on a host whose daemon was stopped. The gate now runs the same read-only `docker info` probe as `doctor --probe-docker` (5 s timeout): the gate is `ready` when the daemon answers, `unreachable` when it does not, and `missing` without the CLI, and `dockerDaemonProbed` says whether a probe ran. `run_secure.sh` checks Docker access and re-enters through `sg docker` before the gate, so the probe can succeed for a user who is in the `docker` group but not in the session's groups. The OpenAPI contract pins the status route's fixed value and names `/readiness` as the live one.

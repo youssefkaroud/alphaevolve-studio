@@ -1114,7 +1114,7 @@ components:
             requirement is unmet; `missing` means a tool/runtime is absent;
             `unreachable` means the tool is installed but its daemon did not
             answer; and `not-configured` means the runner checkout is not set up.
-          enum: [ready, passed, blocked, missing, unreachable, not-configured]
+          enum: [ready, blocked, missing, unreachable, not-configured]
         detail: { type: string }
     ReadinessResponse:
       type: object

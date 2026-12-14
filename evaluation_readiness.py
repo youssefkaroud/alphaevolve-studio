@@ -397,16 +397,23 @@ def current_readiness(repo: str | Path | None = None) -> dict[str, Any]:
             "detail": docker_detail,
         }
     )
-    if not official_runner_found:
-        gates.append(
-            {
-                "id": "official-runner",
-                "label": "Separate AlphaEvolve checkout",
-                "passed": False,
-                "status": "not-configured",
-                "detail": "Set ALPHAEVOLVE_REPO in the local server/terminal environment; the upstream checkout is separate.",
-            }
+    if official_runner_found:
+        runner_status = "ready"
+        runner_detail = "A separate AlphaEvolve checkout is configured and its src/run.py was found."
+    else:
+        runner_status = "not-configured"
+        runner_detail = (
+            "Set ALPHAEVOLVE_REPO in the local server/terminal environment; the upstream checkout is separate."
         )
+    gates.append(
+        {
+            "id": "official-runner",
+            "label": "Separate AlphaEvolve checkout",
+            "passed": official_runner_found,
+            "status": runner_status,
+            "detail": runner_detail,
+        }
+    )
 
     # The two declarations are already folded into the gates above: each gate
     # returns False while its declaration is False. Reading the gates here, and
