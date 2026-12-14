@@ -3,9 +3,9 @@
 
 Candidate execution currently fails closed until trusted-scoring and isolation
 readiness gates pass. Dry-run, static preflight and request-context preview make
-no model call. With the default ``--trusted-scoring enforce`` they do run the
-task's candidate runner inside the isolation sandbox so the controller can score
-it; ``--trusted-scoring off`` skips that.
+no model call. A dry run also runs no candidate code unless ``--trusted-scoring
+report`` or ``enforce`` is given, which scores the seed program inside the
+isolation sandbox; every other run defaults to ``enforce``.
 
 During a live run the controller score is compared with every in-container
 claim, for the seed and for each evolved candidate, by the divergence guard
@@ -55,29 +55,6 @@ def validate_program(program: Path) -> None:
     defines_evaluate = any(isinstance(node, ast.FunctionDef) and node.name == "evaluate" for node in tree.body)
     if not defines_evaluate:
         raise SystemExit(f"{program} must define a top-level evaluate() function.")
-
-
-def patch_model(source: Path, model: str) -> None:
-    text = source.read_text(encoding="utf-8")
-    text, count = re.subn(
-        r"model_weights: Sequence\[tuple\[str, float\]\] = \(\n.*?\n\s*\),",
-        "model_weights: Sequence[tuple[str, float]] = (\n          ('" + model + "', 1.0),\n      ),",
-        text,
-        count=1,
-        flags=re.DOTALL,
-    )
-    if count != 1:
-        if "Studio provider adapter" in text:
-            # Studio's provider adapter reads STUDIO_MODEL instead of a weights tuple.
-            source.write_text(text, encoding="utf-8")
-            return
-        raise SystemExit("Could not patch the official Gemini model configuration.")
-    text = text.replace(
-        "genai.Client(api_key=api_key)",
-        "genai.Client(api_key=api_key, http_options=genai_types.HttpOptions(timeout=120000))",
-        1,
-    )
-    source.write_text(text, encoding="utf-8")
 
 
 def install_provider_adapter(source: Path, config: ProviderConfig) -> None:
@@ -202,6 +179,38 @@ def patch_request_context(source: Path) -> None:
     source.write_text(updated, encoding="utf-8")
 
 
+def resolve_trusted_scoring(requested: str | None, *, dry_run: bool) -> str:
+    """Return the controller-scoring mode this invocation will use.
+
+    A dry run is a wiring check: it runs no candidate code unless trusted
+    scoring is asked for explicitly. Every other run keeps ``enforce``.
+    """
+    if requested is not None:
+        return requested
+    return "off" if dry_run else "enforce"
+
+
+def dry_run_summary(trusted_report: dict | None) -> str:
+    """The last line of a dry run, true on every host.
+
+    Trusted scoring runs the seed's candidate runner in an isolation backend,
+    which is a Docker container where the namespaces backend is unavailable.
+    """
+    if not trusted_report or not trusted_report.get("applied"):
+        return "Dry run passed; no Docker container or model call was started, and no candidate code was run."
+    sandbox = (trusted_report.get("evaluation") or {}).get("sandbox")
+    if not sandbox:
+        return (
+            "Dry run passed; no model call was started. Trusted scoring could not start a sandbox, "
+            "so no candidate code was run."
+        )
+    where = {
+        "namespaces": "in the namespaces sandbox",
+        "docker": "in a Docker container",
+    }.get(sandbox.get("backend"), "in the isolation sandbox")
+    return f"Dry run passed; no model call was started. Trusted scoring ran the seed program {where}."
+
+
 def _run_trusted_scoring(
     *,
     task: Path,
@@ -293,7 +302,7 @@ def _run_trusted_scoring(
             "Refusing to continue with --trusted-scoring enforce: the controller could not "
             "confirm the candidate's score ("
             + (trusted.failure or "the controller did not confirm a feasible score")
-            + "). No Docker container or model call was started."
+            + "). No evaluator container or model call was started."
         )
 
     if args_json_path := os.environ.get("STUDIO_TRUSTED_SCORING_REPORT"):
@@ -307,7 +316,11 @@ def validate_candidate_execution_readiness(
     dry_run: bool,
     repo: str | Path | None = None,
 ) -> None:
-    """Fail closed before any candidate code is run by the Studio runner."""
+    """Fail closed before the Studio runner starts a candidate run.
+
+    A dry run starts none. Trusted scoring, when a dry run asks for it, runs
+    the seed program only inside the isolation sandbox.
+    """
     if dry_run:
         return
     readiness = evaluation_readiness.current_readiness(repo)
@@ -590,14 +603,16 @@ def main() -> None:
     parser.add_argument(
         "--trusted-scoring",
         choices=("off", "report", "enforce"),
-        default="enforce",
+        default=None,
         help=(
             "Controller-side rescoring of candidate DATA. 'report' scores the candidate in "
             "isolation and logs the controller result; 'enforce' additionally refuses to "
             "continue when the controller cannot score the candidate (infeasible solution "
             "or failed sandbox). Before the run there is no in-container claim to compare; "
             "during the run a guard recomputes the controller score for the seed and for "
-            "every candidate and compares it with the evaluator's claim. 'off' disables both."
+            "every candidate and compares it with the evaluator's claim. 'off' disables both. "
+            "Default: 'enforce', except for a dry run, which runs no candidate code unless "
+            "this option is given."
         ),
     )
     parser.add_argument(
@@ -616,6 +631,7 @@ def main() -> None:
         help="Explicitly authorize potential API charges for this live run; no spend cap is enforced.",
     )
     args = parser.parse_args()
+    trusted_scoring = resolve_trusted_scoring(args.trusted_scoring, dry_run=args.dry_run)
     try:
         provider = provider_from_namespace(args)
     except ProviderConfigError as exc:
@@ -705,13 +721,20 @@ def main() -> None:
     validate_program(program)
     print(f"Task files pass static validation: {task.name}.", file=sys.stderr)
 
-    if args.trusted_scoring != "off":
-        _run_trusted_scoring(
+    trusted_report: dict | None = None
+    if trusted_scoring != "off":
+        trusted_report = _run_trusted_scoring(
             task=task,
             program=program,
             task_name=task.name,
-            mode=args.trusted_scoring,
+            mode=trusted_scoring,
             dry_run=args.dry_run,
+        )
+    elif args.dry_run and args.trusted_scoring is None:
+        print(
+            "Trusted scoring skipped for a dry run; pass --trusted-scoring report or enforce to score "
+            "the seed program inside the isolation sandbox.",
+            file=sys.stderr,
         )
 
     divergence_report = (
@@ -719,7 +742,7 @@ def main() -> None:
         if os.environ.get("STUDIO_DIVERGENCE_REPORT")
         else task / "runs" / "latest_divergence.jsonl"
     )
-    if args.trusted_scoring != "off" and not args.dry_run:
+    if trusted_scoring != "off" and not args.dry_run:
         # A report left by an earlier run must not be summarised as this one's.
         divergence_report.unlink(missing_ok=True)
 
@@ -729,10 +752,10 @@ def main() -> None:
         install_provider_adapter(temp_src / "components" / "llm_client.py", provider)
         patch_evaluator(temp_src / "alpha_evolve.py", args.eval_timeout, args.eval_memory)
         patch_result_parser(temp_src / "components" / "evaluator_client.py")
-        if args.trusted_scoring != "off":
+        if trusted_scoring != "off":
             patch_divergence_guard(
                 temp_src / "components" / "evaluator_client.py",
-                mode=args.trusted_scoring,
+                mode=trusted_scoring,
                 task=task,
                 task_name=task.name,
                 report=divergence_report,
@@ -788,13 +811,13 @@ def main() -> None:
             except Exception as exc:
                 if rejection is None or not isinstance(exc, rejection):
                     raise
-                raise SystemExit(f"Trusted scoring ({args.trusted_scoring}): {exc}; see {divergence_report}") from exc
+                raise SystemExit(f"Trusted scoring ({trusted_scoring}): {exc}; see {divergence_report}") from exc
             print(json.dumps({"scores_to_maximize": scores, "output_artifacts": artifacts}, indent=2))
             return
 
         command = [sys.executable, str(temp_src / "run.py"), "--problem_config", str(temp_src / "task.yaml")]
         if args.dry_run:
-            print("Dry run passed; no Docker container or model call was started.")
+            print(dry_run_summary(trusted_report))
             budget_label = str(args.budget) if args.budget is not None else "task.yaml default"
             print(
                 f"Model: {provider.model}; Provider: {provider.provider} ({provider.kind}); "
@@ -849,7 +872,7 @@ def main() -> None:
             except subprocess.TimeoutExpired:
                 print(f"Run exceeded {args.timeout}s; inspect {log_path}", file=sys.stderr)
                 raise SystemExit(124)
-        if args.trusted_scoring != "off":
+        if trusted_scoring != "off":
             summary = summarise_divergence_report(divergence_report)
             if summary is not None:
                 compared, rejected = summary
@@ -858,7 +881,7 @@ def main() -> None:
                     f"controller score, {rejected} rejected; {divergence_report}",
                     file=sys.stderr,
                 )
-                if rejected and args.trusted_scoring == "enforce" and completed.returncode == 0:
+                if rejected and trusted_scoring == "enforce" and completed.returncode == 0:
                     raise SystemExit(3)
         raise SystemExit(completed.returncode)
 

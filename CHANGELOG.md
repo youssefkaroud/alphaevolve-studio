@@ -2,6 +2,14 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## A dry run runs no candidate code unless asked, a run stops on Ctrl-C, and run artifacts stay out of git — 2026-12-13
+
+- **A dry run no longer runs candidate code unless asked.** With the default `--trusted-scoring enforce`, `--dry-run` ran the seed's candidate runner inside the isolation sandbox so the controller could score it, and started a Docker container where the namespaces backend was unavailable, while `docs/terminal-workbench.md` and `docs/local-web-workbench.md` said a dry run executes nothing. The option now has no implicit default for a dry run: it is `off` unless `--trusted-scoring report` or `enforce` is passed, and every other run still defaults to `enforce`. The last line of a dry run names the sandbox that ran the seed program, or says that no candidate code was run.
+- **Ctrl-C stops a run.** `run_secure.sh` started `run_task.py` through `setsid`, which put the run in a session of its own: the terminal's interrupt never reached it, and the wrapper waited for a run it could not stop. The run now stays in the terminal's process group.
+- **Run artifacts are ignored by git.** `tasks/*/runs/`, which holds the run log and the divergence log, is in `.gitignore` and in the list in `CONTRIBUTING.md`.
+- **The workbench launcher requires Python 3.11.** It accepted 3.10, which `pyproject.toml`, `studio.py` and `studio_ledger` do not support.
+- **Dead code removed.** `run_task.py:patch_model` had no call site; `install_provider_adapter` replaced it.
+
 ## The installed command finds its checkout, the workbench opens a browser, and scanning is automated — 2026-12-13
 
 - **An installed `alphaevolve-studio` works in any checkout.** The wheel carried the code only, so a command run from an installed copy looked for `tasks/`, `templates/` and the evidence files next to itself and found none: the catalogue was empty and the two evidence gates read as blocked. `studio_workspace.py` resolves the checkout now: `ALPHAEVOLVE_STUDIO_ROOT` when it is set, the checkout the module lives in, otherwise the first checkout at or above the working directory. `catalog`, `validate` and `doctor` say where they looked when there is no checkout.

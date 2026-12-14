@@ -252,6 +252,9 @@ and skips its own prompt.
 - **Paid model calls need explicit per-run consent** via `--allow-paid-model-calls`.
   That flag is consent, not a spending cap.
 - **Keep it on loopback.** The local API is unauthenticated by design.
+- **A dry run runs no candidate code.** It checks the wiring and stops. Passing
+  `--trusted-scoring report` or `enforce` is what makes it run the seed program,
+  and only inside the isolation sandbox.
 - **Model seats stay in the terminal.** `council --model-seats` reads the key from
   the environment or a hidden prompt, never from a flag, and the local ledger
   refuses to archive a transcript that records provider calls.

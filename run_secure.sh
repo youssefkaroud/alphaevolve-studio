@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hidden-key, detached launcher for any AlphaEvolve task directory.
+# Hidden-key launcher for any AlphaEvolve task directory; Ctrl-C stops the run.
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -110,4 +110,8 @@ cleanup() { unset "$KEY_ENV"; }
 trap cleanup EXIT
 
 PYTHON_BIN="${PYTHON_BIN:-python3}"
-setsid "$PYTHON_BIN" "$HERE/run_task.py" "$@" </dev/null
+# The run stays in this terminal's process group so that Ctrl-C reaches it.
+# A separate session (setsid) would keep it alive after the interrupt, and the
+# wrapper would wait for a run it can no longer stop. stdin is /dev/null: the
+# key was read above, and nothing else may be typed into a paid run.
+"$PYTHON_BIN" "$HERE/run_task.py" "$@" </dev/null

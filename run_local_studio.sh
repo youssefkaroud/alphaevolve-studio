@@ -74,7 +74,7 @@ if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
   echo "Python 3 is required for local task/catalog helpers: $PYTHON_BIN was not found." >&2
   exit 1
 fi
-"$PYTHON_BIN" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else "Python 3.10 or newer is required.")'
+"$PYTHON_BIN" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else "Python 3.11 or newer is required.")'
 
 mkdir -p "$BUILD_DIR"
 "$JAVAC_BIN" -encoding UTF-8 --release 11 --add-modules jdk.httpserver \

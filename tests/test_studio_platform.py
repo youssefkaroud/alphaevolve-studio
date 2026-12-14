@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -362,6 +363,14 @@ class WiringTests(unittest.TestCase):
         unknown = subprocess.run(["bash", str(launcher), "--bogus"], capture_output=True, text=True, check=False)
         self.assertEqual(unknown.returncode, 2)
         self.assertIn("Unknown option", unknown.stderr)
+
+    def test_the_launcher_requires_the_python_floor_the_cli_requires(self) -> None:
+        import studio
+
+        text = (ROOT / "run_local_studio.sh").read_text(encoding="utf-8")
+        match = re.search(r"sys\.version_info >= \((\d+), (\d+)\)", text)
+        self.assertIsNotNone(match, "the launcher has no Python floor check")
+        self.assertEqual((int(match.group(1)), int(match.group(2))), tuple(studio.MIN_PYTHON))
 
     def test_the_launcher_hands_the_checkout_to_the_server(self) -> None:
         text = (ROOT / "run_local_studio.sh").read_text(encoding="utf-8")

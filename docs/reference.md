@@ -42,7 +42,7 @@ takes the same arguments as `studio.py`.
 | Option | Meaning |
 | --- | --- |
 | `--repo PATH` | Separate clone of the official AlphaEvolve repository |
-| `--dry-run` | Prepare the run without starting Docker or calling a model |
+| `--dry-run` | Prepare the run without starting Docker, calling a model or running candidate code |
 | `--eval-only` | Evaluate the seed only; gated like a live run |
 | `--allow-paid-model-calls` | Consent to possible provider charges; not a spending cap |
 | `--budget N` | Override `num_llm_calls` from `task.yaml` (1 to 500) |
@@ -50,10 +50,12 @@ takes the same arguments as `studio.py`.
 | `--model M` | Model slug (default: the provider's documented default) |
 | `--base-url URL` | Endpoint of an OpenAI-compatible or Anthropic provider; loopback only with `--provider custom` |
 | `--api-key-env NAME` | Name of the environment variable that holds the key |
-| `--trusted-scoring off\|report\|enforce` | Controller-side rescoring (default `enforce`) |
+| `--trusted-scoring off\|report\|enforce` | Controller-side rescoring of the seed in the isolation sandbox (default `enforce`; a dry run defaults to `off`) |
 | `--eval-timeout S`, `--eval-memory SIZE` | Per-candidate Docker timeout and memory limit |
 | `--timeout S` | Whole-run wall-clock limit |
 | `--request-context PATH`, `--compact-request-context` | Use a separate context file, optionally with exact duplicates removed |
+
+A dry run runs no candidate code unless `--trusted-scoring` is given; when it is, the last line of the dry run names the sandbox that ran the seed program. A run stays in the terminal's process group, so Ctrl-C stops it.
 
 ### Ledger actions
 
@@ -98,7 +100,7 @@ Every action takes `--db PATH` (default: `STUDIO_LEDGER_DB`, then
 | `ALPHAEVOLVE_REPO` | `studio.py`, `evaluation_readiness.py`, `run_secure.sh` | Separate official AlphaEvolve checkout | unset; `--repo` overrides it |
 | `STUDIO_LEDGER_DB` | ledger commands, the workbench | Ledger file path, or `:memory:` | `.studio/ledger.sqlite3` in the checkout |
 | `STUDIO_ADVERSARIAL_EVIDENCE` | `evaluation_readiness.py` | Adversarial evidence report to read | `docs/adversarial-evidence.json` |
-| `STUDIO_TRUSTED_SCORING_REPORT` | `run_task.py` | Where to write the trusted-scoring report of a dry run | not written |
+| `STUDIO_TRUSTED_SCORING_REPORT` | `run_task.py` | Where to write the pre-flight trusted-scoring report | not written |
 | `STUDIO_DIVERGENCE_REPORT` | `run_task.py` | Where the claim-versus-controller divergence log goes | `TASK/runs/latest_divergence.jsonl` |
 | `AE_DOCKER_REEXEC` | `run_secure.sh` | Set to `1` by the launcher when it re-enters through `sg docker` | `0` |
 

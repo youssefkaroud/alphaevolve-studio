@@ -41,7 +41,7 @@ If you change `services/score-service/`, also run its JDK 17 + Maven check (requ
 mvn -B -f services/score-service/pom.xml verify
 ```
 
-Changes to shared enums, trust-tier rules, identifier rules, or ledger columns must keep `studio_ledger/`, `local_studio/web/openapi.yaml`, and the sidecar in sync: `tests/test_openapi_contract.py` and `tests/test_score_service_parity.py` fail on drift, and `local_studio/web/swagger/vendor/` files are hash-pinned in `PROVENANCE.json`. Do not commit `.studio/`, `*.sqlite3*`, `target/`, or `services/score-service/data/`.
+Changes to shared enums, trust-tier rules, identifier rules, or ledger columns must keep `studio_ledger/`, `local_studio/web/openapi.yaml`, and the sidecar in sync: `tests/test_openapi_contract.py` and `tests/test_score_service_parity.py` fail on drift, and `local_studio/web/swagger/vendor/` files are hash-pinned in `PROVENANCE.json`. Do not commit `.studio/`, `*.sqlite3*`, `tasks/*/runs/`, `target/`, or `services/score-service/data/`.
 
 ## Pull request expectations
 

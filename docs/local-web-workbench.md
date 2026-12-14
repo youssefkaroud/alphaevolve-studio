@@ -66,7 +66,7 @@ bash run_secure.sh tasks/my_task --repo /path/to/alphaevolve \
   --compact-request-context --dry-run
 ```
 
-`--dry-run` checks local wiring only; it neither evaluates code nor sends a prompt. Compaction never overwrites the context file, task YAML, `program.py`, or evaluator. The production run remains gated.
+`--dry-run` checks local wiring only; it neither evaluates code nor sends a prompt. Trusted scoring, which would run the seed program inside the isolation sandbox, is skipped unless `--trusted-scoring report` or `enforce` is passed. Compaction never overwrites the context file, task YAML, `program.py`, or evaluator. The production run remains gated.
 
 ## REST surface
 
