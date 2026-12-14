@@ -2,6 +2,10 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The workbench reports the release version — 2026-12-14
+
+- **The workbench and its API document report the release version.** `alphaevolve-studio --version` printed `0.2.0`, `GET /api/v1/status` returned `0.1.0-dev`, and `local_studio/web/openapi.yaml` said `1.1.0-dev`. The status route returns the release now, through a `STUDIO_VERSION` constant in `LocalStudioServer.java`; the document's `info.version` is `0.2.0`; and a parity test keeps both equal to `studio.VERSION`. The API itself is versioned by its path, `/api/v1`.
+
 ## The Java workbench keeps every credential out of its helper processes — 2026-12-14
 
 - **Helper processes no longer inherit provider credentials.** `LocalStudioServer.java` removed only `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `GOOGLE_APPLICATION_CREDENTIALS` from the environment of every Python helper it starts (three more in the wire decoder), while `studio_aspects/credentials.py` knows 26 names and 9 suffixes. A server started outside the launcher, in a shell that had `OPENAI_API_KEY` or `STUDIO_MODEL_API_KEY` exported, passed them to every helper, the REST bridge included. The server now removes every exact name and every suffix match, and a parity test keeps the Java constants equal to the Python sets. The fallback in `run_local_studio.sh` and `run_java_studio_client.sh`, used when Python or the credentials module is missing, applies the same names and suffixes instead of five names. `studio_aspects/credentials.py` no longer claims mirrors in `LocalStudioServer` that do not exist.

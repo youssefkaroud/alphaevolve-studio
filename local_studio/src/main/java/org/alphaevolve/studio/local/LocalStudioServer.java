@@ -70,6 +70,8 @@ public final class LocalStudioServer implements AutoCloseable {
       "taskName", "objective", "taskContract", "program", "evaluator", "context");
   private static final Set<String> PREVIEW_FIELDS = setOf(
       "objective", "taskContract", "protectedCode", "evaluator", "context");
+  /** Release version from studio.py (studio.VERSION); a parity test keeps the two equal. */
+  private static final String STUDIO_VERSION = "0.2.0";
   private static final String API_PREFIX = "/api/v1";
 
   private final Path root;
@@ -262,7 +264,7 @@ public final class LocalStudioServer implements AutoCloseable {
       sendJson(exchange, 200, mapOf(
           "service", "AlphaEvolve Studio Local Workbench",
           "status", "online",
-          "version", "0.1.0-dev",
+          "version", STUDIO_VERSION,
           "mode", "local-offline",
           "modelApiCallsFromBrowser", false,
           "apiKeyAcceptedByRestApi", false,

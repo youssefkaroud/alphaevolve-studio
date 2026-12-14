@@ -17,6 +17,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import studio  # noqa: E402
 from studio_council import PRINCIPLES, TRANSCRIPT_SCHEMA_VERSION  # noqa: E402
 from studio_council.context import INTENTS  # noqa: E402
 from studio_council.engine import _CLAIM_KINDS, _VOTES  # noqa: E402
@@ -184,6 +185,14 @@ class OpenApiStaticParityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.spec = load_openapi()
+
+    def test_version_is_the_release_everywhere(self) -> None:
+        java_source = SERVER_JAVA.read_text(encoding="utf-8")
+        constant = re.search(r'STUDIO_VERSION = "([^"]+)"', java_source)
+        self.assertIsNotNone(constant, "LocalStudioServer.java has no STUDIO_VERSION constant")
+        self.assertEqual(self.spec["info"]["version"], studio.VERSION)
+        self.assertEqual(constant.group(1), studio.VERSION)
+        self.assertIn('"version", STUDIO_VERSION,', java_source)
 
     def test_refs_required_properties_and_limits_are_well_formed(self) -> None:
         spec = self.spec
@@ -442,7 +451,7 @@ class OpenApiLiveContractTests(StudioServerHarness, unittest.TestCase):
                 "kind": "local_workbench",
                 "displayName": "Loopback Studio workbench",
                 "baseUrl": self.base_url,
-                "version": "1.1.0-dev",
+                "version": "0.2.0",
                 "status": "online",
             },
         )
