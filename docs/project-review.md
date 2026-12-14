@@ -106,10 +106,11 @@ After the second Docker Engine and the official-runner checkout (same day): `iso
 After the model seats and the ledger fix (2026-12-13): `pytest tests -q` is **570 passed, 23 skipped** with 854 subtests (50 s); `python -m unittest discover -s tests` is **554 tests, OK** (22 skipped); `ruff check .`, `ruff format --check .` and `mypy` are clean (47 source files). The council's model seats are covered by `tests/test_council_model_seats.py` with a fake provider client; no live provider call was made from this sandbox. The local ledger now declines to archive a transcript that records provider calls, where it used to store a run that said none were made.
 
 
-Two smaller questions were settled by running them:
+Three smaller questions were settled by running them:
 
 - **`cache_dir` in `pytest.ini` is registered.** pytest's cache provider registers the option in every version the project supports (`pytest>=8,<10`); `pytest tests` raises no warning, and the option is in the parser's table under pytest 9.2.0. `Unknown config option: cache_dir` appears only when that plugin is switched off with `-p no:cacheprovider`, which nothing in the repository does. No change was made.
 - **`ruff format` is enforced, and a blanket reformat was not free.** On 2026-12-13 `ruff format` reformatted 76 of 144 files (+755/−930 lines), and the lint workflow now runs `ruff format --check .` after `ruff check`. It touches no Markdown, so the seat benchmark's excerpts stay pinned to their documents. The formatter puts two blank lines before `# EVOLVE-BLOCK-END` in the task programs, and five tests in `tests/test_task_scorers.py` rigged a candidate by exact text that included that marker; `_rig_interval` now replaces the candidate's return statement alone. The linter and the formatter are both gates.
+- **The wider ruff families are not enabled.** `pyproject.toml` selects E4, E7, E9, F, W, I, UP and C4, and `ruff check .` reports nothing with that selection. Adding the families the file's comment names (`ruff check . --extend-select B,SIM,RUF,E501`) reports 206 findings on 2026-12-14, 97 of them auto-fixable, in 71 files: 90 lines over 120 characters, 30 unused `noqa` directives, 24 `zip()` calls without `strict=`, 10 nested `with` statements and 52 others. They stay off until each is fixed or excluded.
 
 The seat clarity benchmark (`studio_models/`) was added after this review and is not in the table above. It runs in GitHub Actions, and its results are in [`CHANGELOG.md`](../CHANGELOG.md). Its `fewshot` protocol, which had not been measured on the revised benchmark, was measured on 2026-12-13 together with `direct`, `explain` and `quote`; the numbers are in `CHANGELOG.md`.
 
@@ -125,6 +126,8 @@ Measured on 2026-12-14 on the branch of pull request #25 at `ec40028`, in a Pyth
 | `studio.py validate` | **7/7** tasks/templates pass | unchanged |
 | `evaluation_readiness.py --json` | `executionAllowed: false`; `trusted-scoring` ready, `isolation-integration` ready, `docker-runtime` missing, `official-runner` not-configured; `dockerDaemonProbed: false` | unchanged; the gate now probes the daemon and always lists `official-runner` |
 | Rows that need the compiled Java server | not run here; the pull request's checks, which include the live REST contract, Newman and Redocly, were green at `d2d089e` | — |
+
+The dev-requirements change of the same day adds one packaging test, so the branch reports 658 passed under pytest and 642 tests under unittest after it.
 
 ## Principles applied → concrete decision changed
 
@@ -213,6 +216,9 @@ python3 -m pytest tests -q -m isolation       # the boundary proofs only
 python3 -m unittest discover -s tests         # equivalent, no pytest needed
 
 python3 studio.py validate
+python3 -m ruff check .
+python3 -m ruff format --check .
+python3 -m mypy
 python3 evaluation_readiness.py --json
 python3 -m unittest discover -s tests -v
 

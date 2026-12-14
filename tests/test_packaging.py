@@ -30,6 +30,15 @@ NOT_DISTRIBUTED = {
 }
 
 
+def _requirement_lines(path: Path) -> list[str]:
+    """The requirement lines of a pip requirements file, without its comments."""
+    return [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
 class PackagingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -55,6 +64,14 @@ class PackagingTests(unittest.TestCase):
         dependencies = self.data["project"]["dependencies"]
         self.assertEqual(len(dependencies), 1)
         self.assertTrue(dependencies[0].startswith("PyYAML"), dependencies[0])
+
+    def test_dev_requirements_match_the_dev_extra(self) -> None:
+        extra = self.data["project"]["optional-dependencies"]["dev"]
+        self.assertEqual(
+            _requirement_lines(ROOT / "requirements-dev.txt"),
+            extra,
+            "requirements-dev.txt and the [dev] extra of pyproject.toml must list the same tools",
+        )
 
     def test_every_top_level_module_and_package_is_listed(self) -> None:
         setuptools = self.data["tool"]["setuptools"]

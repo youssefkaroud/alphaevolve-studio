@@ -2,6 +2,11 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The dev requirements match the dev extra, and the review records the linter's scope — 2026-12-14
+
+- **`requirements-dev.txt` lists the same tools as the `dev` extra.** The file held pytest alone, while `pyproject.toml` added `ruff==0.17.7` and `mypy==2.4.1`, so the reviewer checklist in `docs/project-review.md`, which installs the requirements files, could not run the linter or the type checker that the same document reports as clean. The file now lists all three, `tests/test_packaging.py` holds the two lists equal, and the checklist runs `ruff check`, `ruff format --check` and `mypy`. The two test jobs of `offline-checks.yml` and the upstream-compat job now install the two tools as well, and `pip-audit` covers them.
+- **The review says what the wider ruff families would report.** `pyproject.toml` points at `docs/project-review.md` for the families it leaves off (B, SIM, RUF, line length). The review now gives the selection, the fact that it reports nothing, and the count those families add: 206 findings, 97 of them auto-fixable, in 71 files.
+
 ## The project review links its sections and carries the latest measurement — 2026-12-14
 
 - **`docs/project-review.md` links every section and records the measurement of 2026-12-14.** The document had two headings with the same text, so they shared one anchor and the second could not be linked; the second now says that it covers the wire-format and credential work, and a table of contents links the sections. The Newman rows said that no Newman run had happened since 2026-12-08. This sandbox has not re-run it, because it needs the compiled server, but `.github/workflows/offline-checks.yml` runs Newman `6.2.1` against that server on every push to `main` and every pull request. A "Latest measurement — 2026-12-14" section records the suite, lint, validation and readiness figures of that day.

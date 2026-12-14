@@ -1,3 +1,7 @@
-# Test runner. pytest executes the existing unittest-style classes unchanged,
-# so the suite works under both `pytest` and `python -m unittest discover`.
+# Test, lint and type-check tools. The list is identical to the `dev` extra of
+# pyproject.toml; tests/test_packaging.py holds the two equal. pytest executes
+# the existing unittest-style classes unchanged, so the suite works under both
+# `pytest` and `python -m unittest discover`.
 pytest>=8.0,<10.0
+ruff==0.17.7
+mypy==2.4.1
