@@ -45,9 +45,9 @@ evidence and open gaps.
 
 ## Platforms
 
-Linux, and Windows through WSL 2. The workbench is not supported on native
-Windows. [`windows-wsl.md`](windows-wsl.md) lists the prerequisites there, what
-differs from a Linux host, and what has not been tried.
+Linux, and Windows through WSL 2. Native Windows and macOS are not supported.
+[`windows-wsl.md`](windows-wsl.md) lists the prerequisites there, what differs
+from a Linux host, and what has not been tried.
 
 ## Known limitations
 

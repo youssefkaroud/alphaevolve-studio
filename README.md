@@ -25,8 +25,9 @@ Independent project. Not affiliated with, endorsed by, or maintained by Google D
 Studio is the workbench around an optimization run: it scaffolds tasks, validates
 them, solves the declarative parts, and records every score with its provenance.
 It deliberately does **not** execute candidate programs — that path is gated and
-stays closed until trusted scoring and adversarial isolation both pass. Both now
-pass; a host still needs Docker and a separate AlphaEvolve checkout.
+stays closed until trusted scoring and adversarial isolation both pass. The
+recorded evidence satisfies both; a host supplies Docker and a separate
+AlphaEvolve checkout.
 
 ```mermaid
 flowchart LR
@@ -84,8 +85,8 @@ flowchart LR
 ```
 
 The gate is the point. `executionAllowed` turns `true` when all four checks
-pass; two are open on the evidence, and two need the host. Everything else in
-the diagram works today.
+pass: two are satisfied by the recorded evidence, two by the host — Docker and
+the AlphaEvolve checkout. Everything else in the diagram works without them.
 
 ## Install
 
@@ -122,8 +123,8 @@ started by Bash scripts. The namespaces isolation backend needs Linux user
 namespaces; the Docker backend is the portable path and has run in GitHub
 Actions on two Docker Engine versions. On Windows the workbench runs in WSL 2,
 from a checkout in the Linux filesystem; [docs/windows-wsl.md](docs/windows-wsl.md)
-lists what to install there and what differs. Native Windows and macOS are
-untested.
+lists what to install there and what differs. Native Windows and macOS are not
+supported.
 
 ## Try it
 
@@ -225,8 +226,8 @@ may run. It fails closed, and it reads evidence rather than a constant.
 python3 evaluation_readiness.py      # live state, read from the gates
 ```
 
-The two host prerequisites are set up without putting anything in this
-repository:
+The upstream checkout and the provider key are set up without putting anything
+in this repository:
 
 ```bash
 tools/configure_official_runner.sh --bashrc   # clone upstream into ~/upstream/alphaevolve, export ALPHAEVOLVE_REPO

@@ -2,6 +2,12 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The README states the evidence, the host prerequisites and the platform scope — 2026-12-14
+
+- **The README reads as a settled project, not a progress note.** The opening said "Both now pass; a host still needs…", the note under the diagram ended with "works today", and the platform line called native Windows and macOS "untested". They now say that the recorded evidence satisfies the two evidence gates and that the host supplies Docker and the AlphaEvolve checkout, and that native Windows and macOS are not supported.
+- **The gate section names what its two commands set up.** It introduced the official-runner script and the provider key page as "the two host prerequisites", although the gate's two host prerequisites are Docker and the AlphaEvolve checkout. The sentence now names the upstream checkout and the provider key.
+- **`docs/project-status.md` and the clarity benchmark follow the README.** The status page's Platforms section now names macOS next to native Windows, and the benchmark's wording of the platform passage carries the same sentence. The clarity measurement of 2026-12-14 in `docs/project-review.md` predates the rewording, so its figures were measured on a corpus in which the three platforms items that carry this sentence had the old text.
+
 ## The dev requirements match the dev extra, and the review records the linter's scope — 2026-12-14
 
 - **`requirements-dev.txt` lists the same tools as the `dev` extra.** The file held pytest alone, while `pyproject.toml` added `ruff==0.17.7` and `mypy==2.4.1`, so the reviewer checklist in `docs/project-review.md`, which installs the requirements files, could not run the linter or the type checker that the same document reports as clean. The file now lists all three, `tests/test_packaging.py` holds the two lists equal, and the checklist runs `ruff check`, `ruff format --check` and `mypy`. The two test jobs of `offline-checks.yml` and the upstream-compat job now install the two tools as well, and `pip-audit` covers them.

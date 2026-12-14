@@ -181,12 +181,12 @@ PASSAGES: tuple[Passage, ...] = (
         "portable path and has run in GitHub Actions on two Docker Engine versions. On Windows the "
         "workbench runs in WSL 2, from a checkout in the Linux filesystem; "
         "[docs/windows-wsl.md](docs/windows-wsl.md) lists what to install there and what differs. "
-        "Native Windows and macOS are untested.",
+        "Native Windows and macOS are not supported.",
         standalone=(
             "CI runs the suite on Linux with Python 3.11 and 3.15 and Temurin 17. The CLI, ledger, and "
             "solvers are plain Python. The web workbench needs a JDK 11+ and is started by Bash scripts. The "
             "namespaces isolation backend needs Linux user namespaces. The Docker backend is meant to be "
-            "the portable option, but it has not run yet. Windows and macOS are untested."
+            "the portable option, but it has not run yet. Native Windows and macOS are not supported."
         ),
     ),
     Passage(
@@ -446,8 +446,8 @@ MUTATIONS: tuple[Mutation, ...] = (
         "platforms-contradiction",
         "platforms",
         "contradiction",
-        "Windows and macOS are untested.",
-        "Windows and macOS are tested on every push.",
+        "Native Windows and macOS are not supported.",
+        "Native Windows and macOS are supported on every push.",
     ),
     Mutation(
         "solve-ambiguous-pronoun",
