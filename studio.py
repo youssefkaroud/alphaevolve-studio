@@ -634,8 +634,16 @@ def _solve_task(
     *,
     record: bool = False,
     db: str | None = None,
+    idempotency_key: str | None = None,
 ) -> int:
     """Run a task's local binary-quadratic solver without executing task code."""
+    if idempotency_key is not None:
+        if not record:
+            print("--idempotency-key needs --record; nothing is written to the ledger without it.", file=sys.stderr)
+            return 2
+        if not idempotency_key.strip():
+            print("--idempotency-key must not be empty.", file=sys.stderr)
+            return 2
     try:
         result, config, duration_ms = _compute_solve_bundle(task_arg)
     except ValueError as exc:
@@ -651,17 +659,24 @@ def _solve_task(
                 result=result,
                 duration_ms=duration_ms,
                 db=db,
-                idempotency_key=None,
+                idempotency_key=idempotency_key,
             )
         except LedgerError as exc:
             print(f"Ledger rejected solve recording [{exc.code}]: {exc}", file=sys.stderr)
             return 2
         # Keep stdout solver output stable; recording receipt goes to stderr.
-        print(
-            f"Ledger: recorded run {receipt['run']['id']} and {len(receipt['scores'])} provenance-bound score(s) "
-            f"(best-of-shots, analytic expectation if present, and exact baseline stay separate).",
-            file=sys.stderr,
-        )
+        if receipt["run"]["idempotentReplay"]:
+            print(
+                f"Ledger: replayed run {receipt['run']['id']} and {len(receipt['scores'])} provenance-bound score(s) "
+                f"under the same idempotency key; no new rows.",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"Ledger: recorded run {receipt['run']['id']} and {len(receipt['scores'])} provenance-bound score(s) "
+                f"(best-of-shots, analytic expectation if present, and exact baseline stay separate).",
+                file=sys.stderr,
+            )
     solution = result["solution"]
     if as_json:
         print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
@@ -1121,6 +1136,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Also record the run, solver score, QAOA expectation, and exact baseline in the local SQLite ledger",
     )
     solve.add_argument("--db", help="Ledger path (default: STUDIO_LEDGER_DB or .studio/ledger.sqlite3)")
+    solve.add_argument(
+        "--idempotency-key",
+        help="Explicit retry prefix; with --record, a repeated key replays the recorded run instead of adding one",
+    )
 
     council = subparsers.add_parser(
         "council",
@@ -1287,6 +1306,7 @@ def main(argv: list[str] | None = None) -> int:
             args.json,
             record=args.record,
             db=args.db,
+            idempotency_key=args.idempotency_key,
         )
     if args.command == "council":
         if args.intent is None:

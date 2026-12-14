@@ -848,7 +848,8 @@ class LedgerStore:
         search_block = task_config.get("studio_search")
         config_digest = object_sha256({"task": task, "studio_search": search_block})
         # Without an explicit retry key each invocation is a distinct timed observation;
-        # with idempotency_prefix, identical retries replay and changed content conflicts.
+        # with idempotency_prefix, a retry of the same solve replays whatever its timing,
+        # and changed content conflicts.
         observation_token = object_sha256({"observation": self.id_factory()})[:12]
         prefix = idempotency_prefix or f"solve:{task}:{config_digest[:16]}:{observation_token}"
         if len(prefix) > 100:
@@ -968,6 +969,46 @@ class LedgerStore:
             )
 
         with self._connection(write=True) as connection:
+            if idempotency_prefix is not None:
+                existing = connection.execute(
+                    self.RUN_SELECT + " WHERE r.idempotency_key = ?", (run_data["idempotencyKey"],)
+                ).fetchone()
+                if existing is not None:
+                    # Solve wall time is a local measurement; the solve content is the retry identity.
+                    stored_run = self._run_json(existing)
+                    timing_fields = {"durationMs", "recordDigest", "withinBudget"}
+                    stored_digests = {
+                        row["idempotency_key"]: row["record_digest"]
+                        for row in connection.execute(
+                            "SELECT idempotency_key, record_digest FROM model_scores WHERE run_id = ?",
+                            (existing["id"],),
+                        )
+                    }
+                    retry_digests = {}
+                    for payload in score_payloads:
+                        linked = {key: value for key, value in payload.items() if key != "recordDigest"}
+                        linked["runId"] = existing["id"]
+                        retry_digests[linked["idempotencyKey"]] = object_sha256(linked)
+                    if (
+                        any(stored_run[field] != run_data[field] for field in run_data if field not in timing_fields)
+                        or stored_digests != retry_digests
+                    ):
+                        raise IdempotencyConflictError(
+                            "idempotencyKey was already used with a different solve; choose a new key."
+                        )
+                    return {
+                        "run": self._run_json(existing, replay=True),
+                        "scores": [
+                            self._score_json(row, replay=True)
+                            for row in connection.execute(
+                                "SELECT * FROM model_scores WHERE run_id = ? ORDER BY rowid", (existing["id"],)
+                            )
+                        ],
+                        "configSha256": config_digest,
+                        "candidateCodeExecuted": False,
+                        "providerCallsMade": False,
+                        "quantumHardwareUsed": False,
+                    }
             run_json = self._insert_run(connection, run_data)
             stored_scores = []
             for payload in score_payloads:

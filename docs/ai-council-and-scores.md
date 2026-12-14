@@ -199,6 +199,7 @@ Additional domain rules (`studio_ledger/domain.py`):
 - Every run, score, and council session requires an `idempotencyKey` matching `^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$` (or matching `Idempotency-Key` header on REST).
 - Content is normalized first (defaults applied, `withinBudget` / `optimalityGap` derived, `vetoedBy` sorted) and hashed with canonical JSON SHA-256 into `record_digest`. Same key + same digest returns the original record with `idempotentReplay: true`; same key + different content fails with **`409 idempotency_conflict`** without overwriting.
 - Default `solve --record` keys look like `solve:{task}:{configDigest[:16]}:{obs12}:run`, `:solver`, `:qaoa-expected`, `:exact`, where `obs12` comes from the per-invocation observation UUID so a fresh solve appends a new observation while transport retries can converge.
+- A solve bundle or a council bundle recorded under an explicit retry prefix treats wall time as a local measurement, not content: a re-timed retry of the same solve or transcript replays the stored rows, and only different content conflicts. `studio.py solve --record --idempotency-key KEY` uses that prefix; `POST /api/v1/solves` uses the request's `idempotencyKey`.
 - SQLite runs in WAL mode with `foreign_keys=ON`; the database file is created `0600` inside a `0700` directory. Default path is `$STUDIO_LEDGER_DB` if set, else `.studio/ledger.sqlite3` (git-ignored).
 
 ## Worked offline example: `interval_scheduling_qaoa`

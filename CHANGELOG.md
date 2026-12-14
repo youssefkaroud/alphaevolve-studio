@@ -2,6 +2,10 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## A retried `solve --record` replays instead of adding a second run — 2026-12-14
+
+- **`studio.py solve` takes `--idempotency-key`.** `--record` passed no retry prefix, so `record_solve_bundle` made a fresh token per call and a retried solve added a second run and three more scores; only the REST bridge could pass a prefix. `solve` now takes `--idempotency-key KEY` with `--record`: a repeated key replays the recorded run and says so on stderr, and a key without `--record` is refused. For a solve bundle under an explicit prefix, the retry identity is the solve content and not the measured time, as it already was for council bundles, so a re-timed retry replays; different content still conflicts. `POST /api/v1/solves` with a repeated `idempotencyKey` therefore answers 200 for a re-timed retry instead of 409.
+
 ## The accessibility scanner's npm packages are tracked and audited — 2026-12-14
 
 - **Dependabot covers the npm packages, and the audit checks them.** `.github/dependabot.yml` proposed updates for the GitHub Actions and the Python dependencies only; `@axe-core/playwright` and `playwright` in `tools/a11y/package.json` were not covered. Dependabot now has an `npm` entry for `/tools/a11y`, and `dependency-audit.yml` has an `npm audit` job for the same directory, next to the `pip-audit` job. Locally, `npm audit` reports no known vulnerability in the lockfile.

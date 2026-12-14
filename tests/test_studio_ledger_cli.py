@@ -68,6 +68,72 @@ class LedgerAndCouncilCliTests(unittest.TestCase):
             self.assertEqual(health["runs"], 2)
             self.assertEqual(health["errorRate"], 0.0)
 
+    def test_solve_record_with_an_idempotency_key_replays_instead_of_adding_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "retry.sqlite3")
+            key = "nightly-2026-12-14"
+            code, first_out, first_err = run_cli(
+                "solve", TASK, "--json", "--record", "--db", db, "--idempotency-key", key
+            )
+            self.assertEqual(code, 0, first_err)
+            self.assertIn("recorded run", first_err)
+
+            code, second_out, second_err = run_cli(
+                "solve", TASK, "--json", "--record", "--db", db, "--idempotency-key", key
+            )
+            self.assertEqual(code, 0, second_err)
+            self.assertEqual(second_out, first_out)
+            self.assertIn("replayed run", second_err)
+            self.assertNotIn("recorded run", second_err)
+
+            code, stats_out, _ = run_cli("ledger", "stats", "--db", db)
+            self.assertEqual(code, 0)
+            counts = json.loads(stats_out)["counts"]
+            self.assertEqual(counts["runs"], 1)
+            self.assertEqual(counts["modelScores"], 3)
+
+            # The same key with a different solve is refused, and adds nothing.
+            other = Path(tmp) / "other_task"
+            other.mkdir()
+            (other / "task.yaml").write_text(
+                (ROOT / TASK / "task.yaml")
+                .read_text(encoding="utf-8")
+                .replace('name: "interval_scheduling_qaoa"', 'name: "other_task"'),
+                encoding="utf-8",
+            )
+            code, _, conflict_err = run_cli(
+                "solve", str(other), "--json", "--record", "--db", db, "--idempotency-key", key
+            )
+            self.assertEqual(code, 2, conflict_err)
+            self.assertIn("Ledger rejected solve recording [idempotency_conflict]", conflict_err)
+            code, stats_out, _ = run_cli("ledger", "stats", "--db", db)
+            counts = json.loads(stats_out)["counts"]
+            self.assertEqual(counts["runs"], 1)
+            self.assertEqual(counts["modelScores"], 3)
+
+            # Without a key every run is its own observation, as before.
+            code, _, third_err = run_cli("solve", TASK, "--json", "--record", "--db", db)
+            self.assertEqual(code, 0, third_err)
+            self.assertIn("recorded run", third_err)
+            code, stats_out, _ = run_cli("ledger", "stats", "--db", db)
+            counts = json.loads(stats_out)["counts"]
+            self.assertEqual(counts["runs"], 2)
+            self.assertEqual(counts["modelScores"], 6)
+
+    def test_solve_idempotency_key_needs_record_and_must_not_be_empty(self) -> None:
+        code, out, err = run_cli("solve", TASK, "--json", "--idempotency-key", "nightly-2026-12-14")
+        self.assertEqual(code, 2)
+        self.assertIn("--idempotency-key needs --record", err)
+        self.assertEqual(out, "")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = str(Path(tmp) / "empty.sqlite3")
+            code, out, err = run_cli("solve", TASK, "--json", "--record", "--db", db, "--idempotency-key", "   ")
+            self.assertEqual(code, 2)
+            self.assertIn("--idempotency-key must not be empty", err)
+            self.assertEqual(out, "")
+            self.assertFalse(Path(db).exists())
+
     def test_council_offline_veto_prompt_pack_and_architecture_review(self) -> None:
         code, out, err = run_cli("council", TASK, "--solve", "--json")
         self.assertEqual(code, 0, err)

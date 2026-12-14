@@ -21,7 +21,7 @@ takes the same arguments as `studio.py`.
 | `studio.py validate [PATH ...] [--json]` | Validate every task and template, or the given directories. Python is parsed, not executed |
 | `studio.py doctor [--repo PATH] [--probe-docker]` | Check Python, PyYAML, the platform, Docker, the upstream checkout and the gate. The gate and `--probe-docker` contact the Docker daemon with a read-only `docker info` |
 | `studio.py test` | Run the standard-library regression suite |
-| `studio.py solve TASK [--json] [--record] [--db PATH]` | Run the solver declared in `task.yaml`. `--record` writes the run and its scores to the ledger |
+| `studio.py solve TASK [--json] [--record] [--db PATH] [--idempotency-key KEY]` | Run the solver declared in `task.yaml`. `--record` writes the run and its scores to the ledger; with `--idempotency-key`, a repeated key replays the recorded run instead of adding one |
 | `studio.py council [TASK] [--intent INTENT] [--question TEXT] [--solve] [--prompt-pack] [--json\|--markdown] [--emit json\|toon\|xml] [--record] [--db PATH]` | Deliberate offline as five mindsets, or export a prompt pack for one model |
 | `studio.py council [TASK] --model-seats --allow-paid-model-calls [--provider P] [--model M] [--base-url URL] [--api-key-env NAME] [--max-model-calls N]` | Let a model sit in each seat: one provider call per seat, at most five |
 | `studio.py council-ingest TRANSCRIPT [--format json\|toon\|xml] [--task TASK] [--db PATH] [--idempotency-key KEY]` | Validate a `studio.council/v1` transcript and archive it |
