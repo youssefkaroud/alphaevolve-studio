@@ -52,6 +52,19 @@ public final class LocalStudioServer implements AutoCloseable {
       "(?:AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{20,}|"
           + "(?:GEMINI|GOOGLE)_API_KEY[ ]*[:=][ ]*[^ ,;]{12,})",
       Pattern.CASE_INSENSITIVE);
+  /** Credential variable names from studio_aspects/credentials.py; a parity test keeps the two equal. */
+  private static final Set<String> CREDENTIAL_ENV_EXACT = setOf(
+      "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISTRAL_API_KEY",
+      "GROQ_API_KEY", "DEEPSEEK_API_KEY", "COHERE_API_KEY", "OPENROUTER_API_KEY", "TOGETHER_API_KEY",
+      "FIREWORKS_API_KEY", "XAI_API_KEY", "PERPLEXITY_API_KEY", "CEREBRAS_API_KEY", "SAMBANOVA_API_KEY",
+      "AZURE_OPENAI_API_KEY", "HUGGINGFACEHUB_API_TOKEN", "STUDIO_MODEL_API_KEY",
+      "GOOGLE_APPLICATION_CREDENTIALS", "HF_TOKEN", "CO_API_KEY", "AWS_BEARER_TOKEN_BEDROCK",
+      "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SPRING_DATASOURCE_PASSWORD",
+      "SCORE_DATASOURCE_PASSWORD");
+  /** Credential variable suffixes from studio_aspects/credentials.py; a parity test keeps the two equal. */
+  private static final List<String> CREDENTIAL_ENV_SUFFIXES = List.of(
+      "_API_KEY", "_API_TOKEN", "_ACCESS_TOKEN", "_AUTH_TOKEN", "_CLIENT_SECRET", "_SECRET_KEY",
+      "_PRIVATE_KEY", "_SERVICE_ROLE_KEY", "_DATASOURCE_PASSWORD");
   private static final Set<String> TASK_FIELDS = setOf("name", "template");
   private static final Set<String> EVALUATION_FIELDS = setOf(
       "taskName", "objective", "taskContract", "program", "evaluator", "context");
@@ -641,6 +654,17 @@ public final class LocalStudioServer implements AutoCloseable {
     sendRawJson(exchange, status, result.output);
   }
 
+  /**
+   * Remove every credential-looking variable from a helper's environment. The names and
+   * suffixes are the ones studio_aspects/credentials.py scrubs; a parity test keeps them equal.
+   */
+  private static void scrubCredentialEnvironment(Map<String, String> environment) {
+    environment.entrySet().removeIf(entry -> {
+      String upper = entry.getKey().toUpperCase(Locale.ROOT);
+      return CREDENTIAL_ENV_EXACT.contains(upper) || CREDENTIAL_ENV_SUFFIXES.stream().anyMatch(upper::endsWith);
+    });
+  }
+
   private ProcessResult runPython(List<String> scriptAndArgs, byte[] stdin) throws Exception {
     List<String> command = new ArrayList<>();
     command.add(python);
@@ -649,9 +673,7 @@ public final class LocalStudioServer implements AutoCloseable {
     builder.directory(root.toFile());
     builder.redirectErrorStream(true);
     Map<String, String> environment = builder.environment();
-    environment.remove("GEMINI_API_KEY");
-    environment.remove("GOOGLE_API_KEY");
-    environment.remove("GOOGLE_APPLICATION_CREDENTIALS");
+    scrubCredentialEnvironment(environment);
     environment.put("PYTHONDONTWRITEBYTECODE", "1");
     Process process = builder.start();
 
@@ -780,12 +802,7 @@ public final class LocalStudioServer implements AutoCloseable {
     builder.redirectErrorStream(false);
     String raw = decodeUtf8(body);
     Map<String, String> environment = builder.environment();
-    environment.remove("GEMINI_API_KEY");
-    environment.remove("GOOGLE_API_KEY");
-    environment.remove("GOOGLE_APPLICATION_CREDENTIALS");
-    environment.remove("OPENAI_API_KEY");
-    environment.remove("ANTHROPIC_API_KEY");
-    environment.remove("STUDIO_MODEL_API_KEY");
+    scrubCredentialEnvironment(environment);
     try {
       Process process = builder.start();
       try (OutputStream stdin = process.getOutputStream()) {

@@ -2,6 +2,10 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The Java workbench keeps every credential out of its helper processes — 2026-12-14
+
+- **Helper processes no longer inherit provider credentials.** `LocalStudioServer.java` removed only `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `GOOGLE_APPLICATION_CREDENTIALS` from the environment of every Python helper it starts (three more in the wire decoder), while `studio_aspects/credentials.py` knows 26 names and 9 suffixes. A server started outside the launcher, in a shell that had `OPENAI_API_KEY` or `STUDIO_MODEL_API_KEY` exported, passed them to every helper, the REST bridge included. The server now removes every exact name and every suffix match, and a parity test keeps the Java constants equal to the Python sets. The fallback in `run_local_studio.sh` and `run_java_studio_client.sh`, used when Python or the credentials module is missing, applies the same names and suffixes instead of five names. `studio_aspects/credentials.py` no longer claims mirrors in `LocalStudioServer` that do not exist.
+
 ## A dry run runs no candidate code unless asked, a run stops on Ctrl-C, and run artifacts stay out of git — 2026-12-13
 
 - **A dry run no longer runs candidate code unless asked.** With the default `--trusted-scoring enforce`, `--dry-run` ran the seed's candidate runner inside the isolation sandbox so the controller could score it, and started a Docker container where the namespaces backend was unavailable, while `docs/terminal-workbench.md` and `docs/local-web-workbench.md` said a dry run executes nothing. The option now has no implicit default for a dry run: it is `off` unless `--trusted-scoring report` or `enforce` is passed, and every other run still defaults to `enforce`. The last line of a dry run names the sandbox that ran the seed program, or says that no candidate code was run.
