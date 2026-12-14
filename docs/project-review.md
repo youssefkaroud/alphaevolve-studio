@@ -1,10 +1,21 @@
 # Project review: evidence, decisions, and open gaps
 
-**Review date:** 2026-12-08 (evidence [refreshed](#refresh--2026-12-12) on 2026-12-12 and 2026-12-13)  
+**Review date:** 2026-12-08 (evidence [refreshed](#refresh--2026-12-12) on 2026-12-12 and 2026-12-13, and [measured again](#latest-measurement--2026-12-14) on 2026-12-14)  
 **Scope:** standalone AlphaEvolve Studio workbench at base `9b9594d` plus the provenance ledger, five-mindset advisory council, live OpenAPI/Swagger contract, rerunnable Postman suite, and optional Spring Boot score sidecar.  
 **Boundary:** AlphaEvolve Studio is independent and is **not affiliated with, endorsed by, or maintained by Google DeepMind**. This review is an engineering self-assessment against runnable local checks — not evaluator-security certification, upstream review, or a benchmark study.
 
 **Snapshot:** the figures below are those of 2026-12-08 and are not revised as the suite grows; the live count is whatever CI reports on `main`. The figures measured again on 2026-12-12, and the changes since, are under [Refresh](#refresh--2026-12-12).
+
+**Contents:**
+
+- [Verdict](#verdict)
+- [What exists today (single-owner inventory)](#what-exists-today-single-owner-inventory)
+- [Verified evidence vs. unverified claims](#verified-evidence-vs-unverified-claims)
+- [Refresh — 2026-12-12](#refresh--2026-12-12), ending in [Latest measurement — 2026-12-14](#latest-measurement--2026-12-14)
+- [Principles applied → concrete decision changed](#principles-applied--concrete-decision-changed)
+- [Principles applied → concrete decision changed by the wire-format and credential work](#principles-applied--concrete-decision-changed-by-the-wire-format-and-credential-work)
+- [Necessary, not necessary, optional, and gaps](#necessary-not-necessary-optional-and-gaps)
+- [Rerunnable reviewer checklist](#rerunnable-reviewer-checklist)
 
 ## Verdict
 
@@ -50,7 +61,7 @@ executes `program.py`.
 
 ## Verified evidence vs. unverified claims
 
-All results below are from commands actually executed on 2026-12-08 (Python suite **324 under pytest / 327 under unittest**, wire-format suite **15/15**, Newman **21/21 requests, 72/72 assertions twice**, against the collection as it was that day): Python/Java-workbench checks ran in the authoring workspace (Python 3.11 `.venv` with `requirements-studio.txt`; `/tmp/jdk-full` providing `javac`/`java`), and `mvn verify` ran in GitHub Actions because Maven Central was unreachable from this sandbox.
+All results below are from commands actually executed on 2026-12-08 (Python suite **324 under pytest / 327 under unittest**, wire-format suite **15/15**, Newman **21/21 requests, 72/72 assertions twice**, against the collection as it was that day): Python/Java-workbench checks ran in the authoring workspace (Python 3.11 `.venv` with `requirements-studio.txt`; `/tmp/jdk-full` providing `javac`/`java`), and `mvn verify` ran in GitHub Actions because Maven Central was unreachable from this sandbox. The same checks measured again on 2026-12-14 are under [Latest measurement — 2026-12-14](#latest-measurement--2026-12-14).
 
 | Check | Observed result | What it proves | What it does **not** prove |
 | --- | --- | --- | --- |
@@ -59,7 +70,7 @@ All results below are from commands actually executed on 2026-12-08 (Python suit
 | `tests/test_toon_codec.py` | **22/22 OK** + 400-case randomized round-trip | TOON encoder/decoder limits, escapes, strict errors, and float typing (`1.0`/`0.0`/`-0.0` distinct from `1`/`0`) hold | Formal spec conformance suite from the reference implementation |
 | `test_openapi_contract` + `test_local_studio_api` | **18/18 OK** against a live compiled `LocalStudioServer` on an ephemeral loopback port and temp `STUDIO_LEDGER_DB` | Served JSON responses conform to declared OAS 3.0 schemas (including `allOf` claim extension and `SolutionMethod` labels); credential/Host/Origin/423 boundaries hold | Full JSON Schema / OAS conformance suite beyond the tested subset; production hardening |
 | Redocly `@redocly/cli@2.87.0 lint --extends minimal --skip-rule operation-2xx-response local_studio/web/openapi.yaml` | **Valid, 0 warnings, 0 errors** | Static OAS structure, refs (no illegal `$ref` siblings), and enum/nullable shapes are consistent | Live runtime behavior (covered by contract + Newman runs) |
-| Newman `6.2.1` against `./run_local_studio.sh` on `127.0.0.1:8765`, temp DB, run **twice on the same DB** | **21/21 requests, 72/72 assertions, 0 failures** on both runs (~84 ms avg). That was the collection as it stood on 2026-12-08; the file now holds 21 requests, 52 test blocks and 108 assertions (`tests/test_postman_collection.py`) and no Newman run has happened since | End-to-end workflow works and is rerunnable: server upsert, 422 gate refusal, idempotent replay + 409 conflict, real QAOA solve + 3 score rows, tier-isolated rankings, quarantined untrusted claim, `candidate_execution` veto, 422 transcript gate escalation, prompt pack + TOON/XML views, `text/toon` transcript decode, `/docs` CSP/assets | Load percentiles; multi-user concurrency beyond tested WAL/idempotency cases |
+| Newman `6.2.1` against `./run_local_studio.sh` on `127.0.0.1:8765`, temp DB, run **twice on the same DB** | **21/21 requests, 72/72 assertions, 0 failures** on both runs (~84 ms avg). That was the collection as it stood on 2026-12-08; the file now holds 21 requests, 52 test blocks and 108 assertions (`tests/test_postman_collection.py`). This sandbox has not re-run it, because it needs the compiled server; the `tests` job of [`.github/workflows/offline-checks.yml`](../.github/workflows/offline-checks.yml) runs Newman `6.2.1` against that server on every push to `main` and every pull request | End-to-end workflow works and is rerunnable: server upsert, 422 gate refusal, idempotent replay + 409 conflict, real QAOA solve + 3 score rows, tier-isolated rankings, quarantined untrusted claim, `candidate_execution` veto, 422 transcript gate escalation, prompt pack + TOON/XML views, `text/toon` transcript decode, `/docs` CSP/assets | Load percentiles; multi-user concurrency beyond tested WAL/idempotency cases |
 | `studio.py validate` | **7/7** tasks/templates pass | Static AST + schema/config checks pass | Executing candidate programs |
 | `studio.py solve tasks/interval_scheduling_qaoa --json` | `01010101` (`B,D,F,H`), best objective `23.0` = exact `23.0` (gap `0.0`); analytic expectation `13.96989682411619`; sampled mean `14.396484375` (1,024 shots; 576 grid evaluations) | Deterministic local `p=1` classical CPU simulator wiring and exact-reference comparison work on an 8-variable fixture | Expected QAOA quality equal to best-of-shots; multi-seed distributions; speedup; QPU behavior; quantum advantage |
 | `test_score_service_parity` | **9/9 OK** | Sidecar enums, `TrustTier` flags/descriptions, regexes, limits, DTO field sets, `V1` DDL vs SQLite DDL (CHECK/FK/indexes/view), JPA `@Column(length)` ↔ `VARCHAR(n)`, secret-free fail-closed config, , credential-body-advice wiring, and Java syntax all match | Actual Hibernate/Flyway/springdoc bytecode linkage (requires Maven jars) |
@@ -79,10 +90,10 @@ The table above is the snapshot of 2026-12-08 and is left as it was. What follow
 | `tests/test_score_service_parity.py` | 8 passed, 1 skipped (the `JavacTask.parse()` check needs a JDK) | 9/9 with a JDK |
 | `test_openapi_contract` + `test_local_studio_api` | 5 passed, 15 skipped: the live compiled server did not run here | 18/18 with a JDK |
 | Redocly `@redocly/cli@2.87.0 lint --extends minimal --skip-rule operation-2xx-response local_studio/web/openapi.yaml` | **Valid, 0 warnings, 0 errors** | unchanged |
-| Newman `6.2.1` | **Not run**: it drives the compiled Java server | still the 2026-12-08 run; the collection holds 21 requests, 52 test blocks and 108 assertions |
+| Newman `6.2.1` | **Not run here**: it drives the compiled Java server, and this sandbox has no JDK | the 2026-12-08 run (72 assertions that day); the collection now holds 21 requests, 52 test blocks and 108 assertions, and `.github/workflows/offline-checks.yml` runs Newman against the compiled server on every push to `main` and every pull request |
 | `studio.py validate` | **7/7** tasks/templates pass | unchanged |
 | `studio.py solve tasks/interval_scheduling_qaoa --json` | `01010101` (`B,D,F,H`), best objective `23.0`; analytic expectation `13.96989682411619`; sampled mean `14.396484375`; 576 grid evaluations | identical |
-| `evaluation_readiness.py --json` | `executionAllowed: false`; `trusted-scoring` ready, `isolation-integration` blocked, `docker-runtime` missing, `official-runner` not configured | unchanged (the two gates named here opened the next day; see below) |
+| `evaluation_readiness.py --json` | `executionAllowed: false`; `trusted-scoring` ready, `isolation-integration` blocked, `docker-runtime` missing, `official-runner` not configured | unchanged on 2026-12-08; `isolation-integration` opened on 2026-12-13, as the paragraphs below describe, and the reading of 2026-12-14 is under [Latest measurement — 2026-12-14](#latest-measurement--2026-12-14) |
 | `ruff check .` and `mypy` | clean (46 source files) | — |
 | `mvn -B -f services/score-service/pom.xml verify` | not run here; the `score-service` job passed on `main` in run [`49006600666`](https://github.com/youssefkaroud/alphaevolve-studio/actions/runs/49006600666) | 22 JUnit tests in run `48117987427` |
 
@@ -101,6 +112,19 @@ Two smaller questions were settled by running them:
 - **`ruff format` is enforced, and a blanket reformat was not free.** On 2026-12-13 `ruff format` reformatted 76 of 144 files (+755/−930 lines), and the lint workflow now runs `ruff format --check .` after `ruff check`. It touches no Markdown, so the seat benchmark's excerpts stay pinned to their documents. The formatter puts two blank lines before `# EVOLVE-BLOCK-END` in the task programs, and five tests in `tests/test_task_scorers.py` rigged a candidate by exact text that included that marker; `_rig_interval` now replaces the candidate's return statement alone. The linter and the formatter are both gates.
 
 The seat clarity benchmark (`studio_models/`) was added after this review and is not in the table above. It runs in GitHub Actions, and its results are in [`CHANGELOG.md`](../CHANGELOG.md). Its `fewshot` protocol, which had not been measured on the revised benchmark, was measured on 2026-12-13 together with `direct`, `explain` and `quote`; the numbers are in `CHANGELOG.md`.
+
+### Latest measurement — 2026-12-14
+
+Measured on 2026-12-14 on the branch of pull request #25 at `ec40028`, in a Python 3.11.2 `.venv` with `requirements-studio.txt`, pytest 9.2.0, ruff 0.17.7 and mypy 2.4.1. This sandbox has no JDK and no Docker, so the rows that need the compiled server were not measured here. The growth since 2026-12-13 is the readiness, credential, version, Postman and idempotency work listed in [`CHANGELOG.md`](../CHANGELOG.md).
+
+| Check | Observed on 2026-12-14 | Against 2026-12-13 |
+| --- | --- | --- |
+| `pytest tests -q` | **657 passed, 23 skipped**, 911 subtests, 51 s | 570 → 657 |
+| `python -m unittest discover -s tests` | **641 tests, OK** (22 skipped), 30 s | 554 → 641 |
+| `ruff check .`, `ruff format --check .`, `mypy` | clean (49 source files; 158 files formatted) | 47 source files |
+| `studio.py validate` | **7/7** tasks/templates pass | unchanged |
+| `evaluation_readiness.py --json` | `executionAllowed: false`; `trusted-scoring` ready, `isolation-integration` ready, `docker-runtime` missing, `official-runner` not-configured; `dockerDaemonProbed: false` | unchanged; the gate now probes the daemon and always lists `official-runner` |
+| Rows that need the compiled Java server | not run here; the pull request's checks, which include the live REST contract, Newman and Redocly, were green at `d2d089e` | — |
 
 ## Principles applied → concrete decision changed
 
@@ -124,7 +148,9 @@ Adapted from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) (MIT,
 | `encode-lessons-in-structure` | `test_score_service_parity.py`, `test_openapi_contract.py`, Bean Validation `@AssertTrue` + SQL `CHECK`s | Turn enum drift, regex drift, DTO field drift, `VARCHAR(n)` vs `@Column(length)` mismatch, `$ref` siblings, and vendored-asset edits into automated failures |
 | `build-the-lever` | `postman/AlphaEvolve-Studio-Local.postman_collection.json`, `/docs`, `run_score_service.sh`, CI `score-service` job | Give reviewers one-command rerunnable levers: Newman collection (fixed replay keys), offline interactive Swagger UI, sidecar launcher with strict profile/env checks, and non-skippable Surefire config |
 
-## Principles applied → concrete decision changed
+## Principles applied → concrete decision changed by the wire-format and credential work
+
+The table above cites evidence for each principle; this one lists what the TOON/XML wire formats and the single credential rule set changed.
 
 | Principle | Change made |
 | --- | --- |

@@ -2,6 +2,10 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The project review links its sections and carries the latest measurement — 2026-12-14
+
+- **`docs/project-review.md` links every section and records the measurement of 2026-12-14.** The document had two headings with the same text, so they shared one anchor and the second could not be linked; the second now says that it covers the wire-format and credential work, and a table of contents links the sections. The Newman rows said that no Newman run had happened since 2026-12-08. This sandbox has not re-run it, because it needs the compiled server, but `.github/workflows/offline-checks.yml` runs Newman `6.2.1` against that server on every push to `main` and every pull request. A "Latest measurement — 2026-12-14" section records the suite, lint, validation and readiness figures of that day.
+
 ## A retried `solve --record` replays instead of adding a second run — 2026-12-14
 
 - **`studio.py solve` takes `--idempotency-key`.** `--record` passed no retry prefix, so `record_solve_bundle` made a fresh token per call and a retried solve added a second run and three more scores; only the REST bridge could pass a prefix. `solve` now takes `--idempotency-key KEY` with `--record`: a repeated key replays the recorded run and says so on stderr, and a key without `--record` is refused. For a solve bundle under an explicit prefix, the retry identity is the solve content and not the measured time, as it already was for council bundles, so a re-timed retry replays; different content still conflicts. `POST /api/v1/solves` with a repeated `idempotencyKey` therefore answers 200 for a re-timed retry instead of 409.
