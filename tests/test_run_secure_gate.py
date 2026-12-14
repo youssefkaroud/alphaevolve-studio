@@ -53,25 +53,24 @@ KEY_VARIABLES = ("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "STUDI
 
 @unittest.skipUnless(shutil.which("bash"), "Bash is required for run_secure.sh tests")
 class SecureLauncherGateTests(unittest.TestCase):
-    def test_eval_only_is_blocked_before_docker_or_hidden_key_prompt(self) -> None:
-        environment = os.environ.copy()
-        environment.pop("GEMINI_API_KEY", None)
-        completed = subprocess.run(
-            [
-                "bash",
-                str(ROOT / "run_secure.sh"),
-                str(ROOT / "tasks" / "sonar_fusion"),
-                "--repo",
-                str(ROOT / "missing-upstream-fixture"),
-                "--eval-only",
-            ],
-            cwd=ROOT,
-            env=environment,
-            text=True,
-            capture_output=True,
-            timeout=10,
-            check=False,
-        )
+    def test_eval_only_is_blocked_before_the_hidden_key_prompt(self) -> None:
+        """With Docker reachable, the readiness gate still refuses before any key IO."""
+        task = str(ROOT / "tasks" / "sonar_fusion")
+        repo = str(ROOT / "missing-upstream-fixture")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            environment = self._clean_environment(
+                PATH=str(self._fake_docker(directory)) + os.pathsep + os.environ.get("PATH", "")
+            )
+            completed = subprocess.run(
+                ["bash", str(ROOT / "run_secure.sh"), task, "--repo", repo, "--eval-only"],
+                cwd=ROOT,
+                env=environment,
+                text=True,
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
         combined = completed.stdout + completed.stderr
         self.assertEqual(completed.returncode, 3, combined)
         self.assertIn("Candidate execution is blocked", combined)
@@ -82,7 +81,43 @@ class SecureLauncherGateTests(unittest.TestCase):
         self.assertNotIn("adversarial isolation", combined.lower())
         self.assertNotIn("trusted scorer", combined.lower())
         self.assertNotIn("Gemini API key (input hidden)", combined)
-        self.assertNotIn("docker info", combined)
+
+    def test_a_live_run_without_a_docker_daemon_stops_before_the_gate(self) -> None:
+        """Docker access is checked first, so the `sg docker` re-entry can still run."""
+        task = str(ROOT / "tasks" / "sonar_fusion")
+        repo = str(ROOT / "missing-upstream-fixture")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            bin_dir = directory / "bin"
+            bin_dir.mkdir()
+            for name, body in (("docker", "exit 1\n"), ("getent", "exit 2\n")):
+                stub = bin_dir / name
+                stub.write_text(f"#!/bin/sh\n{body}", encoding="utf-8")
+                stub.chmod(0o755)
+            marker = directory / "gate.txt"
+            python_stub = directory / "python"
+            python_stub.write_text('#!/bin/sh\necho gate >> "$STUB_MARKER"\nexit 0\n', encoding="utf-8")
+            python_stub.chmod(0o755)
+            environment = self._clean_environment(
+                PYTHON_BIN=str(python_stub),
+                STUB_MARKER=str(marker),
+                PATH=str(bin_dir) + os.pathsep + os.environ.get("PATH", ""),
+            )
+            completed = subprocess.run(
+                ["bash", str(ROOT / "run_secure.sh"), task, "--repo", repo, "--eval-only"],
+                cwd=ROOT,
+                env=environment,
+                text=True,
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
+            gate_ran = marker.exists()
+        combined = completed.stdout + completed.stderr
+        self.assertEqual(completed.returncode, 1, combined)
+        self.assertIn("Docker is not accessible", combined)
+        self.assertNotIn("input hidden", combined)
+        self.assertFalse(gate_ran, "the readiness gate ran before the Docker check")
 
     @staticmethod
     def _stub_python(directory: Path, script: str) -> Path:

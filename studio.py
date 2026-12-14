@@ -372,16 +372,15 @@ def _doctor(repo_arg: str | None, probe_docker: bool) -> int:
     if docker is None:
         print("WARN  Docker CLI not found; eval-only and live evaluation cannot run here")
     elif probe_docker:
-        try:
-            completed = subprocess.run([docker, "info"], capture_output=True, text=True, timeout=5, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            completed = None
-        if completed is not None and completed.returncode == 0:
+        answered, _detail = evaluation_readiness.probe_docker_daemon(docker)
+        if answered:
             print("OK    Docker CLI and daemon are reachable")
         else:
             print("WARN  Docker CLI exists, but the daemon did not respond successfully")
     else:
-        print(f"OK    Docker CLI found at {docker} (daemon not probed; use --probe-docker)")
+        print(
+            f"OK    Docker CLI found at {docker} (this check did not probe the daemon; the gate and --probe-docker do)"
+        )
 
     repo_value = repo_arg or os.environ.get("ALPHAEVOLVE_REPO")
     if not repo_value:

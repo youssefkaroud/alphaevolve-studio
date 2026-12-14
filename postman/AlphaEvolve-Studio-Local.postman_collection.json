@@ -108,7 +108,7 @@
               "pm.test('readiness is fail-closed and makes no provider call', function () {",
               "  pm.expect(body.executionAllowed).to.eql(false);",
               "  pm.expect(body.providerCallsMade).to.eql(false);",
-              "  pm.expect(body.dockerDaemonProbed).to.eql(false);",
+              "  pm.expect(body.dockerDaemonProbed).to.be.a('boolean');",
               "});",
               "pm.test('trusted scoring and isolation are ready', function () {",
               "  const gates = Object.fromEntries(body.gates.map(function (gate) { return [gate.id, gate]; }));",

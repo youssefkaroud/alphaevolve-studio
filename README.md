@@ -218,7 +218,7 @@ may run. It fails closed, and it reads evidence rather than a constant.
 | :--- | :--- | :--- |
 | `trusted-scoring` | **ready** | 3/3 tasks score on the host, exact parity with each in-container evaluator; every in-container claim is compared with the controller during a run |
 | `isolation-integration` | **ready** | Docker Engines 29.4.2 and 28.0.4, under cgroup caps, contain all 14 adversarial cases on the pinned jail image; every escape attempt was blocked |
-| `docker-runtime` | **ready** with a Docker CLI on PATH, `missing` without | The isolation backend runs candidate code in a container under cgroup caps |
+| `docker-runtime` | **ready** when the CLI is on PATH and the daemon answers, `unreachable` when it does not, `missing` without the CLI | The isolation backend runs candidate code in a container under cgroup caps; the gate probes the daemon with a read-only `docker info` |
 | `official-runner` | **ready** when `ALPHAEVOLVE_REPO` is set, `not-configured` otherwise | A separate AlphaEvolve checkout outside this repository; `tools/configure_official_runner.sh --bashrc` clones it and exports the variable |
 
 ```bash

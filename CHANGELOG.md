@@ -2,6 +2,10 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The workbench checks the Docker daemon before it reports readiness — 2026-12-14
+
+- **Readiness now probes the Docker daemon.** `GET /api/v1/status` returns a fixed `candidateExecution: "gated-on-readiness"`, and `GET /api/v1/readiness` and `op_solves_create` both read `evaluation_readiness.py`, whose `docker-runtime` gate only looked for the `docker` CLI and returned `dockerDaemonProbed: false`. The workbench could therefore report, and record in the ledger, that execution was allowed on a host whose daemon was stopped. The gate now runs the same read-only `docker info` probe as `doctor --probe-docker` (5 s timeout): the gate is `ready` when the daemon answers, `unreachable` when it does not, and `missing` without the CLI, and `dockerDaemonProbed` says whether a probe ran. `run_secure.sh` checks Docker access and re-enters through `sg docker` before the gate, so the probe can succeed for a user who is in the `docker` group but not in the session's groups. The OpenAPI contract pins the status route's fixed value and names `/readiness` as the live one.
+
 ## The workbench reports the release version — 2026-12-14
 
 - **The workbench and its API document report the release version.** `alphaevolve-studio --version` printed `0.2.0`, `GET /api/v1/status` returned `0.1.0-dev`, and `local_studio/web/openapi.yaml` said `1.1.0-dev`. The status route returns the release now, through a `STUDIO_VERSION` constant in `LocalStudioServer.java`; the document's `info.version` is `0.2.0`; and a parity test keeps both equal to `studio.VERSION`. The API itself is versioned by its path, `/api/v1`.

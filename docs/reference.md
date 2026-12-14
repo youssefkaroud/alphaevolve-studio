@@ -19,7 +19,7 @@ takes the same arguments as `studio.py`.
 | `studio.py`, `studio.py dashboard`, `studio.py status` | Workspace overview: inventory, recent logs and gate state |
 | `studio.py catalog [--kind all\|task\|template] [--json]` | List tasks and templates with their objective and budget |
 | `studio.py validate [PATH ...] [--json]` | Validate every task and template, or the given directories. Python is parsed, not executed |
-| `studio.py doctor [--repo PATH] [--probe-docker]` | Check Python, PyYAML, the platform, Docker, the upstream checkout and the gate. Only `--probe-docker` contacts the Docker daemon |
+| `studio.py doctor [--repo PATH] [--probe-docker]` | Check Python, PyYAML, the platform, Docker, the upstream checkout and the gate. The gate and `--probe-docker` contact the Docker daemon with a read-only `docker info` |
 | `studio.py test` | Run the standard-library regression suite |
 | `studio.py solve TASK [--json] [--record] [--db PATH]` | Run the solver declared in `task.yaml`. `--record` writes the run and its scores to the ledger |
 | `studio.py council [TASK] [--intent INTENT] [--question TEXT] [--solve] [--prompt-pack] [--json\|--markdown] [--emit json\|toon\|xml] [--record] [--db PATH]` | Deliberate offline as five mindsets, or export a prompt pack for one model |
@@ -176,9 +176,10 @@ into the temporary upstream tree; you do not set them by hand.
   page opens in the Windows browser through `wslview`, `cmd.exe` or
   `powershell.exe`; `doctor` says which one it found.
 - **`Candidate execution: BLOCKED`.** `python3 evaluation_readiness.py` lists
-  the gates that are not satisfied. Two need the host: a Docker CLI on `PATH`
-  and `ALPHAEVOLVE_REPO`. `python3 studio.py doctor --probe-docker` also checks
-  that the daemon answers.
+  the gates that are not satisfied. Two need the host: a Docker daemon this
+  user can reach (the gate probes it with a read-only `docker info`) and
+  `ALPHAEVOLVE_REPO`. `python3 studio.py doctor --probe-docker` runs the same
+  probe on its own.
 - **`Docker is not accessible.`** The launcher re-enters through `sg docker`
   when the user is in the `docker` group; otherwise start Docker and add the
   user to that group.

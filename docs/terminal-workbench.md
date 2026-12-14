@@ -8,7 +8,7 @@ Every command, every environment variable the code reads, and the usual failures
 
 - Python 3.11 or newer.
 - The official AlphaEvolve clone for dry runs; pass it with `--repo` or set `ALPHAEVOLVE_REPO`.
-- Docker is an execution prerequisite. `--eval-only` and live candidate runs are blocked until every readiness gate passes; trusted scoring and adversarial isolation now do, so what is left is Docker on the host and a separate AlphaEvolve checkout. The `doctor` command checks for the CLI; only `--probe-docker` contacts the local Docker daemon.
+- Docker is an execution prerequisite. `--eval-only` and live candidate runs are blocked until every readiness gate passes; trusted scoring and adversarial isolation now do, so what is left is Docker on the host and a separate AlphaEvolve checkout. The gate probes the local Docker daemon with a read-only `docker info`; the `doctor` command runs the same probe with `--probe-docker`.
 - Optional PyYAML for full safe YAML parsing and task-schema checks:
 
   ```bash

@@ -74,8 +74,8 @@ The full OAS 3.0.3 contract is served from `/openapi.yaml` and browsable at `/do
 
 | Method and path | Purpose | Side effects / execution |
 |---|---|---|
-| `GET /api/v1/status` | Local service/privacy status | Read-only; no provider call |
-| `GET /api/v1/readiness` | Machine-readable fail-closed gates (re-read live per request) | Read-only; Docker daemon is not probed |
+| `GET /api/v1/status` | Local service/privacy status; `candidateExecution` is a fixed statement of the rule | Read-only; no provider call |
+| `GET /api/v1/readiness` | Machine-readable fail-closed gates (re-read live per request) | Read-only; probes the local Docker daemon with `docker info` when the CLI is on PATH |
 | `GET /api/v1/catalog` | Tasks and templates | Read-only; task code is not executed |
 | `POST /api/v1/tasks` | Create a named task scaffold from a bundled template | Writes only the scaffold below `tasks/`; no evaluation |
 | `POST /api/v1/tasks/validate` | Validate an existing task folder | Static parsing only; no candidate execution |
