@@ -13,6 +13,12 @@ From the Studio root:
 ./run_local_studio.sh
 ```
 
+The launcher opens the workbench in a browser once the server is listening: the
+Windows browser on WSL, the desktop browser elsewhere, and nothing over SSH or
+without a display, where the server's `LISTENING http://…` line is the address
+to open. `--no-open` starts the server without opening anything, and `--open`
+opens a browser even over SSH.
+
 Open <http://127.0.0.1:8765> for the workbench and <http://127.0.0.1:8765/docs> for interactive Swagger UI (served from vendored `swagger-ui-dist@5.36.0` assets under strict same-origin CSP; no CDN). The server binds to loopback by default. Use Ctrl-C to stop it. `run_local_studio.sh` compiles the Java 11-compatible sources (`LocalStudioServer.java` and `JsonCodec.java`) with the JDK and launches the built-in `jdk.httpserver` service; Python helpers power the catalogue, static validation, scaffold, request preview, declarative QUBO solves, the five-mindset council, and the SQLite provenance ledger.
 
 Ledger-backed routes write to `$STUDIO_LEDGER_DB` when set, otherwise `.studio/ledger.sqlite3` (created `0600` inside a `0700` directory, WAL mode, git-ignored). Set `STUDIO_LEDGER_DB` before launching if you want an isolated or disposable database.
@@ -60,7 +66,7 @@ bash run_secure.sh tasks/my_task --repo /path/to/alphaevolve \
   --compact-request-context --dry-run
 ```
 
-`--dry-run` checks local wiring only; it neither evaluates code nor sends a prompt. Compaction never overwrites the context file, task YAML, `program.py`, or evaluator. The production run remains gated.
+`--dry-run` checks local wiring only; it neither evaluates code nor sends a prompt. Trusted scoring, which would run the seed program inside the isolation sandbox, is skipped unless `--trusted-scoring report` or `enforce` is passed. Compaction never overwrites the context file, task YAML, `program.py`, or evaluator. The production run remains gated.
 
 ## REST surface
 
@@ -68,8 +74,8 @@ The full OAS 3.0.3 contract is served from `/openapi.yaml` and browsable at `/do
 
 | Method and path | Purpose | Side effects / execution |
 |---|---|---|
-| `GET /api/v1/status` | Local service/privacy status | Read-only; no provider call |
-| `GET /api/v1/readiness` | Machine-readable fail-closed gates (re-read live per request) | Read-only; Docker daemon is not probed |
+| `GET /api/v1/status` | Local service/privacy status; `candidateExecution` is a fixed statement of the rule | Read-only; no provider call |
+| `GET /api/v1/readiness` | Machine-readable fail-closed gates (re-read live per request) | Read-only; probes the local Docker daemon with `docker info` when the CLI is on PATH |
 | `GET /api/v1/catalog` | Tasks and templates | Read-only; task code is not executed |
 | `POST /api/v1/tasks` | Create a named task scaffold from a bundled template | Writes only the scaffold below `tasks/`; no evaluation |
 | `POST /api/v1/tasks/validate` | Validate an existing task folder | Static parsing only; no candidate execution |
@@ -90,7 +96,7 @@ The full OAS 3.0.3 contract is served from `/openapi.yaml` and browsable at `/do
 
 If the Python helper cannot start, ledger/council/solve routes fail closed with `503 helper_unavailable`. Unsupported methods return `405` with an `Allow` header. Errors use `{"error": "...", "code": "..."}` (for example `invalid_request`, `credential_rejected`, `not_found`, `method_not_allowed`, `idempotency_conflict`, `payload_too_large`, `domain_invariant_violation`, `unknown_reference`, `helper_unavailable`).
 
-The browser has no API key input or storage. The REST schema has no credential field. Unknown fields such as `apiKey` are rejected, and common Google/OpenAI key-like patterns in request text are rejected as a precaution (not a general secret detector). Java launcher/helper processes remove `GEMINI_API_KEY`, `GOOGLE_API_KEY`, and `GOOGLE_APPLICATION_CREDENTIALS` from their environments. The API has no endpoint for launching `run_secure.sh`, for accepting shell commands, or for the council's model seats.
+The browser has no API key input or storage. The REST schema has no credential field. Unknown fields such as `apiKey` are rejected, and common Google/OpenAI key-like patterns in request text are rejected as a precaution (not a general secret detector). Java launcher/helper processes remove every provider and database credential variable from their environments (the names and suffixes in `studio_aspects/credentials.py`). The API has no endpoint for launching `run_secure.sh`, for accepting shell commands, or for the council's model seats.
 
 ## Network boundary
 

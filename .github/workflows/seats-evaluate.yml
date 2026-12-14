@@ -262,10 +262,24 @@ jobs:
           else
             set -- --backend transformers --dtype "$DTYPE"
           fi
-          python -m studio_models.evaluate_clarity --model "$MODEL" --protocol "$PROTOCOL" "$@" \
-            --out "$RUNNER_TEMP/clarity/report.json" --markdown "$RUNNER_TEMP/clarity/section.md" \
-            > "$RUNNER_TEMP/clarity/evaluate.txt" 2> "$RUNNER_TEMP/clarity/errors.txt" \
-            || { touch "$RUNNER_TEMP/clarity/evaluate.failed"; exit 1; }
+          # The output is copied to the step log as it is produced, so a slow
+          # run shows where it is, and kept in evaluate.txt for the report.
+          # The limit stops a stalled evaluation with a report, instead of
+          # letting the job's own limit kill it without one. The slowest
+          # measurement so far took 1h44m.
+          set -o pipefail
+          status=0
+          timeout --kill-after=60s 150m \
+            python -m studio_models.evaluate_clarity --model "$MODEL" --protocol "$PROTOCOL" "$@" \
+              --out "$RUNNER_TEMP/clarity/report.json" --markdown "$RUNNER_TEMP/clarity/section.md" \
+              2>&1 | tee "$RUNNER_TEMP/clarity/evaluate.txt" || status=$?
+          if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+            echo "The evaluation was stopped after 150 minutes." | tee -a "$RUNNER_TEMP/clarity/evaluate.txt"
+          fi
+          if [ "$status" -ne 0 ]; then
+            touch "$RUNNER_TEMP/clarity/evaluate.failed"
+            exit 1
+          fi
 
       - name: Stop the server
         if: always() && env.BACKEND == 'llama'
@@ -282,6 +296,7 @@ jobs:
           path: |
             ${{ runner.temp }}/clarity/report.json
             ${{ runner.temp }}/clarity/section.md
+            ${{ runner.temp }}/clarity/evaluate.txt
           if-no-files-found: ignore
           retention-days: 30
 
@@ -316,7 +331,7 @@ jobs:
             };
             let section;
             if (fs.existsSync(path.join(dir, 'evaluate.failed'))) {
-              section = `${heading}\n\n${failed('errors.txt', 'The evaluation', 30)}`;
+              section = `${heading}\n\n${failed('evaluate.txt', 'The evaluation', 30)}`;
             } else if (fs.existsSync(path.join(dir, 'tests.failed'))) {
               section = `${heading}\n\n${failed('tests.txt', "The benchmark's own tests", 40)}`;
             } else if (fs.existsSync(path.join(dir, 'server.failed'))) {

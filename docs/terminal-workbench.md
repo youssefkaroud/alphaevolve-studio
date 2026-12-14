@@ -2,11 +2,13 @@
 
 `studio.py` is the offline-first command surface for AlphaEvolve Studio. It is a thin local workbench around the existing runner; it does not replace the official AlphaEvolve repository or relax the paid-call interlock.
 
+Every command, every environment variable the code reads, and the usual failures are listed in [`reference.md`](reference.md).
+
 ## Prerequisites
 
 - Python 3.11 or newer.
 - The official AlphaEvolve clone for dry runs; pass it with `--repo` or set `ALPHAEVOLVE_REPO`.
-- Docker is an execution prerequisite. `--eval-only` and live candidate runs are blocked until every readiness gate passes; trusted scoring and adversarial isolation now do, so what is left is Docker on the host and a separate AlphaEvolve checkout. The `doctor` command checks for the CLI; only `--probe-docker` contacts the local Docker daemon.
+- Docker is an execution prerequisite. `--eval-only` and live candidate runs are blocked until every readiness gate passes; trusted scoring and adversarial isolation now do, so what is left is Docker on the host and a separate AlphaEvolve checkout. The gate probes the local Docker daemon with a read-only `docker info`; the `doctor` command runs the same probe with `--probe-docker`.
 - Optional PyYAML for full safe YAML parsing and task-schema checks:
 
   ```bash
@@ -32,13 +34,15 @@ No package installation is required for the standard-library tests. The CLI does
 | `python3 studio.py council [TASK] [--intent INTENT] [--solve] --model-seats --allow-paid-model-calls [--provider P] [--model M] [--base-url URL] [--api-key-env NAME] [--max-model-calls N]` | Let a model sit in each of the five seats, over the rule-based seats | No | Yes: one provider call per seat, at most 5 |
 | `python3 studio.py council-ingest TRANSCRIPT [--task TASK]` | Validate a `studio.council/v1` transcript against framed evidence and live fail-closed readiness, then archive it | No | No |
 | `python3 studio.py ledger {stats,servers,server-upsert,runs,run-record,scores,score-record,rankings,score-summary,health,councils}` | Inspect or append provenance-bound observations in `$STUDIO_LEDGER_DB` / `.studio/ledger.sqlite3` | No; local-boundary execution/provider/rescore claims are refused | No |
-| `python3 studio.py run TASK [runner options]` | Delegate to `run_secure.sh` and `run_task.py`; dry-run works, candidate execution is fail-closed | Dry-run: no; evaluation/live: currently blocked | No while blocked; later live mode needs explicit consent |
+| `python3 studio.py run TASK [runner options]` | Delegate to `run_secure.sh` and `run_task.py`; dry-run works, candidate execution is fail-closed | Dry-run: no (see below); evaluation/live: currently blocked | No while blocked; later live mode needs explicit consent |
 
 `new --type` is discovered from `templates/`; current choices are `python`, `deep-learning`, `sensor-fusion`, and `scheduling`. Task creation stages files before placing them and refuses to replace an existing destination. It updates the task name and README heading to match the new folder.
 
 For ledger idempotency, trust-tier rankings, QAOA best-vs-expectation recording, and the five-mindset council protocol, see [`ai-council-and-scores.md`](ai-council-and-scores.md).
 
 Model seats are opt-in and terminal-only. `--model-seats` requires `--allow-paid-model-calls`, reads the provider key from the environment variable named by `--api-key-env` or from a hidden prompt, and refuses `--record`; the local ledger does not archive a transcript that records provider calls. What a model seat may and may not do is in [`ai-council-and-scores.md`](ai-council-and-scores.md).
+
+A dry run runs no candidate code. `--trusted-scoring report` or `enforce` is the one thing that changes that: it runs the seed's candidate runner inside the isolation sandbox so the controller can score it, in the namespaces backend or in a Docker container where namespaces are unavailable, and the last line of the dry run says which. `--trusted-scoring off` never scores. A run stays in the terminal's process group, so Ctrl-C stops it; `run_task.py` then exits with status 130.
 
 ## Example workflow
 
@@ -77,7 +81,7 @@ fast-forwards the upstream checkout in `~/upstream/alphaevolve`, writes
 marked line to `~/.bashrc`. The checkout is outside this repository, so it is
 not part of it and has to be created again on another machine.
 
-Both `--eval-only` and live candidate runs are stopped by the readiness gate before Docker access or hidden-key input until the host has Docker and a separate AlphaEvolve checkout. Live runs still require `--allow-paid-model-calls` and the selected provider's key variable. The flag is a consent gate, **not** a spending cap; configure provider-side spending controls separately. The launcher hides interactive key entry but cannot guarantee that upstream runner code will not expose an inherited environment variable. Where there is no terminal to type into, `python3 tools/secret_entry_server.py` serves a one-shot page with a hidden key field and a provider choice; it stores `export NAME='…'` in `~/.config/alphaevolve-studio/secrets.env` (mode 0600), which a shell can `source` so that the launcher finds the variable and skips its prompt.
+Both `--eval-only` and live candidate runs are stopped by the readiness gate before Docker access or hidden-key input until the host has Docker and a separate AlphaEvolve checkout. Live runs still require `--allow-paid-model-calls` and the selected provider's key variable. The flag is a consent gate, **not** a spending cap; configure provider-side spending controls separately. The launcher hides interactive key entry but cannot guarantee that upstream runner code will not expose an inherited environment variable. Where there is no terminal to type into, `python3 tools/secret_entry_server.py` serves a one-shot page with a hidden key field and a provider choice; it stores `export NAME='…'` in `~/.config/alphaevolve-studio/secrets.env` (mode 0600), which a shell can `source` so that the launcher finds the variable and skips its prompt. The page opens in a browser when this machine has one; `--no-open` prints the address only.
 
 ### Providers other than Gemini
 

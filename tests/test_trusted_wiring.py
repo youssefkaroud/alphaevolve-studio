@@ -239,9 +239,12 @@ class RunnerFlagTests(unittest.TestCase):
 
     def test_runner_defaults_to_enforce(self) -> None:
         # After the gate-1 approval, enforcement is the default: a run refuses to
-        # continue when the controller cannot confirm the candidate.
-        text = (ROOT / "run_task.py").read_text(encoding="utf-8")
-        self.assertIn('default="enforce"', text)
+        # continue when the controller cannot confirm the candidate. A dry run is
+        # the exception: it runs no candidate code unless asked for explicitly.
+        import run_task
+
+        self.assertEqual(run_task.resolve_scoring_mode(None, dry_run=False), "enforce")
+        self.assertEqual(run_task.resolve_scoring_mode(None, dry_run=True), "off")
 
     def test_dry_run_is_not_blocked_by_enforcement(self) -> None:
         # No candidate runs in a dry run, so there is nothing to refuse.

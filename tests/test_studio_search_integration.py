@@ -407,13 +407,31 @@ class GeneticRunnerDryRunTests(unittest.TestCase):
             before_program = (task / "program.py").read_bytes()
             output = io.StringIO()
             argv = [str(ROOT / "run_task.py"), str(task), "--repo", str(repo), "--dry-run"]
-            with mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(output):
+            with (
+                mock.patch.object(run_task, "_run_trusted_scoring") as trusted,
+                mock.patch.object(sys, "argv", argv),
+                contextlib.redirect_stdout(output),
+            ):
                 self.assertIsNone(run_task.main())
+            trusted.assert_not_called()  # a dry run runs no candidate code unless asked
             self.assertIn("Candidate population: genetic tournament selection", output.getvalue())
             self.assertIn("Configured task solver: qaoa", output.getvalue())
-            self.assertIn("no Docker container or model call was started", output.getvalue())
+            self.assertIn("no candidate code was run", output.getvalue())
             self.assertEqual((task / "program.py").read_bytes(), before_program)
             self.assertFalse((task / "runs").exists())
+
+            # Asking for it is the only way the seed program runs in a dry run.
+            asked = io.StringIO()
+            report = {"requested": "report", "applied": False, "reason": "stub"}
+            with (
+                mock.patch.object(run_task, "_run_trusted_scoring", return_value=report) as asked_scoring,
+                mock.patch.object(sys, "argv", argv + ["--trusted-scoring", "report"]),
+                contextlib.redirect_stdout(asked),
+            ):
+                self.assertIsNone(run_task.main())
+            self.assertEqual(asked_scoring.call_args.kwargs["mode"], "report")
+            self.assertTrue(asked_scoring.call_args.kwargs["dry_run"])
+            self.assertIn("no candidate code was run", asked.getvalue())
 
 
 if __name__ == "__main__":

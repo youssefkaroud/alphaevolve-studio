@@ -40,7 +40,9 @@ alphaevolve-studio = "studio:main"
 # Flat layout: the CLI is a set of top-level modules next to the packages it
 # imports. Install from a checkout with `pip install -e .`: the command reads
 # tasks/, templates/, docs/ and the web workbench from the checkout, and
-# writes its ledger there.
+# writes its ledger there. An installed copy ships no tasks and no templates;
+# studio_workspace.py finds the checkout to read them from, which is the
+# directory the command runs in, or ALPHAEVOLVE_STUDIO_ROOT when that is set.
 py-modules = [
     "evaluation_readiness",
     "new_task",
@@ -49,6 +51,7 @@ py-modules = [
     "studio",
     "studio_api",
     "studio_platform",
+    "studio_workspace",
 ]
 packages = [
     "prototypes",
@@ -87,6 +90,7 @@ files = [
     "studio.py",
     "studio_api.py",
     "studio_platform.py",
+    "studio_workspace.py",
     "studio_aspects",
     "studio_codec",
     "studio_council",

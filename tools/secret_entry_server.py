@@ -462,7 +462,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT), help="where the key is stored")
     parser.add_argument("--minutes", type=float, default=30.0, help="how long the page stays open")
-    parser.add_argument("--open", action="store_true", help="open the page in a browser: the Windows one on WSL")
+    opening = parser.add_mutually_exclusive_group()
+    opening.add_argument("--open", action="store_true", help="open the page even over SSH or without a display")
+    opening.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
     arguments = parser.parse_args(argv)
 
     state = State(
@@ -474,6 +476,11 @@ def main(argv: list[str] | None = None) -> int:
     host, port = str(server.server_address[0]), int(server.server_address[1])
     address = f"[{host}]" if ":" in host else host
     url = f"http://{address}:{port}/"
+    # The page is served before anything is printed or opened, so a browser
+    # that arrives at once finds it.
+    serving = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.25}, daemon=True)
+    serving.start()
+
     if host not in ("127.0.0.1", "::1", "localhost"):
         print(f"warning: the page is reachable from anything that can reach {host}:{port}.", flush=True)
     print(f"API key entry page: {url}", flush=True)
@@ -485,17 +492,15 @@ def main(argv: list[str] | None = None) -> int:
             "the key file will not be private to you there.",
             flush=True,
         )
-    if studio_platform.is_wsl():
+    wanted = "always" if arguments.open else "never" if arguments.no_open else "auto"
+    opened = studio_platform.open_url(url) if studio_platform.should_open(wanted) else None
+    if opened:
+        print(f"The page was opened with {opened}.", flush=True)
+    elif studio_platform.is_wsl():
         print("WSL: open that address in the Windows browser; WSL forwards localhost to it.", flush=True)
-    if arguments.open:
-        started = studio_platform.open_url(url)
-        print(
-            f"Opened the page with {started}." if started else "No browser could be started; open the address by hand.",
-            flush=True,
-        )
+    elif wanted == "always":
+        print("No browser could be started; open the address by hand.", flush=True)
 
-    serving = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.25}, daemon=True)
-    serving.start()
     finished = state.done.wait(timeout=max(arguments.minutes, 0.0) * 60.0)
     server.shutdown()
     server.server_close()

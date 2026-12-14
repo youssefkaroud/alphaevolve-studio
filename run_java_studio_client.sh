@@ -21,7 +21,25 @@ print("\n".join(name for name in os.environ if is_credential_env_name(name)))
 PY_SCRUB
   )
 else
-  unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS OPENAI_API_KEY ANTHROPIC_API_KEY || true
+  # No Python to ask: apply studio_aspects/credentials.py's names and suffixes by hand.
+  for credential_name in \
+    GEMINI_API_KEY GOOGLE_API_KEY OPENAI_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY \
+    GROQ_API_KEY DEEPSEEK_API_KEY COHERE_API_KEY OPENROUTER_API_KEY TOGETHER_API_KEY \
+    FIREWORKS_API_KEY XAI_API_KEY PERPLEXITY_API_KEY CEREBRAS_API_KEY SAMBANOVA_API_KEY \
+    AZURE_OPENAI_API_KEY HUGGINGFACEHUB_API_TOKEN STUDIO_MODEL_API_KEY \
+    GOOGLE_APPLICATION_CREDENTIALS HF_TOKEN CO_API_KEY AWS_BEARER_TOKEN_BEDROCK \
+    SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SPRING_DATASOURCE_PASSWORD \
+    SCORE_DATASOURCE_PASSWORD; do
+    unset "$credential_name"
+  done
+  while IFS= read -r credential_name; do
+    case "$credential_name" in
+      *_API_KEY | *_API_TOKEN | *_ACCESS_TOKEN | *_AUTH_TOKEN | *_CLIENT_SECRET | *_SECRET_KEY | \
+        *_PRIVATE_KEY | *_SERVICE_ROLE_KEY | *_DATASOURCE_PASSWORD)
+        unset "$credential_name"
+        ;;
+    esac
+  done < <(compgen -e)
 fi
 mkdir -p "$BUILD_DIR"
 "$JAVAC_BIN" -encoding UTF-8 --release 11 -d "$BUILD_DIR" \

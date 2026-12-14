@@ -34,6 +34,9 @@ node_modules/
 *.sqlite3-wal
 *.sqlite3-shm
 
+# Run artifacts written by run_task.py; the logs may contain sensitive data
+tasks/*/runs/
+
 # Optional Spring Boot score sidecar build output and local H2 files
 target/
 /services/score-service/data/

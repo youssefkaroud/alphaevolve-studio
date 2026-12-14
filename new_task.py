@@ -11,7 +11,9 @@ import shutil
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
+import studio_workspace
+
+HERE = studio_workspace.root()
 TEMPLATE_ROOT = HERE / "templates"
 
 

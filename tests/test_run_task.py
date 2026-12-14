@@ -245,6 +245,33 @@ class DivergenceGuardPatchTests(unittest.TestCase):
         self.assertIsNone(run_task.summarise_divergence_report(report))
 
 
+class TrustedScoringModeTests(unittest.TestCase):
+    def test_a_dry_run_runs_no_candidate_code_unless_trusted_scoring_is_asked_for(self) -> None:
+        self.assertEqual(run_task.resolve_scoring_mode(None, dry_run=True), "off")
+        for requested in ("off", "report", "enforce"):
+            with self.subTest(requested=requested):
+                self.assertEqual(run_task.resolve_scoring_mode(requested, dry_run=True), requested)
+
+    def test_every_other_run_keeps_enforce_as_the_default(self) -> None:
+        self.assertEqual(run_task.resolve_scoring_mode(None, dry_run=False), "enforce")
+        self.assertEqual(run_task.resolve_scoring_mode("report", dry_run=False), "report")
+
+    def test_the_last_line_of_a_dry_run_is_true_on_every_host(self) -> None:
+        nothing_ran = run_task.dry_run_summary(None)
+        self.assertIn("no candidate code was run", nothing_ran)
+        skipped = run_task.dry_run_summary({"requested": "enforce", "applied": False, "reason": "x"})
+        self.assertIn("no candidate code was run", skipped)
+        no_sandbox = run_task.dry_run_summary({"applied": True, "evaluation": {"sandbox": None}})
+        self.assertIn("could not start a sandbox", no_sandbox)
+        self.assertNotIn("ran the seed program", no_sandbox)
+        namespaces = run_task.dry_run_summary({"applied": True, "evaluation": {"sandbox": {"backend": "namespaces"}}})
+        self.assertIn("ran the seed program in the namespaces sandbox", namespaces)
+        self.assertNotIn("no Docker container", namespaces)
+        docker = run_task.dry_run_summary({"applied": True, "evaluation": {"sandbox": {"backend": "docker"}}})
+        self.assertIn("ran the seed program in a Docker container", docker)
+        self.assertNotIn("no Docker container", docker)
+
+
 class RunAuthorizationTests(unittest.TestCase):
     def test_live_model_run_requires_explicit_authorization_even_with_key(self) -> None:
         with self.assertRaisesRegex(SystemExit, "allow-paid-model-calls"):

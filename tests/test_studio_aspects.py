@@ -1,8 +1,14 @@
-"""AOP weaver tests: ordering, budgets, credential rejection, timing, provenance."""
+"""AOP weaver tests: ordering, budgets, credential rejection, timing, provenance.
+
+The last class checks the copies of the credential names: the Java workbench
+and the fallback in the two launcher scripts.
+"""
 
 from __future__ import annotations
 
+import re
 import unittest
+from pathlib import Path
 
 import studio_aspects
 from studio_aspects import (
@@ -283,6 +289,49 @@ class DefaultWeaverTests(unittest.TestCase):
         self.assertEqual(payload["status"], 200)
         self.assertIn("codecs", payload["body"])
         self.assertIn("toon", payload["body"]["codecs"])
+
+
+ROOT = Path(__file__).resolve().parents[1]
+JAVA_SERVER = ROOT / "local_studio/src/main/java/org/alphaevolve/studio/local/LocalStudioServer.java"
+LAUNCHERS = (ROOT / "run_local_studio.sh", ROOT / "run_java_studio_client.sh")
+
+
+class CredentialNameCopiesTests(unittest.TestCase):
+    """The Java workbench and the launcher fallbacks scrub what the single source scrubs."""
+
+    def test_the_java_workbench_scrubs_the_names_the_single_source_scrubs(self) -> None:
+        from studio_aspects import credentials
+
+        text = JAVA_SERVER.read_text(encoding="utf-8")
+        exact = re.search(r"CREDENTIAL_ENV_EXACT = setOf\((.*?)\);", text, re.S)
+        suffixes = re.search(r"CREDENTIAL_ENV_SUFFIXES = List\.of\((.*?)\);", text, re.S)
+        self.assertIsNotNone(exact, "LocalStudioServer.java has no CREDENTIAL_ENV_EXACT")
+        self.assertIsNotNone(suffixes, "LocalStudioServer.java has no CREDENTIAL_ENV_SUFFIXES")
+        self.assertEqual(
+            set(re.findall(r'"([A-Z0-9_]+)"', exact.group(1))),
+            set(credentials.CREDENTIAL_ENV_EXACT),
+        )
+        self.assertEqual(
+            set(re.findall(r'"([A-Z0-9_]+)"', suffixes.group(1))),
+            set(credentials.CREDENTIAL_ENV_SUFFIXES),
+        )
+
+    def test_both_java_helper_paths_use_the_scrub(self) -> None:
+        text = JAVA_SERVER.read_text(encoding="utf-8")
+        self.assertEqual(text.count("scrubCredentialEnvironment(environment);"), 2)
+        self.assertNotIn('environment.remove("', text)
+
+    def test_the_launcher_fallbacks_cover_the_names_the_single_source_scrubs(self) -> None:
+        from studio_aspects import credentials
+
+        for launcher in LAUNCHERS:
+            with self.subTest(launcher=launcher.name):
+                text = launcher.read_text(encoding="utf-8")
+                fallback = text.split("# No Python to ask", 1)[1].split("\nfi", 1)[0]
+                for name in credentials.CREDENTIAL_ENV_EXACT:
+                    self.assertIn(name, fallback)
+                for suffix in credentials.CREDENTIAL_ENV_SUFFIXES:
+                    self.assertIn(f"*{suffix}", fallback)
 
 
 if __name__ == "__main__":

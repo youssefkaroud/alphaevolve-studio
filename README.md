@@ -102,6 +102,15 @@ Optional: `python3 -m pip install -e .` puts an `alphaevolve-studio` command on
 your `PATH`. It is the same CLI, run from the checkout. `python3 -m pip install
 -e ".[dev]"` adds the test, lint and type-check tools.
 
+An installed copy carries the code only. Run the command inside a checkout and
+it reads that checkout's tasks, templates and evidence files; set
+`ALPHAEVOLVE_STUDIO_ROOT` to a checkout when it is run from somewhere else.
+With `uv` the command runs in a temporary environment, with no install step:
+
+```bash
+uvx --from git+https://github.com/youssefkaroud/alphaevolve-studio alphaevolve-studio doctor
+```
+
 No Maven, no `npm install`, no CDN, no API key, no external database. The optional
 Spring sidecar needs JDK 17+ and Maven 3.9+.
 
@@ -129,7 +138,7 @@ untested.
 | `python3 studio.py council tasks/interval_scheduling_qaoa --intent local_solve` | Convene the advisory council |
 | `python3 studio.py ledger rankings --task interval_scheduling_qaoa` | Query recorded scores by trust tier |
 | `alphaevolve-studio --version` | The same CLI through the installed console script (after `pip install -e .`) |
-| `./run_local_studio.sh` | Web workbench on `127.0.0.1:8765` |
+| `./run_local_studio.sh` | Web workbench on `127.0.0.1:8765`, opened in a browser when this machine has one |
 
 A solve prints what it measured and what it compared it with:
 
@@ -209,8 +218,8 @@ may run. It fails closed, and it reads evidence rather than a constant.
 | :--- | :--- | :--- |
 | `trusted-scoring` | **ready** | 3/3 tasks score on the host, exact parity with each in-container evaluator; every in-container claim is compared with the controller during a run |
 | `isolation-integration` | **ready** | Docker Engines 29.4.2 and 28.0.4, under cgroup caps, contain all 14 adversarial cases on the pinned jail image; every escape attempt was blocked |
-| `docker-runtime` | **ready** with a Docker CLI on PATH, `missing` without | The isolation backend runs candidate code in a container under cgroup caps |
-| `official-runner` | **ready** when `ALPHAEVOLVE_REPO` is set, `not-configured` otherwise | A separate AlphaEvolve checkout outside this repository; `tools/configure_official_runner.sh --bashrc` clones it and exports the variable |
+| `docker-runtime` | **ready** when the CLI is on PATH and the daemon answers, `unreachable` when it does not, `missing` without the CLI | The isolation backend runs candidate code in a container under cgroup caps; the gate probes the daemon with a read-only `docker info` |
+| `official-runner` | **ready** when `ALPHAEVOLVE_REPO` points at a checkout with `src/run.py`, `not-configured` otherwise | A separate AlphaEvolve checkout outside this repository; `tools/configure_official_runner.sh --bashrc` clones it and exports the variable |
 
 ```bash
 python3 evaluation_readiness.py      # live state, read from the gates
@@ -243,6 +252,9 @@ and skips its own prompt.
 - **Paid model calls need explicit per-run consent** via `--allow-paid-model-calls`.
   That flag is consent, not a spending cap.
 - **Keep it on loopback.** The local API is unauthenticated by design.
+- **A dry run runs no candidate code.** It checks the wiring and stops. Passing
+  `--trusted-scoring report` or `enforce` is what makes it run the seed program,
+  and only inside the isolation sandbox.
 - **Model seats stay in the terminal.** `council --model-seats` reads the key from
   the environment or a hidden prompt, never from a flag, and the local ledger
   refuses to archive a transcript that records provider calls.
@@ -292,7 +304,8 @@ prototypes/             standalone research demos
 | [docs/project-review.md](docs/project-review.md) | Verified evidence and open gaps |
 | [docs/ai-council-and-scores.md](docs/ai-council-and-scores.md) | Council protocol, trust tiers, surface parity |
 | [docs/local-web-workbench.md](docs/local-web-workbench.md) | REST surface and error shapes |
-| [docs/terminal-workbench.md](docs/terminal-workbench.md) | Command reference |
+| [docs/reference.md](docs/reference.md) | Every command, every environment variable, troubleshooting |
+| [docs/terminal-workbench.md](docs/terminal-workbench.md) | Terminal guide and validation boundaries |
 | [docs/windows-wsl.md](docs/windows-wsl.md) | Running on Windows through WSL 2 |
 | [docs/score-integrity-root-cause.md](docs/score-integrity-root-cause.md) | Why trusted scoring exists |
 | [docs/quantum-genetic-architecture-brief.md](docs/quantum-genetic-architecture-brief.md) | How the search integration fits |

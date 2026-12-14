@@ -19,6 +19,7 @@ from typing import Any
 
 import evaluation_readiness
 import studio_platform
+import studio_workspace
 from studio_codec import (
     KIND_PROMPT,
     KIND_TRANSCRIPT,
@@ -39,7 +40,7 @@ from studio_ledger import LedgerError, LedgerStore, resolve_ledger_path
 from studio_providers import PROVIDER_KINDS
 from studio_search.config import parse_studio_search
 
-HERE = Path(__file__).resolve().parent
+HERE = studio_workspace.root()
 VERSION = "0.2.0"
 #: Oldest interpreter the project supports. The previous floor reached
 #: end-of-life on 2026-10-01.
@@ -140,6 +141,21 @@ def _metadata(path: Path) -> dict[str, Any]:
             raw = stripped.partition(":")[2].strip()
             result["budget"] = int(raw) if raw.isdigit() else None
     return result
+
+
+def _outside_a_checkout() -> str | None:
+    """Say where the command looked, when that place is not a Studio checkout."""
+    if studio_workspace.is_checkout(HERE):
+        return None
+    if os.environ.get(studio_workspace.ROOT_ENV, "").strip():
+        return (
+            f"{studio_workspace.ROOT_ENV} is set to {HERE}, which is not a Studio checkout, so no task, template "
+            "or evidence file was found there; point it at a checkout, or unset it and run the command inside one."
+        )
+    return (
+        f"{HERE} is not a Studio checkout, so no task, template or evidence file was found there; "
+        f"run the command inside a checkout, or set {studio_workspace.ROOT_ENV} to its path."
+    )
 
 
 def discover_assets(kind: str = "all") -> list[dict[str, Any]]:
@@ -266,6 +282,9 @@ def _print_catalog(kind: str, as_json: bool) -> int:
         return 0
     if not assets:
         print("No task/template directories found.")
+        hint = _outside_a_checkout()
+        if hint:
+            print(hint, file=sys.stderr)
         return 0
 
     title = "Studio Catalog"
@@ -323,6 +342,11 @@ def _doctor(repo_arg: str | None, probe_docker: bool) -> int:
     print("=" * 75)
     issues = 0
 
+    hint = _outside_a_checkout()
+    if hint:
+        print(f"WARN  {hint}")
+        issues += 1
+
     python_ok = sys.version_info >= MIN_PYTHON
     print(
         f"{'OK' if python_ok else 'WARN'}  Python {sys.version.split()[0]} (requires {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+)"
@@ -348,16 +372,15 @@ def _doctor(repo_arg: str | None, probe_docker: bool) -> int:
     if docker is None:
         print("WARN  Docker CLI not found; eval-only and live evaluation cannot run here")
     elif probe_docker:
-        try:
-            completed = subprocess.run([docker, "info"], capture_output=True, text=True, timeout=5, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            completed = None
-        if completed is not None and completed.returncode == 0:
+        answered, _detail = evaluation_readiness.probe_docker_daemon(docker)
+        if answered:
             print("OK    Docker CLI and daemon are reachable")
         else:
             print("WARN  Docker CLI exists, but the daemon did not respond successfully")
     else:
-        print(f"OK    Docker CLI found at {docker} (daemon not probed; use --probe-docker)")
+        print(
+            f"OK    Docker CLI found at {docker} (this check did not probe the daemon; the gate and --probe-docker do)"
+        )
 
     repo_value = repo_arg or os.environ.get("ALPHAEVOLVE_REPO")
     if not repo_value:
@@ -420,6 +443,9 @@ def _validate(paths: list[str], as_json: bool) -> int:
     else:
         if not results:
             print("No tasks or templates found to validate.")
+            hint = _outside_a_checkout()
+            if hint:
+                print(hint, file=sys.stderr)
             return 1
         for result in results:
             label = "PASS" if result.ok else "FAIL"
@@ -608,8 +634,16 @@ def _solve_task(
     *,
     record: bool = False,
     db: str | None = None,
+    idempotency_key: str | None = None,
 ) -> int:
     """Run a task's local binary-quadratic solver without executing task code."""
+    if idempotency_key is not None:
+        if not record:
+            print("--idempotency-key needs --record; nothing is written to the ledger without it.", file=sys.stderr)
+            return 2
+        if not idempotency_key.strip():
+            print("--idempotency-key must not be empty.", file=sys.stderr)
+            return 2
     try:
         result, config, duration_ms = _compute_solve_bundle(task_arg)
     except ValueError as exc:
@@ -625,17 +659,24 @@ def _solve_task(
                 result=result,
                 duration_ms=duration_ms,
                 db=db,
-                idempotency_key=None,
+                idempotency_key=idempotency_key,
             )
         except LedgerError as exc:
             print(f"Ledger rejected solve recording [{exc.code}]: {exc}", file=sys.stderr)
             return 2
         # Keep stdout solver output stable; recording receipt goes to stderr.
-        print(
-            f"Ledger: recorded run {receipt['run']['id']} and {len(receipt['scores'])} provenance-bound score(s) "
-            f"(best-of-shots, analytic expectation if present, and exact baseline stay separate).",
-            file=sys.stderr,
-        )
+        if receipt["run"]["idempotentReplay"]:
+            print(
+                f"Ledger: replayed run {receipt['run']['id']} and {len(receipt['scores'])} provenance-bound score(s) "
+                f"under the same idempotency key; no new rows.",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"Ledger: recorded run {receipt['run']['id']} and {len(receipt['scores'])} provenance-bound score(s) "
+                f"(best-of-shots, analytic expectation if present, and exact baseline stay separate).",
+                file=sys.stderr,
+            )
     solution = result["solution"]
     if as_json:
         print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
@@ -1095,6 +1136,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Also record the run, solver score, QAOA expectation, and exact baseline in the local SQLite ledger",
     )
     solve.add_argument("--db", help="Ledger path (default: STUDIO_LEDGER_DB or .studio/ledger.sqlite3)")
+    solve.add_argument(
+        "--idempotency-key",
+        help="Explicit retry prefix; with --record, a repeated key replays the recorded run instead of adding one",
+    )
 
     council = subparsers.add_parser(
         "council",
@@ -1261,6 +1306,7 @@ def main(argv: list[str] | None = None) -> int:
             args.json,
             record=args.record,
             db=args.db,
+            idempotency_key=args.idempotency_key,
         )
     if args.command == "council":
         if args.intent is None:

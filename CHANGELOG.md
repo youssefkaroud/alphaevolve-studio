@@ -2,6 +2,56 @@
 
 This changelog records project changes; it does not imply upstream endorsement or evaluator-security approval.
 
+## The dev requirements match the dev extra, and the review records the linter's scope — 2026-12-14
+
+- **`requirements-dev.txt` lists the same tools as the `dev` extra.** The file held pytest alone, while `pyproject.toml` added `ruff==0.17.7` and `mypy==2.4.1`, so the reviewer checklist in `docs/project-review.md`, which installs the requirements files, could not run the linter or the type checker that the same document reports as clean. The file now lists all three, `tests/test_packaging.py` holds the two lists equal, and the checklist runs `ruff check`, `ruff format --check` and `mypy`. The two test jobs of `offline-checks.yml` and the upstream-compat job now install the two tools as well, and `pip-audit` covers them.
+- **The review says what the wider ruff families would report.** `pyproject.toml` points at `docs/project-review.md` for the families it leaves off (B, SIM, RUF, line length). The review now gives the selection, the fact that it reports nothing, and the count those families add: 206 findings, 97 of them auto-fixable, in 71 files.
+
+## The project review links its sections and carries the latest measurement — 2026-12-14
+
+- **`docs/project-review.md` links every section and records the measurement of 2026-12-14.** The document had two headings with the same text, so they shared one anchor and the second could not be linked; the second now says that it covers the wire-format and credential work, and a table of contents links the sections. The Newman rows said that no Newman run had happened since 2026-12-08. This sandbox has not re-run it, because it needs the compiled server, but `.github/workflows/offline-checks.yml` runs Newman `6.2.1` against that server on every push to `main` and every pull request. A "Latest measurement — 2026-12-14" section records the suite, lint, validation and readiness figures of that day.
+
+## A retried `solve --record` replays instead of adding a second run — 2026-12-14
+
+- **`studio.py solve` takes `--idempotency-key`.** `--record` passed no retry prefix, so `record_solve_bundle` made a fresh token per call and a retried solve added a second run and three more scores; only the REST bridge could pass a prefix. `solve` now takes `--idempotency-key KEY` with `--record`: a repeated key replays the recorded run and says so on stderr, and a key without `--record` is refused. For a solve bundle under an explicit prefix, the retry identity is the solve content and not the measured time, as it already was for council bundles, so a re-timed retry replays; different content still conflicts. `POST /api/v1/solves` with a repeated `idempotencyKey` therefore answers 200 for a re-timed retry instead of 409.
+
+## The accessibility scanner's npm packages are tracked and audited — 2026-12-14
+
+- **Dependabot covers the npm packages, and the audit checks them.** `.github/dependabot.yml` proposed updates for the GitHub Actions and the Python dependencies only; `@axe-core/playwright` and `playwright` in `tools/a11y/package.json` were not covered. Dependabot now has an `npm` entry for `/tools/a11y`, and `dependency-audit.yml` has an `npm audit` job for the same directory, next to the `pip-audit` job. Locally, `npm audit` reports no known vulnerability in the lockfile.
+
+## The readiness report always lists all four gates — 2026-12-14
+
+- **A passed host prerequisite is shown, not omitted.** `evaluation_readiness.py` listed `official-runner` only when the separate AlphaEvolve checkout was missing, so on a ready host the report showed three gates while the README table lists four, and `official-runner` never carried the `ready` state the table names. The gate is now always listed: `ready` when `ALPHAEVOLVE_REPO` (or `--repo`) points at a checkout that has `src/run.py`, `not-configured` otherwise. The OpenAPI status enum drops `passed`, which no gate returned. `executionAllowed` is unchanged.
+
+## The workbench checks the Docker daemon before it reports readiness — 2026-12-14
+
+- **Readiness now probes the Docker daemon.** `GET /api/v1/status` returns a fixed `candidateExecution: "gated-on-readiness"`, and `GET /api/v1/readiness` and `op_solves_create` both read `evaluation_readiness.py`, whose `docker-runtime` gate only looked for the `docker` CLI and returned `dockerDaemonProbed: false`. The workbench could therefore report, and record in the ledger, that execution was allowed on a host whose daemon was stopped. The gate now runs the same read-only `docker info` probe as `doctor --probe-docker` (5 s timeout): the gate is `ready` when the daemon answers, `unreachable` when it does not, and `missing` without the CLI, and `dockerDaemonProbed` says whether a probe ran. `run_secure.sh` checks Docker access and re-enters through `sg docker` before the gate, so the probe can succeed for a user who is in the `docker` group but not in the session's groups. The OpenAPI contract pins the status route's fixed value and names `/readiness` as the live one.
+
+## The workbench reports the release version — 2026-12-14
+
+- **The workbench and its API document report the release version.** `alphaevolve-studio --version` printed `0.2.0`, `GET /api/v1/status` returned `0.1.0-dev`, and `local_studio/web/openapi.yaml` said `1.1.0-dev`. The status route returns the release now, through a `STUDIO_VERSION` constant in `LocalStudioServer.java`; the document's `info.version` is `0.2.0`; and a parity test keeps both equal to `studio.VERSION`. The API itself is versioned by its path, `/api/v1`.
+
+## The Java workbench keeps every credential out of its helper processes — 2026-12-14
+
+- **Helper processes no longer inherit provider credentials.** `LocalStudioServer.java` removed only `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `GOOGLE_APPLICATION_CREDENTIALS` from the environment of every Python helper it starts (three more in the wire decoder), while `studio_aspects/credentials.py` knows 26 names and 9 suffixes. A server started outside the launcher, in a shell that had `OPENAI_API_KEY` or `STUDIO_MODEL_API_KEY` exported, passed them to every helper, the REST bridge included. The server now removes every exact name and every suffix match, and a parity test keeps the Java constants equal to the Python sets. The fallback in `run_local_studio.sh` and `run_java_studio_client.sh`, used when Python or the credentials module is missing, applies the same names and suffixes instead of five names. `studio_aspects/credentials.py` no longer claims mirrors in `LocalStudioServer` that do not exist.
+
+## A dry run runs no candidate code unless asked, a run stops on Ctrl-C, and run artifacts stay out of git — 2026-12-13
+
+- **A dry run no longer runs candidate code unless asked.** With the default `--trusted-scoring enforce`, `--dry-run` ran the seed's candidate runner inside the isolation sandbox so the controller could score it, and started a Docker container where the namespaces backend was unavailable, while `docs/terminal-workbench.md` and `docs/local-web-workbench.md` said a dry run executes nothing. The option now has no implicit default for a dry run: it is `off` unless `--trusted-scoring report` or `enforce` is passed, and every other run still defaults to `enforce`. The last line of a dry run names the sandbox that ran the seed program, or says that no candidate code was run.
+- **Ctrl-C stops a run.** `run_secure.sh` started `run_task.py` through `setsid`, which put the run in a session of its own: the terminal's interrupt never reached it, and the wrapper waited for a run it could not stop. The run now stays in the terminal's process group.
+- **Run artifacts are ignored by git.** `tasks/*/runs/`, which holds the run log and the divergence log, is in `.gitignore` and in the list in `CONTRIBUTING.md`.
+- **The workbench launcher requires Python 3.11.** It accepted 3.10, which `pyproject.toml`, `studio.py` and `studio_ledger` do not support.
+- **Dead code removed.** `run_task.py:patch_model` had no call site; `install_provider_adapter` replaced it.
+
+## The installed command finds its checkout, the workbench opens a browser, and scanning is automated — 2026-12-13
+
+- **An installed `alphaevolve-studio` works in any checkout.** The wheel carried the code only, so a command run from an installed copy looked for `tasks/`, `templates/` and the evidence files next to itself and found none: the catalogue was empty and the two evidence gates read as blocked. `studio_workspace.py` resolves the checkout now: `ALPHAEVOLVE_STUDIO_ROOT` when it is set, the checkout the module lives in, otherwise the first checkout at or above the working directory. `catalog`, `validate` and `doctor` say where they looked when there is no checkout.
+- **The workbench opens itself.** `./run_local_studio.sh` opens the workbench in a browser once the server is listening, and the server prints its address either way. The Windows browser is used on WSL, the desktop browser elsewhere, and nothing over SSH or without a display. `--no-open` and `--open` override that. The key page follows the same rule, and the launcher hands its checkout to the Python helpers, so a server started from another directory still finds the tasks.
+- **The seat measurement shows its progress.** The evaluation step sent its output to files on the runner, so a slow run showed an empty log until it ended, and a run killed by the job's three-hour limit posted nothing. The step now copies its output to the log as it is produced, keeps it as an artifact, and stops a stalled evaluation after 150 minutes so that the report step can comment.
+- **One reference page.** `docs/reference.md` lists every command, every environment variable the code reads, and the usual failures.
+- **Automated scanning.** CodeQL analyses the Python code, the Java sources and the workflow files; a `pip-audit` job checks the three requirements files; Dependabot proposes weekly updates for the GitHub Actions and the Python dependencies. Locally, `pip-audit` reported no known vulnerability in any of the three requirements files.
+- Verification: the suite passes under both runners; ruff, mypy and the prose check are clean; `studio.py validate` is 7/7; the wheel was installed into a clean environment and run inside the checkout, in one of its subdirectories, outside it and with `ALPHAEVOLVE_STUDIO_ROOT`; the launcher was exercised with a stand-in JDK on a headless host, with a display, with `--no-open` and on a simulated WSL distribution.
+
 ## Windows through WSL, and the gate reads as a rule — 2026-12-13
 
 - **The workbench runs on Windows through WSL 2.** `studio_platform.py` detects a WSL distribution, its version, and a checkout on a Windows drive mount. `python3 studio.py doctor` reports all three; the `docker-runtime` gate names the Docker Desktop route when Docker is missing on WSL; `tools/secret_entry_server.py --open` opens the key page in the Windows browser. `docs/windows-wsl.md` lists the prerequisites and what differs there. The detection is unit-tested against recorded kernel releases, mount tables and program lookups; it has not been run on Windows hardware. The README's supported-platforms paragraph says so too, and the seat benchmark's excerpt pinned to that paragraph follows it.

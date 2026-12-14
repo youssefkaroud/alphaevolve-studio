@@ -2,9 +2,11 @@
 
 Imported by ``studio_ledger.domain``, ``request_optimizer``, and the AOP
 credential aspect so Python boundaries cannot drift apart. The Spring sidecar
-``PayloadGuard`` and stdlib Java workbench mirror these rules; parity tests
-keep identifier sets aligned across languages. These are precautionary known
-patterns, not a claim to detect every possible secret encoding.
+``PayloadGuard`` mirrors the forbidden keys and the text patterns; the stdlib
+Java workbench ``LocalStudioServer`` mirrors the credential environment names
+and suffixes. Parity tests keep those sets aligned across languages. These are
+precautionary known patterns, not a claim to detect every possible secret
+encoding.
 """
 
 from __future__ import annotations
@@ -14,8 +16,8 @@ from collections.abc import Mapping
 
 FORBIDDEN_KEYS: frozenset[str] = frozenset(
     {
-        # Mirrored verbatim in PayloadGuard.java and LocalStudioServer.CREDENTIAL_NAMES
-        # (parity tests assert string presence). Keep all three lists identical.
+        # Mirrored verbatim in PayloadGuard.java (parity tests assert string
+        # presence). Keep both lists identical.
         "apikey",
         "api_key",
         "token",
@@ -43,7 +45,8 @@ _PROVIDER_ENV_PREFIX = (
 )
 
 CREDENTIAL_TEXT_PATTERN_PARTS: tuple[str, ...] = (
-    # Mirrored in PayloadGuard.CREDENTIAL_TEXT and LocalStudioServer.CREDENTIAL_LIKE_TEXT.
+    # Mirrored in PayloadGuard.CREDENTIAL_TEXT (parity test). The workbench's
+    # LocalStudioServer.CREDENTIAL_LIKE_TEXT is a smaller Java-side pre-check.
     r"AIza[0-9A-Za-z_-]{20,}",
     r"sk-[0-9A-Za-z_-]{20,}",
     r"ghp_[0-9A-Za-z]{20,}",

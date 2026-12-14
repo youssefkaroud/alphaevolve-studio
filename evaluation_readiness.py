@@ -14,12 +14,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 import studio_platform
+import studio_workspace
 from studio_isolation.backends import DOCKER_JAIL_IMAGE
 
 # Gate owners must update these only with documented evidence and passing tests.
@@ -70,7 +73,7 @@ def _load_evidence(path: Path | None = None) -> tuple[dict[str, Any] | None, str
         configured = os.environ.get(EVIDENCE_ENV)
         path = Path(configured) if configured and configured.strip() else DEFAULT_EVIDENCE_PATH
     if not path.is_absolute():
-        path = Path(__file__).resolve().parent / path
+        path = studio_workspace.root() / path
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -115,7 +118,7 @@ def trusted_scoring_coverage(root: Path | None = None) -> dict[str, Any]:
     in-container evaluator for another would be misleading, so coverage is
     reported and required in full before ``trusted-scoring`` may pass.
     """
-    tasks_dir = (root or Path(__file__).resolve().parent) / "tasks"
+    tasks_dir = (root or studio_workspace.root()) / "tasks"
     migrated: list[str] = []
     legacy: list[str] = []
     if tasks_dir.is_dir():
@@ -294,11 +297,48 @@ def _isolation_evidence(evidence: dict[str, Any] | None, note: str) -> tuple[boo
     )
 
 
+#: Seconds the read-only daemon probe may take before the daemon counts as silent.
+DOCKER_PROBE_TIMEOUT_SECONDS = 5
+
+
+def probe_docker_daemon(docker: str) -> tuple[bool, str]:
+    """Ask the Docker daemon for its version: read-only, bounded, no shell.
+
+    Returns ``(answered, detail)``. The detail never repeats the daemon's own
+    error text, which can name a remote ``DOCKER_HOST``.
+    """
+    try:
+        completed = subprocess.run(
+            [docker, "info", "--format", "{{.ServerVersion}}"],
+            capture_output=True,
+            text=True,
+            timeout=DOCKER_PROBE_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"the daemon did not answer `docker info` within {DOCKER_PROBE_TIMEOUT_SECONDS} s"
+    except OSError as error:
+        return False, f"the Docker CLI could not be started ({error.strerror or type(error).__name__})"
+    if completed.returncode != 0:
+        return False, f"the daemon did not answer `docker info` (exit status {completed.returncode})"
+    version = completed.stdout.strip()
+    if re.fullmatch(r"[0-9][0-9A-Za-z.+-]{0,39}", version):
+        return True, f"the daemon answered `docker info` (Engine {version})"
+    return True, "the daemon answered `docker info`"
+
+
 def current_readiness(repo: str | Path | None = None) -> dict[str, Any]:
-    """Return read-only local execution gates; this does not probe Docker."""
+    """Return the local execution gates; the Docker gate probes the daemon read-only."""
     official_repo = _official_repo_path(repo)
     official_runner_found = bool(official_repo and (official_repo / "src" / "run.py").is_file())
-    docker_cli_found = shutil.which("docker") is not None
+    docker_cli = shutil.which("docker")
+    docker_cli_found = docker_cli is not None
+    docker_daemon_probed = False
+    docker_ready = False
+    docker_probe_detail = ""
+    if docker_cli is not None:
+        docker_daemon_probed = True
+        docker_ready, docker_probe_detail = probe_docker_daemon(docker_cli)
 
     evidence, evidence_note = _load_evidence()
     scoring_ready, scoring_detail = _trusted_scoring_evidence(evidence, evidence_note)
@@ -328,39 +368,59 @@ def current_readiness(repo: str | Path | None = None) -> dict[str, Any]:
             "detail": isolation_detail,
         },
     ]
+    wsl_note = (
+        " On WSL, turn on Docker Desktop's WSL integration for this distribution, or install Docker Engine inside it."
+    )
     if not docker_cli_found:
+        docker_status = "missing"
         docker_detail = "Docker CLI was not found on this server's PATH; no Docker daemon probe was performed."
         if studio_platform.is_wsl():
-            docker_detail += (
-                " On WSL, turn on Docker Desktop's WSL integration for this distribution, "
-                "or install Docker Engine inside it."
-            )
-        gates.append(
-            {
-                "id": "docker-runtime",
-                "label": "Docker runtime availability",
-                "passed": False,
-                "status": "missing",
-                "detail": docker_detail,
-            }
+            docker_detail += wsl_note
+    elif not docker_ready:
+        docker_status = "unreachable"
+        docker_detail = (
+            f"The Docker CLI is on this server's PATH, but {docker_probe_detail}. "
+            "Candidate execution needs a daemon this user can reach: start Docker, "
+            "or grant this user access to the docker group."
         )
-    if not official_runner_found:
-        gates.append(
-            {
-                "id": "official-runner",
-                "label": "Separate AlphaEvolve checkout",
-                "passed": False,
-                "status": "not-configured",
-                "detail": "Set ALPHAEVOLVE_REPO in the local server/terminal environment; the upstream checkout is separate.",
-            }
+        if studio_platform.is_wsl():
+            docker_detail += wsl_note
+    else:
+        docker_status = "ready"
+        docker_detail = f"The Docker CLI is on this server's PATH and {docker_probe_detail}."
+    gates.append(
+        {
+            "id": "docker-runtime",
+            "label": "Docker runtime availability",
+            "passed": docker_ready,
+            "status": docker_status,
+            "detail": docker_detail,
+        }
+    )
+    if official_runner_found:
+        runner_status = "ready"
+        runner_detail = "A separate AlphaEvolve checkout is configured and its src/run.py was found."
+    else:
+        runner_status = "not-configured"
+        runner_detail = (
+            "Set ALPHAEVOLVE_REPO in the local server/terminal environment; the upstream checkout is separate."
         )
+    gates.append(
+        {
+            "id": "official-runner",
+            "label": "Separate AlphaEvolve checkout",
+            "passed": official_runner_found,
+            "status": runner_status,
+            "detail": runner_detail,
+        }
+    )
 
     # The two declarations are already folded into the gates above: each gate
     # returns False while its declaration is False. Reading the gates here, and
     # not the constants, is what keeps the evidence load-bearing once both
     # declarations are True: no evidence file, or an unsafe case in it, blocks
     # execution on a host that has Docker and the upstream checkout.
-    execution_allowed = scoring_ready and isolation_ready and docker_cli_found and official_runner_found
+    execution_allowed = scoring_ready and isolation_ready and docker_ready and official_runner_found
     return {
         "executionAllowed": execution_allowed,
         "mode": "gated-local-evolution",
@@ -372,7 +432,7 @@ def current_readiness(repo: str | Path | None = None) -> dict[str, Any]:
             "secretFlow": "The existing local terminal wrapper prompts with hidden input; browser and Java REST clients never receive the key.",
         },
         "providerCallsMade": False,
-        "dockerDaemonProbed": False,
+        "dockerDaemonProbed": docker_daemon_probed,
     }
 
 

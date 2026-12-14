@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
+import re
+import socket
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -159,6 +163,121 @@ class OpenUrlTests(unittest.TestCase):
             self.assertIsNone(studio_platform.open_url(PAGE))
 
 
+class LocalSessionTests(unittest.TestCase):
+    """A browser opened here shows up on this machine, or it does not."""
+
+    def _session(self, environ: dict[str, str], *, wsl: bool = False) -> bool:
+        with mock.patch.object(studio_platform, "is_wsl", return_value=wsl):
+            return studio_platform.local_session(environ)
+
+    def test_a_desktop_shell_is_a_local_session(self) -> None:
+        self.assertTrue(self._session({"DISPLAY": ":0"}))
+
+    def test_a_wayland_shell_is_a_local_session(self) -> None:
+        self.assertTrue(self._session({"WAYLAND_DISPLAY": "wayland-0"}))
+
+    def test_a_shell_without_a_display_is_not(self) -> None:
+        self.assertFalse(self._session({}))
+
+    def test_ssh_owns_no_browser(self) -> None:
+        for marker in ("SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"):
+            with self.subTest(marker=marker):
+                self.assertFalse(self._session({"DISPLAY": ":0", marker: "10.0.0.1 22 10.0.0.2 22"}))
+
+    def test_wsl_opens_the_windows_browser(self) -> None:
+        self.assertTrue(self._session({}, wsl=True))
+
+    def test_wsl_reached_over_ssh_opens_nothing(self) -> None:
+        self.assertFalse(self._session({"SSH_TTY": "/dev/pts/0"}, wsl=True))
+
+    def test_macos_has_a_browser_without_a_display_variable(self) -> None:
+        with mock.patch.object(studio_platform.sys, "platform", "darwin"):
+            self.assertTrue(self._session({}))
+
+
+class ShouldOpenTests(unittest.TestCase):
+    def test_never_and_always_are_the_callers_decision(self) -> None:
+        self.assertFalse(studio_platform.should_open("never", {"DISPLAY": ":0"}))
+        self.assertTrue(studio_platform.should_open("always", {"SSH_CONNECTION": "10.0.0.1 22 10.0.0.2 22"}))
+
+    def test_auto_is_the_local_session(self) -> None:
+        environ = {"SSH_TTY": "/dev/pts/1"}
+        with mock.patch.object(studio_platform, "local_session", return_value=False) as session:
+            self.assertFalse(studio_platform.should_open("auto", environ))
+        session.assert_called_once_with(environ)
+
+
+class WaitForPortTests(unittest.TestCase):
+    def test_a_listening_port_is_found(self) -> None:
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen(1)
+            host, port = server.getsockname()
+            self.assertTrue(studio_platform.wait_for_port(host, port, timeout=2.0))
+
+    def test_a_closed_port_times_out(self) -> None:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        self.assertFalse(studio_platform.wait_for_port("127.0.0.1", port, timeout=0.3))
+
+
+class MainTests(unittest.TestCase):
+    """``python3 studio_platform.py URL`` opens the page, or stays silent."""
+
+    def test_no_open_never_starts_a_browser(self) -> None:
+        with mock.patch.object(studio_platform, "open_url") as opener:
+            self.assertEqual(studio_platform.main(["--no-open", PAGE]), 0)
+        opener.assert_not_called()
+
+    def test_an_ssh_session_opens_nothing_by_default(self) -> None:
+        with (
+            mock.patch.dict(os.environ, {"SSH_CONNECTION": "10.0.0.1 22 10.0.0.2 22"}),
+            mock.patch.object(studio_platform, "is_wsl", return_value=False),
+            mock.patch.object(studio_platform, "open_url") as opener,
+        ):
+            self.assertEqual(studio_platform.main([PAGE]), 0)
+        opener.assert_not_called()
+
+    def test_open_starts_a_browser_and_says_which(self) -> None:
+        out = io.StringIO()
+        with (
+            mock.patch.object(studio_platform, "is_wsl", return_value=True),
+            mock.patch.object(studio_platform, "open_url", return_value="wslview") as opener,
+            contextlib.redirect_stdout(out),
+        ):
+            self.assertEqual(studio_platform.main(["--open", PAGE]), 0)
+        opener.assert_called_once_with(PAGE)
+        self.assertIn("Windows browser (wslview)", out.getvalue())
+
+    def test_a_browser_that_cannot_be_started_fails_only_when_forced(self) -> None:
+        err = io.StringIO()
+        with (
+            mock.patch.object(studio_platform, "is_wsl", return_value=False),
+            mock.patch.object(studio_platform, "local_session", return_value=False),
+            mock.patch.object(studio_platform, "open_url", return_value=None) as opener,
+            contextlib.redirect_stderr(err),
+        ):
+            self.assertEqual(studio_platform.main(["--open", PAGE]), 1)
+            self.assertEqual(studio_platform.main([PAGE]), 0)
+        self.assertEqual(opener.call_count, 1)
+        self.assertIn(PAGE, err.getvalue())
+
+    def test_the_page_is_opened_only_after_the_port_listens(self) -> None:
+        with (
+            mock.patch.object(studio_platform, "local_session", return_value=True),
+            mock.patch.object(studio_platform, "wait_for_port", return_value=False) as waiter,
+            mock.patch.object(studio_platform, "open_url") as opener,
+        ):
+            arguments = ["--wait-for", "127.0.0.1:8765", "--timeout", "1", PAGE]
+            self.assertEqual(studio_platform.main(arguments), 0)
+            waiter.assert_called_once_with("127.0.0.1", 8765, 1.0)
+            opener.assert_not_called()
+            waiter.return_value = True
+            self.assertEqual(studio_platform.main(arguments), 0)
+            opener.assert_called_once_with(PAGE)
+
+
 class AdviceTests(unittest.TestCase):
     def _advice(self, *, wsl: bool, version: int | None = 2, drive: bool = False, docker: bool = True) -> list[str]:
         with (
@@ -235,6 +354,28 @@ class WiringTests(unittest.TestCase):
         gate = next(gate for gate in readiness["gates"] if gate["id"] == "docker-runtime")
         self.assertEqual(gate["status"], "missing")
         self.assertIn("WSL integration", gate["detail"])
+
+    def test_the_launcher_takes_open_and_no_open(self) -> None:
+        launcher = ROOT / "run_local_studio.sh"
+        usage = subprocess.run(["bash", str(launcher), "--help"], capture_output=True, text=True, check=False)
+        self.assertEqual(usage.returncode, 0, usage.stderr)
+        self.assertIn("--no-open", usage.stdout)
+        unknown = subprocess.run(["bash", str(launcher), "--bogus"], capture_output=True, text=True, check=False)
+        self.assertEqual(unknown.returncode, 2)
+        self.assertIn("Unknown option", unknown.stderr)
+
+    def test_the_launcher_requires_the_python_floor_the_cli_requires(self) -> None:
+        import studio
+
+        text = (ROOT / "run_local_studio.sh").read_text(encoding="utf-8")
+        match = re.search(r"sys\.version_info >= \((\d+), (\d+)\)", text)
+        self.assertIsNotNone(match, "the launcher has no Python floor check")
+        self.assertEqual((int(match.group(1)), int(match.group(2))), tuple(studio.MIN_PYTHON))
+
+    def test_the_launcher_hands_the_checkout_to_the_server(self) -> None:
+        text = (ROOT / "run_local_studio.sh").read_text(encoding="utf-8")
+        self.assertIn('export ALPHAEVOLVE_STUDIO_ROOT="$HERE"', text)
+        self.assertIn('"$PYTHON_BIN" "$HERE/studio_platform.py"', text)
 
     def test_the_docker_gate_is_unchanged_on_a_linux_host(self) -> None:
         import evaluation_readiness

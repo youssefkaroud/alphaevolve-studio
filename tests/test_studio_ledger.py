@@ -376,12 +376,31 @@ class LedgerDomainAndStoreTests(unittest.TestCase):
                 idempotency_prefix=retry_key,
             )
             self.assertTrue(replay["run"]["idempotentReplay"])
+            # Wall time is a local measurement: a re-timed retry is the same solve, and
+            # replays the stored run and scores instead of adding rows.
+            retimed = store.record_solve_bundle(
+                task_name="interval_scheduling_qaoa",
+                task_config=config,
+                solve_result=solve_result,
+                duration_ms=duration_ms + 3,
+                idempotency_prefix=retry_key,
+            )
+            self.assertTrue(retimed["run"]["idempotentReplay"])
+            self.assertEqual(retimed["run"]["id"], first_retry["run"]["id"])
+            self.assertEqual(retimed["run"]["durationMs"], duration_ms)
+            self.assertEqual(
+                [(item["id"], item["metricName"]) for item in retimed["scores"]],
+                [(item["id"], item["metricName"]) for item in first_retry["scores"]],
+            )
+            self.assertTrue(all(item["idempotentReplay"] for item in retimed["scores"]))
+            # The same key with a different solve is a conflict.
+            changed = {**solve_result, "solution": {**solve_result["solution"], "evaluations": 1_000_001}}
             with self.assertRaises(IdempotencyConflictError):
                 store.record_solve_bundle(
                     task_name="interval_scheduling_qaoa",
                     task_config=config,
-                    solve_result=solve_result,
-                    duration_ms=duration_ms + 3,
+                    solve_result=changed,
+                    duration_ms=duration_ms,
                     idempotency_prefix=retry_key,
                 )
             # A fresh observation without an explicit key records its own timing.

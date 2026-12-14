@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hidden-key, detached launcher for any AlphaEvolve task directory.
+# Hidden-key launcher for any AlphaEvolve task directory; Ctrl-C stops the run.
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,8 +63,20 @@ if [[ "$DRY_RUN" == "0" && "$EVAL_ONLY" == "0" && "$ALLOW_PAID" != "1" ]]; then
   exit 2
 fi
 
+# Docker access comes first. The readiness gate probes the daemon itself, and a
+# user who is in the docker group but not in this session's groups has to
+# re-enter through `sg docker` before that probe can succeed.
+if [[ "$DRY_RUN" == "0" && "${AE_DOCKER_REEXEC:-0}" != "1" ]] && ! docker info >/dev/null 2>&1; then
+  if command -v sg >/dev/null 2>&1 && getent group docker >/dev/null 2>&1; then
+    export AE_DOCKER_REEXEC=1
+    exec sg docker -c "$(printf '%q ' "$0" "${ORIGINAL_ARGS[@]}")"
+  fi
+  echo "Docker is not accessible. Start Docker and grant this user access to the docker group." >&2
+  exit 1
+fi
+
 # Candidate execution is blocked until every readiness gate passes. Check
-# before Docker probes or hidden-key IO.
+# before hidden-key IO.
 if [[ "$DRY_RUN" == "0" ]]; then
   GATE_REPO="${ALPHAEVOLVE_REPO:-}"
   for ((i = 0; i < ${#ORIGINAL_ARGS[@]}; i++)); do
@@ -88,16 +100,7 @@ if [[ "$DRY_RUN" == "0" ]]; then
   "${PYTHON_BIN:-python3}" "$HERE/evaluation_readiness.py" "${READINESS_ARGS[@]}"
 fi
 
-if [[ "$DRY_RUN" == "0" && "${AE_DOCKER_REEXEC:-0}" != "1" ]] && ! docker info >/dev/null 2>&1; then
-  if command -v sg >/dev/null 2>&1 && getent group docker >/dev/null 2>&1; then
-    export AE_DOCKER_REEXEC=1
-    exec sg docker -c "$(printf '%q ' "$0" "${ORIGINAL_ARGS[@]}")"
-  fi
-  echo "Docker is not accessible. Start Docker and grant this user access to the docker group." >&2
-  exit 1
-fi
-
-# Hidden-key prompt stays strictly after the readiness gate and Docker probe.
+# Hidden-key prompt stays strictly after the Docker probe and the readiness gate.
 if [[ "$DRY_RUN" == "0" && "$EVAL_ONLY" == "0" && -z "${!KEY_ENV:-}" ]]; then
   read -rsp "$KEY_LABEL (input hidden): " SECRET_INPUT
   echo
@@ -110,4 +113,8 @@ cleanup() { unset "$KEY_ENV"; }
 trap cleanup EXIT
 
 PYTHON_BIN="${PYTHON_BIN:-python3}"
-setsid "$PYTHON_BIN" "$HERE/run_task.py" "$@" </dev/null
+# The run stays in this terminal's process group so that Ctrl-C reaches it.
+# A separate session (setsid) would keep it alive after the interrupt, and the
+# wrapper would wait for a run it can no longer stop. stdin is /dev/null: the
+# key was read above, and nothing else may be typed into a paid run.
+"$PYTHON_BIN" "$HERE/run_task.py" "$@" </dev/null
