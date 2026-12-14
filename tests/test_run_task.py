@@ -247,14 +247,14 @@ class DivergenceGuardPatchTests(unittest.TestCase):
 
 class TrustedScoringModeTests(unittest.TestCase):
     def test_a_dry_run_runs_no_candidate_code_unless_trusted_scoring_is_asked_for(self) -> None:
-        self.assertEqual(run_task.resolve_trusted_scoring(None, dry_run=True), "off")
+        self.assertEqual(run_task.resolve_scoring_mode(None, dry_run=True), "off")
         for requested in ("off", "report", "enforce"):
             with self.subTest(requested=requested):
-                self.assertEqual(run_task.resolve_trusted_scoring(requested, dry_run=True), requested)
+                self.assertEqual(run_task.resolve_scoring_mode(requested, dry_run=True), requested)
 
     def test_every_other_run_keeps_enforce_as_the_default(self) -> None:
-        self.assertEqual(run_task.resolve_trusted_scoring(None, dry_run=False), "enforce")
-        self.assertEqual(run_task.resolve_trusted_scoring("report", dry_run=False), "report")
+        self.assertEqual(run_task.resolve_scoring_mode(None, dry_run=False), "enforce")
+        self.assertEqual(run_task.resolve_scoring_mode("report", dry_run=False), "report")
 
     def test_the_last_line_of_a_dry_run_is_true_on_every_host(self) -> None:
         nothing_ran = run_task.dry_run_summary(None)

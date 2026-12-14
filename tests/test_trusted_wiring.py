@@ -243,8 +243,8 @@ class RunnerFlagTests(unittest.TestCase):
         # the exception: it runs no candidate code unless asked for explicitly.
         import run_task
 
-        self.assertEqual(run_task.resolve_trusted_scoring(None, dry_run=False), "enforce")
-        self.assertEqual(run_task.resolve_trusted_scoring(None, dry_run=True), "off")
+        self.assertEqual(run_task.resolve_scoring_mode(None, dry_run=False), "enforce")
+        self.assertEqual(run_task.resolve_scoring_mode(None, dry_run=True), "off")
 
     def test_dry_run_is_not_blocked_by_enforcement(self) -> None:
         # No candidate runs in a dry run, so there is nothing to refuse.

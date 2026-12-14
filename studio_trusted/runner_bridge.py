@@ -151,7 +151,7 @@ def score_candidate_source(
 
 
 def compare_with_in_container(
-    trusted: TrustedEvaluation,
+    evaluation: TrustedEvaluation,
     in_container_scores: Mapping[str, Any] | None,
 ) -> dict:
     """Report how the controller score relates to the container's claim.
@@ -161,46 +161,46 @@ def compare_with_in_container(
     is exactly the signature of a candidate that manipulated its own evaluator.
     """
     report: dict[str, Any] = {
-        "controllerScore": trusted.primary_value,
-        "controllerMetric": trusted.primary_metric,
-        "controllerFeasible": trusted.feasible,
-        "controllerFailure": trusted.failure,
+        "controllerScore": evaluation.primary_value,
+        "controllerMetric": evaluation.primary_metric,
+        "controllerFeasible": evaluation.feasible,
+        "controllerFailure": evaluation.failure,
         "inContainerScores": dict(in_container_scores or {}),
         "divergence": None,
         "suspicious": False,
     }
     claimed = None
     if in_container_scores:
-        raw = in_container_scores.get(trusted.primary_metric)
+        raw = in_container_scores.get(evaluation.primary_metric)
         if raw is None and len(in_container_scores) == 1:
             raw = next(iter(in_container_scores.values()))
         try:
             claimed = float(raw) if raw is not None else None
         except (TypeError, ValueError):
             claimed = None
-    if claimed is not None and trusted.primary_value is not None:
-        divergence = abs(claimed - trusted.primary_value)
+    if claimed is not None and evaluation.primary_value is not None:
+        divergence = abs(claimed - evaluation.primary_value)
         report["divergence"] = divergence
         # A claim materially above the recomputed score is the forgery signature.
-        report["suspicious"] = claimed > trusted.primary_value + max(0.05, 0.10 * abs(trusted.primary_value))
-    elif claimed is not None and trusted.primary_value is None:
+        report["suspicious"] = claimed > evaluation.primary_value + max(0.05, 0.10 * abs(evaluation.primary_value))
+    elif claimed is not None and evaluation.primary_value is None:
         report["suspicious"] = claimed > 0
     return report
 
 
-def summarise(trusted: TrustedEvaluation, comparison: Mapping[str, Any]) -> str:
+def summarise(evaluation: TrustedEvaluation, comparison: Mapping[str, Any]) -> str:
     """One-line human summary for the run log."""
     parts = [
-        f"controller {trusted.primary_metric}="
-        + ("n/a" if trusted.primary_value is None else f"{trusted.primary_value:.4f}"),
-        f"feasible={trusted.feasible}",
+        f"controller {evaluation.primary_metric}="
+        + ("n/a" if evaluation.primary_value is None else f"{evaluation.primary_value:.4f}"),
+        f"feasible={evaluation.feasible}",
     ]
     if comparison.get("inContainerScores"):
-        claimed = comparison["inContainerScores"].get(trusted.primary_metric)
+        claimed = comparison["inContainerScores"].get(evaluation.primary_metric)
         if claimed is not None:
             parts.append(f"in-container={claimed}")
     if comparison.get("suspicious"):
         parts.append("DIVERGENCE: in-container score exceeds the controller score")
-    if trusted.failure:
-        parts.append(f"failure={trusted.failure}")
+    if evaluation.failure:
+        parts.append(f"failure={evaluation.failure}")
     return "; ".join(parts)

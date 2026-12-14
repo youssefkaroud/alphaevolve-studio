@@ -179,7 +179,7 @@ def patch_request_context(source: Path) -> None:
     source.write_text(updated, encoding="utf-8")
 
 
-def resolve_trusted_scoring(requested: str | None, *, dry_run: bool) -> str:
+def resolve_scoring_mode(requested: str | None, *, dry_run: bool) -> str:
     """Return the controller-scoring mode this invocation will use.
 
     A dry run is a wiring check: it runs no candidate code unless trusted
@@ -266,7 +266,7 @@ def _run_trusted_scoring(
         (task / "program.py").read_bytes() if (task / "program.py").is_file() else candidate_source.encode()
     ).hexdigest()
 
-    trusted = score_candidate_source(
+    controller = score_candidate_source(
         candidate_source,
         task_name=task_name,
         task_sha256=task_sha256,
@@ -278,14 +278,14 @@ def _run_trusted_scoring(
     # run, so the comparison records the controller score alone. The claim is
     # compared during the run by the guard installed with patch_divergence_guard.
     in_container = None
-    comparison = compare_with_in_container(trusted, in_container)
+    comparison = compare_with_in_container(controller, in_container)
 
-    print("Trusted scoring (" + mode + "): " + summarise(trusted, comparison), file=sys.stderr)
+    print("Trusted scoring (" + mode + "): " + summarise(controller, comparison), file=sys.stderr)
     print(
         "Trusted provenance: candidate="
-        + trusted.provenance.get("candidateSha256", "?")[:16]
+        + controller.provenance.get("candidateSha256", "?")[:16]
         + " scorer="
-        + trusted.provenance.get("scorerSha256", "?")[:16],
+        + controller.provenance.get("scorerSha256", "?")[:16],
         file=sys.stderr,
     )
 
@@ -293,15 +293,15 @@ def _run_trusted_scoring(
         "requested": mode,
         "applied": True,
         "scorer": setup.scorer.name,
-        "evaluation": trusted.to_dict(),
+        "evaluation": controller.to_dict(),
         "comparison": comparison,
     }
 
-    if mode == "enforce" and not dry_run and (not trusted.feasible or comparison.get("suspicious")):
+    if mode == "enforce" and not dry_run and (not controller.feasible or comparison.get("suspicious")):
         raise SystemExit(
             "Refusing to continue with --trusted-scoring enforce: the controller could not "
             "confirm the candidate's score ("
-            + (trusted.failure or "the controller did not confirm a feasible score")
+            + (controller.failure or "the controller did not confirm a feasible score")
             + "). No evaluator container or model call was started."
         )
 
@@ -602,6 +602,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--trusted-scoring",
+        dest="scoring_mode",
         choices=("off", "report", "enforce"),
         default=None,
         help=(
@@ -631,7 +632,7 @@ def main() -> None:
         help="Explicitly authorize potential API charges for this live run; no spend cap is enforced.",
     )
     args = parser.parse_args()
-    trusted_scoring = resolve_trusted_scoring(args.trusted_scoring, dry_run=args.dry_run)
+    scoring_mode = resolve_scoring_mode(args.scoring_mode, dry_run=args.dry_run)
     try:
         provider = provider_from_namespace(args)
     except ProviderConfigError as exc:
@@ -722,15 +723,15 @@ def main() -> None:
     print(f"Task files pass static validation: {task.name}.", file=sys.stderr)
 
     trusted_report: dict | None = None
-    if trusted_scoring != "off":
+    if scoring_mode != "off":
         trusted_report = _run_trusted_scoring(
             task=task,
             program=program,
             task_name=task.name,
-            mode=trusted_scoring,
+            mode=scoring_mode,
             dry_run=args.dry_run,
         )
-    elif args.dry_run and args.trusted_scoring is None:
+    elif args.dry_run and args.scoring_mode is None:
         print(
             "Trusted scoring skipped for a dry run; pass --trusted-scoring report or enforce to score "
             "the seed program inside the isolation sandbox.",
@@ -742,7 +743,7 @@ def main() -> None:
         if os.environ.get("STUDIO_DIVERGENCE_REPORT")
         else task / "runs" / "latest_divergence.jsonl"
     )
-    if trusted_scoring != "off" and not args.dry_run:
+    if scoring_mode != "off" and not args.dry_run:
         # A report left by an earlier run must not be summarised as this one's.
         divergence_report.unlink(missing_ok=True)
 
@@ -752,10 +753,10 @@ def main() -> None:
         install_provider_adapter(temp_src / "components" / "llm_client.py", provider)
         patch_evaluator(temp_src / "alpha_evolve.py", args.eval_timeout, args.eval_memory)
         patch_result_parser(temp_src / "components" / "evaluator_client.py")
-        if trusted_scoring != "off":
+        if scoring_mode != "off":
             patch_divergence_guard(
                 temp_src / "components" / "evaluator_client.py",
-                mode=trusted_scoring,
+                mode=scoring_mode,
                 task=task,
                 task_name=task.name,
                 report=divergence_report,
@@ -811,7 +812,7 @@ def main() -> None:
             except Exception as exc:
                 if rejection is None or not isinstance(exc, rejection):
                     raise
-                raise SystemExit(f"Trusted scoring ({trusted_scoring}): {exc}; see {divergence_report}") from exc
+                raise SystemExit(f"Trusted scoring ({scoring_mode}): {exc}; see {divergence_report}") from exc
             print(json.dumps({"scores_to_maximize": scores, "output_artifacts": artifacts}, indent=2))
             return
 
@@ -872,7 +873,7 @@ def main() -> None:
             except subprocess.TimeoutExpired:
                 print(f"Run exceeded {args.timeout}s; inspect {log_path}", file=sys.stderr)
                 raise SystemExit(124)
-        if trusted_scoring != "off":
+        if scoring_mode != "off":
             summary = summarise_divergence_report(divergence_report)
             if summary is not None:
                 compared, rejected = summary
@@ -881,7 +882,7 @@ def main() -> None:
                     f"controller score, {rejected} rejected; {divergence_report}",
                     file=sys.stderr,
                 )
-                if rejected and trusted_scoring == "enforce" and completed.returncode == 0:
+                if rejected and scoring_mode == "enforce" and completed.returncode == 0:
                     raise SystemExit(3)
         raise SystemExit(completed.returncode)
 
