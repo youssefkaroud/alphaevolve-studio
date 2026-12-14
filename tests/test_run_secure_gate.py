@@ -35,6 +35,21 @@ with open(os.environ["STUB_OUT"], "w", encoding="utf-8") as fh:
 sys.exit(int(os.environ.get("STUB_EXIT", "0")))
 """
 
+#: Stands in for evaluation_readiness.py (gate open) and run_task.py (records what it was given).
+GATED_RUN_STUB = """\
+import json, os, sys
+if sys.argv[1].endswith("evaluation_readiness.py"):
+    sys.exit(0)
+with open(os.environ["STUB_OUT"], "w", encoding="utf-8") as fh:
+    json.dump({"argv": sys.argv[2:], "stdin": sys.stdin.read(), "env": dict(os.environ)}, fh)
+"""
+
+#: The key a test types at the hidden prompt; no real credential is ever used.
+TYPED_KEY = "test-key-123"
+
+#: Provider variables the launcher can export a key under.
+KEY_VARIABLES = ("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "STUDIO_MODEL_API_KEY")
+
 
 @unittest.skipUnless(shutil.which("bash"), "Bash is required for run_secure.sh tests")
 class SecureLauncherGateTests(unittest.TestCase):
@@ -133,6 +148,171 @@ class SecureLauncherGateTests(unittest.TestCase):
             output = process.communicate(timeout=10)[0]
             self.assertEqual(process.returncode, 130, output)
             self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["signal"], signal.SIGINT)
+
+    @staticmethod
+    def _fake_docker(directory: Path) -> Path:
+        """A PATH entry whose ``docker info`` succeeds, so the launcher does not re-enter."""
+        bin_dir = directory / "bin"
+        bin_dir.mkdir()
+        docker = bin_dir / "docker"
+        docker.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        docker.chmod(0o755)
+        return bin_dir
+
+    @staticmethod
+    def _clean_environment(**overrides: str) -> dict[str, str]:
+        environment = os.environ.copy()
+        for name in KEY_VARIABLES:
+            environment.pop(name, None)
+        environment.update(overrides)
+        return environment
+
+    def test_argument_gates_refuse_before_anything_starts(self) -> None:
+        task = str(ROOT / "tasks" / "sonar_fusion")
+        repo = str(ROOT / "missing-upstream-fixture")
+        cases = [
+            ([], "Usage:"),
+            ([task, "--repo", repo, "--dry-run", "--provider", "mistral"], "Unknown --provider 'mistral'"),
+            (
+                [task, "--repo", repo, "--dry-run", "--api-key-env", "lower_case"],
+                "--api-key-env must be an environment variable name",
+            ),
+            ([task, "--repo", repo, "--dry-run", "--eval-only"], "--dry-run and --eval-only cannot be combined."),
+            ([task, "--repo", repo], "Refusing a live model run without --allow-paid-model-calls"),
+        ]
+        for args, message in cases:
+            with self.subTest(args=args), tempfile.TemporaryDirectory() as temp_dir:
+                directory = Path(temp_dir)
+                marker = directory / "started.txt"
+                stub = directory / "python"
+                stub.write_text('#!/bin/sh\necho started >> "$STUB_MARKER"\nexit 1\n', encoding="utf-8")
+                stub.chmod(0o755)
+                environment = self._clean_environment(PYTHON_BIN=str(stub), STUB_MARKER=str(marker))
+                completed = subprocess.run(
+                    ["bash", str(ROOT / "run_secure.sh"), *args],
+                    cwd=ROOT,
+                    env=environment,
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                    check=False,
+                )
+                combined = completed.stdout + completed.stderr
+                self.assertEqual(completed.returncode, 2, combined)
+                self.assertIn(message, combined)
+                self.assertNotIn("input hidden", combined)
+                self.assertFalse(marker.exists(), "the gate started a Python process")
+
+    def test_the_typed_key_reaches_the_run_only_under_the_provider_variable(self) -> None:
+        if sys.platform == "win32":
+            self.skipTest("a pseudo-terminal is required to answer the hidden prompt")
+        import pty
+
+        task = str(ROOT / "tasks" / "sonar_fusion")
+        repo = str(ROOT / "missing-upstream-fixture")
+        cases = [
+            ([], "GEMINI_API_KEY", "Gemini API key"),
+            (["--provider", "gemini"], "GEMINI_API_KEY", "Gemini API key"),
+            (["--provider", "openai"], "OPENAI_API_KEY", "OpenAI API key"),
+            (["--provider=openai"], "OPENAI_API_KEY", "OpenAI API key"),
+            (["--provider", "anthropic"], "ANTHROPIC_API_KEY", "Anthropic API key"),
+            (["--provider", "generic-openai"], "STUDIO_MODEL_API_KEY", "generic-openai model API key"),
+            (["--provider", "custom"], "STUDIO_MODEL_API_KEY", "custom model API key"),
+            (["--provider", "openai", "--api-key-env", "MY_MODEL_KEY"], "MY_MODEL_KEY", "OpenAI API key"),
+            (["--api-key-env=MY_MODEL_KEY"], "MY_MODEL_KEY", "Gemini API key"),
+        ]
+        for flags, variable, label in cases:
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as temp_dir:
+                directory = Path(temp_dir)
+                stub = self._stub_python(directory, GATED_RUN_STUB)
+                out = directory / "run.json"
+                environment = self._clean_environment(
+                    PYTHON_BIN=str(stub),
+                    STUB_OUT=str(out),
+                    PATH=str(self._fake_docker(directory)) + os.pathsep + os.environ.get("PATH", ""),
+                )
+                master, slave = pty.openpty()
+                try:
+                    process = subprocess.Popen(
+                        [
+                            "bash",
+                            str(ROOT / "run_secure.sh"),
+                            task,
+                            "--repo",
+                            repo,
+                            "--allow-paid-model-calls",
+                            *flags,
+                        ],
+                        cwd=ROOT,
+                        env=environment,
+                        stdin=slave,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    )
+                finally:
+                    os.close(slave)
+                try:
+                    try:
+                        os.write(master, f"{TYPED_KEY}\n".encode())
+                    except OSError:
+                        pass  # the launcher exited first; the assertions below say why
+                    _stdout, stderr = process.communicate(timeout=10)
+                finally:
+                    os.close(master)
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
+                self.assertEqual(process.returncode, 0, stderr)
+                self.assertIn(f"{label} (input hidden)", stderr)
+                record = json.loads(out.read_text(encoding="utf-8"))
+                self.assertEqual(record["stdin"], "", "the run must not read the terminal")
+                self.assertEqual(
+                    {name for name, value in record["env"].items() if value == TYPED_KEY},
+                    {variable},
+                )
+                self.assertIn("--allow-paid-model-calls", record["argv"])
+
+    def test_a_key_already_in_the_environment_is_not_prompted_for(self) -> None:
+        task = str(ROOT / "tasks" / "sonar_fusion")
+        repo = str(ROOT / "missing-upstream-fixture")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            stub = self._stub_python(directory, GATED_RUN_STUB)
+            out = directory / "run.json"
+            environment = self._clean_environment(
+                PYTHON_BIN=str(stub),
+                STUB_OUT=str(out),
+                OPENAI_API_KEY="preset-key-456",
+                PATH=str(self._fake_docker(directory)) + os.pathsep + os.environ.get("PATH", ""),
+            )
+            completed = subprocess.run(
+                [
+                    "bash",
+                    str(ROOT / "run_secure.sh"),
+                    task,
+                    "--repo",
+                    repo,
+                    "--allow-paid-model-calls",
+                    "--provider",
+                    "openai",
+                ],
+                cwd=ROOT,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                text=True,
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
+            combined = completed.stdout + completed.stderr
+            self.assertEqual(completed.returncode, 0, combined)
+            self.assertNotIn("input hidden", combined)
+            record = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(
+                {name for name, value in record["env"].items() if value == "preset-key-456"},
+                {"OPENAI_API_KEY"},
+            )
 
 
 if __name__ == "__main__":
