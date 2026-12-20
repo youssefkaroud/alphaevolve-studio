@@ -4,4 +4,4 @@
 # `pytest` and `python -m unittest discover`.
 pytest>=8.0,<10.0
 ruff==0.17.7
-mypy==2.4.1
+mypy==2.5.0
