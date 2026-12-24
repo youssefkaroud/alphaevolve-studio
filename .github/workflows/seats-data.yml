@@ -64,7 +64,7 @@ jobs:
 
       - name: Report on the pull request
         if: github.event_name == 'pull_request'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           PROBE_REPORT: ${{ runner.temp }}/probe.txt
         with:
