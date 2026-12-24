@@ -3,5 +3,5 @@
 # the existing unittest-style classes unchanged, so the suite works under both
 # `pytest` and `python -m unittest discover`.
 pytest>=8.0,<10.0
-ruff==0.17.7
+ruff==0.17.8
 mypy==2.5.0
