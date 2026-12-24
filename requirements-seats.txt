@@ -16,7 +16,7 @@
 # The benchmark's llama backend needs none of these: it asks a llama.cpp server
 # over HTTP (studio_models/llama.py) and uses only the standard library.
 
-torch==2.15.0
+torch==2.16.0
 transformers==5.27.1
 safetensors==0.8.0
 tokenizers==0.23.3
