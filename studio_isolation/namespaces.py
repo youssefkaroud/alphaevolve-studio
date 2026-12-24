@@ -296,6 +296,8 @@ def run_namespace(
         launcher.write_text(_LAUNCHER, encoding="utf-8")
 
         unshare = _first_on_path("unshare")
+        if unshare is None:  # covered by namespace_support() above; keeps the type honest
+            raise IsolationUnavailable("missing tool(s) on PATH: unshare")
         command = [
             unshare,
             "--user",
