@@ -303,7 +303,7 @@ jobs:
       # A cancelled job is not a failed measurement, so it says nothing.
       - name: Report on the pull request
         if: always() && !cancelled()
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           CLARITY_DIR: ${{ runner.temp }}/clarity
           CLARITY_MODEL: ${{ matrix.model }}

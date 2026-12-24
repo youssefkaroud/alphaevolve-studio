@@ -76,7 +76,7 @@ jobs:
 
       - name: Report on the pull request
         if: always() && github.event_name == 'pull_request'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           A11Y_MARKDOWN: ${{ runner.temp }}/axe-report.md
           A11Y_SCAN_LOG: ${{ runner.temp }}/scan.log
