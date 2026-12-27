@@ -152,8 +152,9 @@ public class PayloadGuard {
     text(value, "baseUrl", 300, true);
     for (int index = 0; index < value.length(); index++) {
       char ch = value.charAt(index);
-      if (Character.isWhitespace(ch) || ch < 32) {
-        throw LedgerException.invalid("baseUrl must not contain whitespace or control characters.");
+      if (Character.isWhitespace(ch) || Character.isSpaceChar(ch) || ch < 32
+          || ch == '\\' || ch == '"' || ch == '\'' || ch == '<' || ch == '>') {
+        throw LedgerException.invalid("baseUrl must not contain whitespace, control, or unsafe characters.");
       }
     }
     URI parsed;
@@ -162,23 +163,25 @@ public class PayloadGuard {
     } catch (URISyntaxException exception) {
       throw LedgerException.invalid("baseUrl is not a valid URL.");
     }
-    String scheme = parsed.getScheme();
+    String scheme = parsed.getScheme() == null ? "" : parsed.getScheme().toLowerCase(Locale.ROOT);
     String rawHost = parsed.getHost() == null ? "" : parsed.getHost();
     if (rawHost.startsWith("[") && rawHost.endsWith("]")) {
       rawHost = rawHost.substring(1, rawHost.length() - 1);
     }
     String host = rawHost.toLowerCase(Locale.ROOT);
-    if (scheme == null || !(scheme.equals("http") || scheme.equals("https")) || host.isEmpty()
-        || parsed.getUserInfo() != null || parsed.getQuery() != null || parsed.getFragment() != null) {
+    String authority = parsed.getRawAuthority() == null ? "" : parsed.getRawAuthority();
+    if (!(scheme.equals("http") || scheme.equals("https")) || host.isEmpty()
+        || parsed.getUserInfo() != null || value.indexOf('?') >= 0 || value.indexOf('#') >= 0
+        || parsed.getQuery() != null || parsed.getFragment() != null) {
       throw LedgerException.invalid(
           "baseUrl must be an http(s) origin/path without credentials, query, or fragment.");
     }
+    int port = parsed.getPort();
+    if (authority.endsWith(":") || (port != -1 && (port < 1 || port > 65535))) {
+      throw LedgerException.invalid("baseUrl has an invalid port.");
+    }
     if (scheme.equals("http") && !LOOPBACK_HOSTS.contains(host)) {
       throw LedgerException.invariant("baseUrl must use loopback for http or https for non-loopback hosts.");
-    }
-    int port = parsed.getPort();
-    if (port != -1 && (port < 1 || port > 65535)) {
-      throw LedgerException.invalid("baseUrl has an invalid port.");
     }
     return value;
   }

@@ -26,11 +26,18 @@ class PayloadGuardTest {
   void serviceUrlsRejectNonLoopbackHttpCredentialsQueryAndFragments() {
     assertInvariant(() -> PayloadGuard.serviceUrl("http://example.org"));
     assertInvalid(() -> PayloadGuard.serviceUrl("http://user:pw@localhost:8081"));
+    assertInvalid(() -> PayloadGuard.serviceUrl("http://@localhost:8081"));
     assertInvalid(() -> PayloadGuard.serviceUrl("http://localhost:8081?x=1"));
+    assertInvalid(() -> PayloadGuard.serviceUrl("http://localhost:8081?"));
     assertInvalid(() -> PayloadGuard.serviceUrl("http://localhost:8081#frag"));
+    assertInvalid(() -> PayloadGuard.serviceUrl("http://localhost:8081#"));
     assertInvalid(() -> PayloadGuard.serviceUrl("file:///tmp/x"));
+    assertInvalid(() -> PayloadGuard.serviceUrl("http://localhost:0"));
     assertInvalid(() -> PayloadGuard.serviceUrl("http://localhost:99999"));
+    assertInvalid(() -> PayloadGuard.serviceUrl("http://localhost:not-a-port"));
+    assertInvalid(() -> PayloadGuard.serviceUrl("http://localhost:8080:"));
     assertInvalid(() -> PayloadGuard.serviceUrl("http://localhost:8080/a b"));
+    assertEquals("HTTP://LOCALHOST:8081/api", PayloadGuard.serviceUrl("HTTP://LOCALHOST:8081/api"));
   }
 
   @Test

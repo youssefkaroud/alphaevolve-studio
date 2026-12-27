@@ -64,6 +64,16 @@ class ProviderConfigTests(unittest.TestCase):
             with self.subTest(url=url):
                 self.assertEqual(ProviderConfig(provider="custom", base_url=url).effective_base_url, url.rstrip("/"))
 
+    def test_cleartext_remote_urls_are_rejected(self) -> None:
+        for provider in ("openai", "custom"):
+            with self.subTest(provider=provider), self.assertRaises(ProviderConfigError):
+                ProviderConfig(provider=provider, base_url="http://example.com/v1")
+
+    def test_base_url_cannot_have_a_query_fragment_or_invalid_port(self) -> None:
+        for url in ("https://example.com/v1?x=1", "https://example.com/v1#fragment", "https://example.com:99999/v1"):
+            with self.subTest(url=url), self.assertRaises(ProviderConfigError):
+                ProviderConfig(provider="openai", base_url=url)
+
     def test_config_never_holds_secret_material(self) -> None:
         config = ProviderConfig(provider="openai")
         rendered = json.dumps(config.to_dict())

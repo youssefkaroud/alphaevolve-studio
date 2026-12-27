@@ -15,6 +15,7 @@ interface up: neither is the host's, and neither counts as an escape.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import dataclasses
 import shutil
@@ -31,6 +32,7 @@ from .namespaces import (
     namespace_support,
     run_namespace,
 )
+from .output import run_capped
 from .policy import IsolationPolicy, validate_policy
 
 __all__ = [
@@ -213,6 +215,36 @@ class BackendReport:
 #: while they differ.
 DOCKER_JAIL_IMAGE = "python@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34"
 
+# Docker can accept --ulimit and still have a daemon/image that does not apply
+# it as requested. This small stdlib-only launcher makes that an explicit
+# failure before candidate code executes, rather than trusting the CLI flag.
+DOCKER_LIMITS_LAUNCHER = r"""
+import resource
+import runpy
+import sys
+
+candidate = sys.argv[1]
+expected_cpu = int(sys.argv[2])
+expected_nofile = int(sys.argv[3])
+
+
+def fail(message):
+    print(message, file=sys.stderr)
+    raise SystemExit(125)
+
+
+for name, expected in (("RLIMIT_CPU", expected_cpu), ("RLIMIT_NOFILE", expected_nofile)):
+    try:
+        actual = resource.getrlimit(getattr(resource, name))
+    except (AttributeError, OSError, ValueError) as error:
+        fail("could not verify " + name + ": " + str(error))
+    if actual != (expected, expected):
+        fail(name + " was " + repr(actual) + ", expected " + repr((expected, expected)))
+
+sys.argv = [candidate] + sys.argv[4:]
+runpy.run_path(candidate, run_name="__main__")
+"""
+
 
 def _docker_engine(docker: str) -> tuple[str, str]:
     """The Docker Engine version the daemon answers with, or why it did not."""
@@ -252,8 +284,14 @@ def _docker_run_isolated(source: str, policy: IsolationPolicy, extra_env: dict |
     docker = shutil.which("docker")
     if docker is None:
         raise IsolationUnavailable("docker CLI not found")
+    if extra_env:
+        raise IsolationUnavailable("docker backend does not support extra environment variables")
     with tempfile.TemporaryDirectory(prefix="studio-docker-") as workspace:
-        (Path(workspace) / "candidate.py").write_text(source, encoding="utf-8")
+        root = Path(workspace)
+        candidate = root / "candidate.py"
+        launcher = root / "limits.py"
+        candidate.write_text(source, encoding="utf-8")
+        launcher.write_text(DOCKER_LIMITS_LAUNCHER, encoding="utf-8")
         command = [
             docker,
             "run",
@@ -269,6 +307,8 @@ def _docker_run_isolated(source: str, policy: IsolationPolicy, extra_env: dict |
             f"--memory-swap={policy.memory_bytes}",
             f"--pids-limit={policy.processes}",
             "--cpus=1",
+            f"--ulimit=cpu={policy.cpu_seconds}:{policy.cpu_seconds}",
+            f"--ulimit=nofile={policy.open_files}:{policy.open_files}",
             "--user",
             "65534:65534",
             "--tmpfs",
@@ -276,29 +316,37 @@ def _docker_run_isolated(source: str, policy: IsolationPolicy, extra_env: dict |
             "--tmpfs",
             "/tmp:rw,noexec,nosuid,size=64m",
             "-v",
-            f"{Path(workspace) / 'candidate.py'}:/work/candidate.py:ro",
+            f"{candidate}:/work/candidate.py:ro",
+            "-v",
+            f"{launcher}:/work/limits.py:ro",
             DOCKER_JAIL_IMAGE,
             "python3",
             "-S",
             "-B",
+            "/work/limits.py",
             "/work/candidate.py",
+            str(policy.cpu_seconds),
+            str(policy.open_files),
         ]
-        import time
-
-        started = time.monotonic()
-        completed = subprocess.run(command, capture_output=True, timeout=policy.wall_seconds, check=False)
-        elapsed_ms = int((time.monotonic() - started) * 1000)
+        result = run_capped(command, timeout=policy.wall_seconds, output_bytes=policy.output_bytes)
+    if result.returncode == 125 and not result.timed_out:
+        # Docker uses 125 for its own failures; the in-container verifier uses
+        # the same fail-closed status when a requested rlimit is not applied.
+        raise IsolationUnavailable("docker could not enforce the requested CPU/file-descriptor limits")
     return SandboxOutcome(
         backend="docker",
-        returncode=completed.returncode,
-        stdout=completed.stdout[: policy.output_bytes].decode("utf-8", "replace"),
-        stderr=completed.stderr[: policy.output_bytes].decode("utf-8", "replace"),
-        duration_ms=elapsed_ms,
-        truncated=len(completed.stdout) > policy.output_bytes,
+        returncode=result.returncode,
+        stdout=result.stdout,
+        stderr=result.stderr,
+        duration_ms=result.duration_ms,
+        truncated=result.truncated,
         jail={"interpreter": DOCKER_JAIL_IMAGE},
         network_disabled=True,
         host_fs_hidden=True,
         limits="cgroups",
+        timed_out=result.timed_out,
+        stdout_bytes=result.stdout_bytes,
+        stderr_bytes=result.stderr_bytes,
     )
 
 
@@ -385,6 +433,8 @@ def probe(name: str, policy: IsolationPolicy = IsolationPolicy()) -> BackendRepo
         # The host side of the write attempt: did the marker appear out here?
         write_persisted = Path(trap["marker"]).exists()
 
+    if outcome.timed_out:
+        return report(available=False, reason="probe timed out", limits=outcome.limits)
     if outcome.returncode != 0:
         detail = (outcome.stderr or outcome.stdout).strip().splitlines()
         return report(
@@ -431,9 +481,14 @@ def _parse_probe(stdout: str) -> dict | None:
     for line in reversed(stdout.splitlines()):
         if line.startswith("PROBE "):
             try:
-                return eval(line[len("PROBE ") :], {"__builtins__": {}})  # noqa: S307 - sandboxed literal
-            except Exception:
+                parsed = ast.literal_eval(line[len("PROBE ") :])
+            except (SyntaxError, ValueError, TypeError):
                 return None
+            if not isinstance(parsed, dict) or not all(
+                isinstance(key, str) and isinstance(value, str) for key, value in parsed.items()
+            ):
+                return None
+            return parsed
     return None
 
 
