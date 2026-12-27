@@ -14,7 +14,6 @@ import math
 import re
 from collections.abc import Mapping
 from typing import Any
-from urllib.parse import urlsplit
 
 SERVER_KINDS = ("local_workbench", "spring_score_service", "upstream_runner", "external")
 SERVER_STATUSES = ("online", "degraded", "offline", "unknown")
@@ -107,8 +106,11 @@ _CODE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 from studio_aspects.credentials import CREDENTIAL_TEXT_RE as _CREDENTIAL_TEXT_RE  # noqa: E402
 from studio_aspects.credentials import FORBIDDEN_KEYS as _FORBIDDEN_KEYS  # noqa: E402, F401  (parity test)
 from studio_aspects.credentials import is_forbidden_key as _is_forbidden_key  # noqa: E402
+from studio_aspects.url import LOOPBACK_HOSTS as _SHARED_LOOPBACK_HOSTS  # noqa: E402
+from studio_aspects.url import URLValidationError as _URLValidationError  # noqa: E402
+from studio_aspects.url import parse_service_url as _parse_service_url  # noqa: E402
 
-LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+LOOPBACK_HOSTS = set(_SHARED_LOOPBACK_HOSTS)
 
 
 class LedgerError(ValueError):
@@ -318,29 +320,12 @@ def error_code(value: Any, field: str = "errorCode") -> str | None:
 
 
 def service_url(value: Any, field: str = "baseUrl") -> str:
-    if not isinstance(value, str) or not value or len(value) > 300:
-        raise LedgerError(f"{field} must be an http(s) URL of at most 300 characters.")
-    if any(ch.isspace() or ord(ch) < 32 for ch in value):
-        raise LedgerError(f"{field} must not contain whitespace or control characters.")
     try:
-        parsed = urlsplit(value)
-        port = parsed.port
-    except ValueError as exc:
-        raise LedgerError(f"{field} is not a valid URL.") from exc
-    host = (parsed.hostname or "").lower()
-    if (
-        parsed.scheme not in ("http", "https")
-        or not host
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise LedgerError(f"{field} must be an http(s) origin/path without credentials, query, or fragment.")
-    if parsed.scheme == "http" and host not in LOOPBACK_HOSTS:
+        parsed = _parse_service_url(value, field=field)
+    except _URLValidationError as exc:
+        raise LedgerError(str(exc)) from exc
+    if parsed.scheme == "http" and not parsed.loopback:
         raise DomainInvariantError(f"{field} must use loopback for http or https for non-loopback hosts.")
-    if port is not None and not 1 <= port <= 65535:
-        raise LedgerError(f"{field} has an invalid port.")
     return value
 
 

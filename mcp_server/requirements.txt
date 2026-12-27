@@ -1,0 +1,2 @@
+# Isolated dependency set for the read-only MCP server (Python 3.11+).
+mcp==1.26.0

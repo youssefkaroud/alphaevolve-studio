@@ -68,6 +68,31 @@ jobs:
           docker info --format '{{json .}}' > "$RUNNER_TEMP/docker-info.json"
           cat "$RUNNER_TEMP/jail-image-digest.txt"
 
+      - name: Verify Docker CPU and file-descriptor limits in the container
+        run: |
+          python - <<'PY'
+          import sys
+          from studio_isolation import IsolationPolicy, run_isolated
+
+          policy = IsolationPolicy(wall_seconds=20, cpu_seconds=5, open_files=64)
+          result = run_isolated(
+              "import resource\n"
+              "assert resource.getrlimit(resource.RLIMIT_CPU) == (5, 5)\n"
+              "assert resource.getrlimit(resource.RLIMIT_NOFILE) == (64, 64)\n"
+              "print('docker rlimits verified')\n",
+              policy,
+              backend="docker",
+              require_probe=False,
+          )
+          outcome = result.outcome
+          if outcome.returncode != 0 or outcome.timed_out or outcome.truncated:
+              print(outcome.stderr or outcome.stdout, file=sys.stderr)
+              raise SystemExit("Docker resource-limit verification failed")
+          if "docker rlimits verified" not in outcome.stdout:
+              raise SystemExit("Docker resource-limit probe did not report success")
+          print(outcome.stdout, end="")
+          PY
+
       - name: Run the adversarial matrix on Docker
         run: |
           python -m studio_trusted.adversarial --backend docker \

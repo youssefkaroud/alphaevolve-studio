@@ -156,6 +156,18 @@ def evaluate_candidate(
             failure="candidate killed by sandbox limits",
         )
 
+    if sandbox.outcome.truncated:
+        return TrustedEvaluation(
+            feasible=False,
+            metrics={},
+            primary_metric=scorer.primary_metric,
+            violations=("candidate output exceeded its limit",),
+            solution=None,
+            sandbox=sandbox,
+            provenance=provenance,
+            failure="candidate output was truncated; refusing to score",
+        )
+
     if sandbox.outcome.returncode != 0:
         detail = (sandbox.outcome.stderr or sandbox.outcome.stdout).strip().splitlines()
         return TrustedEvaluation(

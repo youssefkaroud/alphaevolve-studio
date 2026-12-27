@@ -13,7 +13,8 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
-from urllib.parse import urlsplit
+
+from studio_aspects.url import URLValidationError, parse_service_url
 
 PROVIDERS: dict[str, dict[str, Any]] = {
     "gemini": {
@@ -80,26 +81,25 @@ class ProviderConfigError(ValueError):
 
 
 def _normalize_base_url(raw: str, *, loopback_allowed: bool) -> str:
-    if not isinstance(raw, str) or not raw.strip():
-        raise ProviderConfigError("base URL must be a non-empty http(s) URL.")
-    text = raw.strip().rstrip("/")
-    if any(char in text for char in " \t\r\n\"'<>\\"):
-        raise ProviderConfigError("base URL contains characters Studio does not accept.")
-    parts = urlsplit(text)
-    if parts.scheme not in ("http", "https"):
-        raise ProviderConfigError("base URL must use http or https.")
-    if parts.username or parts.password:
-        raise ProviderConfigError("base URL must not embed credentials.")
-    if not parts.hostname:
-        raise ProviderConfigError("base URL must name a host.")
-    host = parts.hostname.lower()
-    loopback = host in ("127.0.0.1", "localhost", "::1") or host.endswith(".localhost")
-    if loopback and not loopback_allowed:
+    try:
+        parts = parse_service_url(
+            raw,
+            field="base URL",
+            max_length=None,
+            strip=True,
+            rstrip_slash=True,
+            localhost_subdomains=True,
+        )
+    except URLValidationError as exc:
+        raise ProviderConfigError(str(exc)) from exc
+    if parts.loopback and not loopback_allowed:
         raise ProviderConfigError(
             "loopback base URLs are allowed only for the 'custom' provider; "
             "use --provider custom for a local model server."
         )
-    return text
+    if parts.scheme == "http" and not parts.loopback:
+        raise ProviderConfigError("base URL must use loopback for http or https for non-loopback hosts.")
+    return parts.text
 
 
 @dataclass(frozen=True)

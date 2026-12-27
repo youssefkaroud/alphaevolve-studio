@@ -219,6 +219,23 @@ class EndToEndTrustedEvaluationTests(unittest.TestCase):
         self.assertFalse(result.feasible)
         self.assertIn("not verified", result.failure or "")
 
+    def test_truncated_output_never_reaches_the_scorer(self) -> None:
+        from unittest import mock
+
+        fake = mock.Mock()
+        fake.verified = True
+        fake.outcome.timed_out = False
+        fake.outcome.truncated = True
+        fake.outcome.returncode = 0
+        fake.outcome.stdout = envelope({"selected": [0, 2, 4, 6]})
+        fake.outcome.stderr = ""
+        with mock.patch("studio_trusted.evaluate.run_isolated", return_value=fake):
+            result = evaluate_candidate(REFERENCE_CANDIDATE, **self.common)
+        self.assertFalse(result.feasible)
+        self.assertIsNone(result.primary_value)
+        self.assertEqual(result.metrics, {})
+        self.assertIn("truncated", result.failure or "")
+
     def test_missing_scorer_source_is_rejected(self) -> None:
         kwargs = dict(self.common)
         kwargs["scorer_source"] = ""

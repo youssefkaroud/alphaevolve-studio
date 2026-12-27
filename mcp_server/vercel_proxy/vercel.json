@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "rewrites": [
+    {
+      "source": "/mcp",
+      "destination": "/api/index?__arena_path=/mcp"
+    },
+    {
+      "source": "/healthz",
+      "destination": "/api/index?__arena_path=/healthz"
+    },
+    {
+      "source": "/",
+      "destination": "/api/index?__arena_path=/"
+    }
+  ]
+}

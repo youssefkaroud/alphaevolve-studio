@@ -8,6 +8,7 @@ compute the true value and the runner must be able to refuse on it.
 
 from __future__ import annotations
 
+import ast
 import json
 import subprocess
 import sys
@@ -60,23 +61,23 @@ def adversarial_source() -> str:
     return (TASK / "program.py").read_text(encoding="utf-8").replace(GREEDY_BODY, SCORER_RIG, 1)
 
 
+@unittest.skipUnless(NAMESPACES_OK, f"namespaces unavailable: {REASON}")
 @pytest.mark.slow
 @pytest.mark.isolation
 class InContainerVulnerabilityTests(unittest.TestCase):
-    """Documents *why* controller scoring exists, by showing the hole."""
+    """Documents *why* controller scoring exists, inside the real sandbox."""
 
     def test_in_container_evaluate_can_be_rigged_by_the_candidate(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            program = Path(directory) / "program.py"
-            program.write_text(adversarial_source(), encoding="utf-8")
-            completed = subprocess.run(
-                [sys.executable, str(program)],
-                capture_output=True,
-                text=True,
-                timeout=60,
-                check=False,
-            )
-        payload = eval(completed.stdout.strip(), {"__builtins__": {}})  # noqa: S307
+        from studio_isolation import IsolationPolicy, run_isolated
+
+        result = run_isolated(
+            adversarial_source(),
+            IsolationPolicy(wall_seconds=20, cpu_seconds=15),
+            backend="namespaces",
+            require_probe=False,
+        )
+        self.assertTrue(result.ok, result.outcome.stderr)
+        payload = ast.literal_eval(result.outcome.stdout.strip())
         scores = payload["scores_to_maximize"]
         reward = payload["output_artifacts"]["reward"]
         # The candidate returned one job worth 3 and still reports perfection.

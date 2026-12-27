@@ -47,10 +47,17 @@ import sysconfig
 import tempfile
 from pathlib import Path
 
+from studio_aspects.credentials import is_credential_env_name, scrub_environment
+
+from .output import run_capped
 from .policy import IsolationPolicy
 
 #: Marker line separating candidate stdout from the jail's own diagnostics.
 SANDBOX_MARKER = "__STUDIO_SANDBOX__"
+
+#: The small allowlist is scrubbed with the same credential rules as caller
+#: supplied variables. Keep this a default, not a copy of the host environment.
+_DEFAULT_ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONHASHSEED": "0"}
 
 #: Names never exposed inside the jail, on top of the policy's deny list.
 BASE_DENY_ENV = frozenset(
@@ -265,8 +272,6 @@ def run_namespace(
     policy: IsolationPolicy,
     extra_env: dict | None = None,
 ) -> SandboxOutcome:
-    import time
-
     ok, reason = namespace_support()
     if not ok:
         raise IsolationUnavailable(reason)
@@ -313,65 +318,53 @@ def run_namespace(
             str(launcher),
             __import__("json").dumps(spec),
         ]
-        started = time.monotonic()
-        try:
-            completed = subprocess.run(
-                command,
-                capture_output=True,
-                timeout=policy.wall_seconds,
-                check=False,
-                env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONHASHSEED": "0"},
-            )
-        except subprocess.TimeoutExpired as expired:
-            elapsed_ms = int((time.monotonic() - started) * 1000)
-            # The whole process group is killed by subprocess.run on timeout.
-            return SandboxOutcome(
-                backend="namespaces",
-                returncode=-9,
-                stdout=(expired.stdout or b"")[: policy.output_bytes].decode("utf-8", "replace"),
-                stderr=f"killed after {policy.wall_seconds}s wall clock",
-                duration_ms=elapsed_ms,
-                truncated=False,
-                jail=meta,
-                network_disabled=True,
-                host_fs_hidden=True,
-                limits="rlimits",
-                timed_out=True,
-            )
-        elapsed_ms = int((time.monotonic() - started) * 1000)
+        result = run_capped(
+            command,
+            timeout=policy.wall_seconds,
+            output_bytes=policy.output_bytes,
+            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONHASHSEED": "0"},
+        )
 
-    stdout = completed.stdout[: policy.output_bytes].decode("utf-8", "replace")
-    stderr = completed.stderr[: policy.output_bytes].decode("utf-8", "replace")
-    # unshare reports a fatal signal inside the namespace as a sigprocmask error.
-    # Treat that as "the sandboxed program was killed by a limit", not a crash.
-    limit_killed = "sigprocmask unblock failed" in stderr or completed.returncode in (-9, -11, 137)
-    if limit_killed and not stderr:
-        stderr = "killed by sandbox resource limit"
+    # A wall timeout is always explicit. The launcher can also report a CPU
+    # limit through SIGXCPU or its sigprocmask diagnostic; require that
+    # diagnostic to coincide with the CPU window so an immediate unshare error
+    # is not mislabeled as a timeout. Arbitrary SIGKILL/SIGSEGV exits are not.
+    limit_killed = result.returncode == -24 or (
+        "sigprocmask unblock failed" in result.stderr and result.duration_ms >= policy.cpu_seconds * 800
+    )
     return SandboxOutcome(
         backend="namespaces",
-        returncode=completed.returncode,
-        stdout=stdout,
-        stderr=stderr,
-        duration_ms=elapsed_ms,
-        truncated=len(completed.stdout) > policy.output_bytes or len(completed.stderr) > policy.output_bytes,
+        returncode=result.returncode,
+        stdout=result.stdout,
+        stderr=result.stderr,
+        duration_ms=result.duration_ms,
+        truncated=result.truncated,
         jail=meta,
         network_disabled=True,
         host_fs_hidden=True,
         limits="rlimits",
-        timed_out=limit_killed,
+        timed_out=result.timed_out or limit_killed,
+        stdout_bytes=result.stdout_bytes,
+        stderr_bytes=result.stderr_bytes,
     )
 
 
 def _sandbox_env(policy: IsolationPolicy, extra_env: dict | None) -> dict:
-    """A minimal environment with every credential-looking name removed."""
-    allowed = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONHASHSEED": "0"}
-    deny = set(BASE_DENY_ENV) | set(policy.deny_env_names)
-    for name in deny:
-        allowed.pop(name, None)
-    for name, value in (extra_env or {}).items():
-        if name.upper() in {d.upper() for d in deny}:
-            continue
-        if name.upper() in {"PATH", "LANG", "PYTHONHASHSEED"}:
+    """Build a minimal environment using the shared credential-name rules.
+
+    ``scrub_environment`` handles the canonical exact names and suffixes (and
+    does so case-insensitively). The policy and legacy baseline names are an
+    additional deny list, applied to both the defaults and ``extra_env`` so a
+    caller cannot reintroduce a denied variable under a different case.
+    """
+    deny = {name.upper() for name in BASE_DENY_ENV | policy.deny_env_names}
+    protected = {name.upper() for name in _DEFAULT_ENV}
+    allowed = scrub_environment(_DEFAULT_ENV)
+    for name in tuple(allowed):
+        if name.upper() in deny:
+            del allowed[name]
+    for name, value in scrub_environment(extra_env or {}).items():
+        if name.upper() in deny or name.upper() in protected or is_credential_env_name(name):
             continue
         allowed[name] = value
     return allowed
@@ -392,6 +385,8 @@ class SandboxOutcome:
         "host_fs_hidden",
         "limits",
         "timed_out",
+        "stdout_byte_count",
+        "stderr_byte_count",
     )
 
     def __init__(
@@ -408,6 +403,8 @@ class SandboxOutcome:
         host_fs_hidden: bool,
         limits: str,
         timed_out: bool = False,
+        stdout_bytes: int | None = None,
+        stderr_bytes: int | None = None,
     ) -> None:
         self.backend = backend
         self.returncode = returncode
@@ -420,10 +417,12 @@ class SandboxOutcome:
         self.host_fs_hidden = host_fs_hidden
         self.limits = limits
         self.timed_out = timed_out
+        self.stdout_byte_count = len(self.stdout.encode("utf-8")) if stdout_bytes is None else stdout_bytes
+        self.stderr_byte_count = len(self.stderr.encode("utf-8")) if stderr_bytes is None else stderr_bytes
 
     @property
     def ok(self) -> bool:
-        return self.returncode == 0 and not self.truncated
+        return self.returncode == 0 and not self.truncated and not self.timed_out
 
     def to_dict(self) -> dict:
         return {
@@ -435,6 +434,7 @@ class SandboxOutcome:
             "hostFsHidden": self.host_fs_hidden,
             "limits": self.limits,
             "timedOut": self.timed_out,
-            "stdoutBytes": len(self.stdout),
-            "stderrBytes": len(self.stderr),
+            "stdoutBytes": self.stdout_byte_count,
+            "stderrBytes": self.stderr_byte_count,
+            "outputBytes": self.stdout_byte_count + self.stderr_byte_count,
         }
